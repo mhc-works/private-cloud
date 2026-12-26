@@ -1,0 +1,16 @@
+# Rotation of the nginx log of the Core. deploy.sh installs it as /etc/logrotate.d/core-nginx.
+# nginx writes from a container and opens the file again after the rotation.
+/opt/private-cloud/data/nginx-log/*.log {
+    weekly
+    rotate 8
+    dateext
+    dateformat -%Y%m%d
+    compress
+    delaycompress
+    missingok
+    notifempty
+    sharedscripts
+    postrotate
+        /usr/bin/docker exec private-cloud-nginx nginx -s reopen >/dev/null 2>&1 || true
+    endscript
+}

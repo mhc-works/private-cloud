@@ -1,0 +1,101 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- English is the default. Every change here also changes values-de/strings.xml; otherwise the build breaks. -->
+<resources>
+    <string name="app_name" translatable="false">Private Cloud</string>
+    <!-- Language of this file; dates follow it. -->
+    <string name="language">en</string>
+
+    <!-- Commands on the Pi, see core/src/command.rs and deploy/README.md. -->
+    <string name="setup_code_command" translatable="false">cd /opt/private-cloud/repo/deploy &amp;&amp; sudo docker compose run --rm core_migrate setup-code</string>
+    <string name="recovery_code_command" translatable="false">cd /opt/private-cloud/repo/deploy &amp;&amp; sudo docker compose run --rm core_migrate recovery-code</string>
+
+    <string name="state_no_address_title">No Core yet</string>
+    <string name="state_no_address_text">Enter the address of your Core below.</string>
+    <string name="state_loading_title">Checking the Core …</string>
+    <string name="state_ok_title">Core reachable</string>
+    <string name="state_ok_text">Core and database work.</string>
+    <string name="state_degraded_title">Core degraded</string>
+    <string name="state_degraded_database_unreachable">The Core runs but cannot reach its database.</string>
+    <string name="state_degraded_other">The Core runs but reports a degraded state.</string>
+    <string name="state_unreachable_title">Core not reachable</string>
+    <string name="refresh">Check again</string>
+
+    <string name="setup_title">Setup</string>
+    <string name="setup_text">This Core has no User yet. The first User becomes Admin and signs in with a passkey of this device; there is no password. The Setup works only from the home network.</string>
+    <string name="setup_name">Your name</string>
+    <string name="setup_code">Setup Code</string>
+    <string name="setup_code_help">On the Pi: %1$s</string>
+    <string name="setup_start">Create passkey</string>
+    <string name="setup_running">Setup is running …</string>
+
+    <string name="sign_in_title">Sign in</string>
+    <string name="sign_in_text">This Core is set up. Sign in with your passkey; it can be on this device or come from another one through your password manager.</string>
+    <string name="sign_in_start">Sign in with passkey</string>
+    <string name="sign_in_running">Signing in …</string>
+
+    <string name="recovery_open">Lost your passkey?</string>
+    <string name="recovery_title">Replace the passkey</string>
+    <string name="recovery_text">The Admin gets the Recovery Code on the Pi. With it this device creates a new passkey; all previous passkeys and all Sessions on other devices end. This works only from the home network.</string>
+    <string name="recovery_code">Recovery Code</string>
+    <string name="recovery_code_help">On the Pi: %1$s \"&lt;name&gt;\"</string>
+    <string name="recovery_start">Create new passkey</string>
+    <string name="recovery_running">Replacing the passkey …</string>
+
+    <string name="account_signed_in_as">Signed in as %1$s</string>
+    <string name="account_loading">Loading devices …</string>
+    <string name="devices_title">Your devices</string>
+    <string name="device_without_name">Device without a name</string>
+    <string name="device_current">%1$s · This device</string>
+    <string name="device_last_used">Last used: %1$s</string>
+    <string name="device_sign_out">Sign out</string>
+    <string name="sign_out">Sign out on this device</string>
+
+    <string name="address_title">Address of the Core</string>
+    <string name="address_label">Host, e.g. core.example.org</string>
+    <string name="address_save">Save</string>
+    <string name="address_default">Default</string>
+    <string name="address_problem_empty">Please enter an address.</string>
+    <string name="address_problem_not_encrypted">Only encrypted connections (https) are allowed.</string>
+    <string name="address_problem_not_a_host">Please enter only a host, for example core.example.org (optionally with a port).</string>
+
+    <!-- One text for every error code of the Core. -->
+    <string name="error_invalid_input">The Core rejected the input. Please check it and try again.</string>
+    <string name="error_unknown_ceremony">That took too long. Please try again.</string>
+    <string name="error_passkey_rejected">The Core did not accept the passkey. Is this the released App whose fingerprint the Core knows?</string>
+    <string name="error_not_signed_in">This device is not signed in. Please sign in with your passkey.</string>
+    <string name="error_sign_in_rejected">The Core did not accept the passkey. Does it belong to a User of this Core, and is this the released App whose fingerprint the Core knows?</string>
+    <string name="error_invalid_code">The code is wrong, expired or already used. Get a new one on the Pi and try again.</string>
+    <string name="error_unknown_session">This device is already signed out.</string>
+    <string name="error_unknown_operation">The Core does not know this request. Usually the App and the Core have different versions, or the address is wrong.</string>
+    <string name="error_setup_completed">This Core is already set up. The Setup works only once.</string>
+    <string name="error_internal">The Core has an internal error. Please try again later.</string>
+    <string name="error_unavailable">The Core is not ready: its database does not answer, or it does not know the fingerprint of this App.</string>
+
+    <string name="failure_unknown_error_code">The Core reports an error that this version of the App does not know (HTTP %1$d). Please update the App or try again later.</string>
+    <string name="failure_http_client_error">The Core at %1$s rejects the request (HTTP %2$d). Is the address correct?</string>
+    <string name="failure_http_server_error">The Core at %1$s answers with an error (HTTP %2$d). Please try again later.</string>
+    <string name="failure_too_many_requests">Too many requests. Please wait a moment and try again.</string>
+    <string name="failure_unreachable">The App cannot reach the Core at %1$s. Please check the internet connection and the address.</string>
+    <string name="failure_timed_out">The Core at %1$s does not answer in time. Please check the connection and the address.</string>
+    <string name="failure_unexpected_answer">Something unexpected answered at %1$s. Is this the address of the Core?</string>
+    <string name="failure_foreign_passkey_domain">The server at %1$s asks for a passkey of another domain. The App stopped, because this can be an attempt to use your passkey. Please check the address of the Core.</string>
+    <string name="failure_home_network_only_setup">The Setup works only from the home network. Please connect to the Wi-Fi at home and try again.</string>
+    <string name="failure_home_network_only_recovery">Replacing the passkey works only from the home network. Please connect to the Wi-Fi at home and try again.</string>
+    <string name="failure_name_missing">Please enter a name.</string>
+    <string name="failure_name_too_long">The name can have at most %1$d characters.</string>
+    <string name="failure_code_missing">Please enter the code from the Pi.</string>
+    <!-- %1$s is the text of the failure that hid the answer. -->
+    <string name="failure_completion_unanswered_setup">%1$s The Setup may be complete nevertheless. If the App now says that the Core is set up, please sign in with the passkey you just created. Otherwise please try again.</string>
+    <string name="failure_completion_unanswered_sign_in">%1$s Then please sign in again.</string>
+    <string name="failure_completion_unanswered_recovery">%1$s The new passkey may be registered nevertheless: then please sign in with it. If that does not work, get a new Recovery Code on the Pi.</string>
+    <string name="failure_session_not_stored_setup">The Core created the first User, but this device could not store the Session. The Setup cannot be repeated; please sign in with the passkey you just created.</string>
+    <string name="failure_session_not_stored_sign_in">This device could not store the Session. Please sign in again.</string>
+    <string name="failure_session_not_stored_recovery">The new passkey is registered, but this device could not store the Session; please sign in with the new passkey.</string>
+    <string name="failure_session_ended">The Session of this device is no longer valid: signed out, ended on another device, or not used for 90 days. Please sign in again with the passkey.</string>
+
+    <string name="passkey_problem_no_provider">No password manager for passkeys is set up on this device. Please choose one in the settings under “Passwords, passkeys &amp; accounts” and set a screen lock.</string>
+    <string name="passkey_problem_no_passkey">This device has no passkey for this Core. Is the password manager with the passkey signed in here?</string>
+    <string name="passkey_problem_app_not_linked">The device refused the passkey. Usually the domain of the Core does not know this App: the Core needs the fingerprint of the signature of this App.</string>
+    <string name="passkey_problem_interrupted">The dialog for the passkey was interrupted. Please try again.</string>
+    <string name="passkey_problem_other">The device could not use a passkey. Please try again.</string>
+</resources>

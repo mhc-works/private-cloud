@@ -1,0 +1,31 @@
+# The public site of the Core. TLS ends at the Nginx Proxy Manager (NPM), which forwards the domain to this nginx over
+# the proxy network (deploy/README.md). The image fills in the variables that start with CORE_ and writes the result
+# over its own default.conf.
+
+# Other host names get no answer and never reach the Core.
+server {
+    listen 80 default_server;
+    server_name _;
+    # The default format of nginx would log the query (core/AGENTS.md, Logs).
+    access_log off;
+    return 444;
+}
+
+server {
+    listen 80;
+    server_name ${CORE_DOMAIN};
+
+    # NPM sets X-Real-IP to the address of the client on every request. The header counts only from the address of NPM;
+    # for everybody else the address of the connection counts. Without this, all clients would share one limit, and
+    # fail2ban would see only NPM.
+    set_real_ip_from ${CORE_PROXY_ADDRESS};
+    real_ip_header X-Real-IP;
+
+    add_header Strict-Transport-Security "max-age=31536000" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header Referrer-Policy "no-referrer" always;
+
+    access_log /var/log/nginx/access.log core;
+
+    include /etc/nginx/snippets/core-api.conf;
+}

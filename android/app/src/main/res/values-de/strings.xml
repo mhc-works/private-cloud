@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- German. Every change here also changes values/strings.xml (English, the default); otherwise the build breaks. -->
+<resources>
+    <string name="language">de</string>
+
+    <string name="state_no_address_title">Noch kein Core</string>
+    <string name="state_no_address_text">Bitte unten die Adresse deines Core eingeben.</string>
+    <string name="state_loading_title">Prüfe den Core …</string>
+    <string name="state_ok_title">Core erreichbar</string>
+    <string name="state_ok_text">Core und Datenbank arbeiten.</string>
+    <string name="state_degraded_title">Core eingeschränkt</string>
+    <string name="state_degraded_database_unreachable">Der Core läuft, erreicht aber seine Datenbank nicht.</string>
+    <string name="state_degraded_other">Der Core läuft, meldet aber einen eingeschränkten Zustand.</string>
+    <string name="state_unreachable_title">Core nicht erreichbar</string>
+    <string name="refresh">Erneut prüfen</string>
+
+    <string name="setup_title">Setup</string>
+    <string name="setup_text">Dieser Core hat noch keinen User. Der erste User wird Admin und meldet sich mit einem Passkey dieses Geräts an; ein Kennwort gibt es nicht. Das Setup geht nur aus dem Heimnetz.</string>
+    <string name="setup_name">Dein Name</string>
+    <string name="setup_code">Setup Code</string>
+    <string name="setup_code_help">Auf dem Pi: %1$s</string>
+    <string name="setup_start">Passkey anlegen</string>
+    <string name="setup_running">Setup läuft …</string>
+
+    <string name="sign_in_title">Anmelden</string>
+    <string name="sign_in_text">Dieser Core ist eingerichtet. Melde dich mit deinem Passkey an; er kann auf diesem Gerät liegen oder über deinen Passwortmanager von einem anderen kommen.</string>
+    <string name="sign_in_start">Mit Passkey anmelden</string>
+    <string name="sign_in_running">Anmeldung läuft …</string>
+
+    <string name="recovery_open">Passkey verloren?</string>
+    <string name="recovery_title">Passkey ersetzen</string>
+    <string name="recovery_text">Den Recovery Code gibt der Admin auf dem Pi aus. Mit ihm legt dieses Gerät einen neuen Passkey an; alle bisherigen Passkeys und alle Sessions auf anderen Geräten gelten danach nicht mehr. Geht nur aus dem Heimnetz.</string>
+    <string name="recovery_code">Recovery Code</string>
+    <string name="recovery_code_help">Auf dem Pi: %1$s \"&lt;Name&gt;\"</string>
+    <string name="recovery_start">Neuen Passkey anlegen</string>
+    <string name="recovery_running">Passkey wird ersetzt …</string>
+
+    <string name="account_signed_in_as">Angemeldet als %1$s</string>
+    <string name="account_loading">Lade Geräte …</string>
+    <string name="devices_title">Deine Geräte</string>
+    <string name="device_without_name">Gerät ohne Namen</string>
+    <string name="device_current">%1$s · Dieses Gerät</string>
+    <string name="device_last_used">Zuletzt genutzt: %1$s</string>
+    <string name="device_sign_out">Abmelden</string>
+    <string name="sign_out">Auf diesem Gerät abmelden</string>
+
+    <string name="address_title">Adresse des Core</string>
+    <string name="address_label">Host, z. B. core.example.org</string>
+    <string name="address_save">Speichern</string>
+    <string name="address_default">Vorgabe</string>
+    <string name="address_problem_empty">Bitte eine Adresse eingeben.</string>
+    <string name="address_problem_not_encrypted">Nur verschlüsselte Verbindungen (https) sind erlaubt.</string>
+    <string name="address_problem_not_a_host">Bitte nur einen Host angeben, etwa core.example.org (optional mit Port).</string>
+
+    <string name="error_invalid_input">Der Core hat die Eingabe abgelehnt. Bitte prüfen und erneut versuchen.</string>
+    <string name="error_unknown_ceremony">Das hat zu lange gedauert. Bitte erneut versuchen.</string>
+    <string name="error_passkey_rejected">Der Core hat den Passkey nicht angenommen. Stammt die App aus dem Release, dessen Fingerabdruck der Core kennt?</string>
+    <string name="error_not_signed_in">Dieses Gerät ist nicht angemeldet. Bitte mit dem Passkey anmelden.</string>
+    <string name="error_sign_in_rejected">Der Core hat den Passkey nicht angenommen. Gehört er zu einem User dieses Core, und stammt die App aus dem Release, dessen Fingerabdruck der Core kennt?</string>
+    <string name="error_invalid_code">Der Code stimmt nicht, ist abgelaufen oder schon verbraucht. Auf dem Pi einen neuen ausgeben und erneut versuchen.</string>
+    <string name="error_unknown_session">Dieses Gerät ist schon abgemeldet.</string>
+    <string name="error_unknown_operation">Der Core kennt diese Anfrage nicht. Meist haben App und Core verschiedene Versionen, oder die Adresse stimmt nicht.</string>
+    <string name="error_setup_completed">Dieser Core ist schon eingerichtet. Das Setup gibt es nur einmal.</string>
+    <string name="error_internal">Der Core hat einen internen Fehler. Bitte später erneut versuchen.</string>
+    <string name="error_unavailable">Der Core ist nicht bereit: Seine Datenbank antwortet nicht, oder ihm fehlt der Fingerabdruck dieser App.</string>
+
+    <string name="failure_unknown_error_code">Der Core meldet einen Fehler, den diese Version der App nicht kennt (HTTP %1$d). Bitte die App aktualisieren oder es später erneut versuchen.</string>
+    <string name="failure_http_client_error">Der Core unter %1$s lehnt die Anfrage ab (HTTP %2$d). Stimmt die Adresse?</string>
+    <string name="failure_http_server_error">Der Core unter %1$s antwortet mit einem Fehler (HTTP %2$d). Bitte später erneut versuchen.</string>
+    <string name="failure_too_many_requests">Zu viele Anfragen. Bitte kurz warten und erneut versuchen.</string>
+    <string name="failure_unreachable">Die App kann den Core unter %1$s nicht erreichen. Bitte Internetverbindung und Adresse prüfen.</string>
+    <string name="failure_timed_out">Der Core unter %1$s antwortet nicht rechtzeitig. Bitte Verbindung und Adresse prüfen.</string>
+    <string name="failure_unexpected_answer">Unter %1$s kam eine unerwartete Antwort. Ist das die Adresse des Core?</string>
+    <string name="failure_foreign_passkey_domain">Der Server unter %1$s verlangt einen Passkey einer anderen Domain. Die App hat abgebrochen, denn so könnte jemand deinen Passkey missbrauchen. Bitte die Adresse des Core prüfen.</string>
+    <string name="failure_home_network_only_setup">Das Setup geht nur aus dem Heimnetz. Bitte mit dem WLAN zu Hause verbinden und erneut versuchen.</string>
+    <string name="failure_home_network_only_recovery">Den Passkey ersetzen geht nur aus dem Heimnetz. Bitte mit dem WLAN zu Hause verbinden und erneut versuchen.</string>
+    <string name="failure_name_missing">Bitte einen Namen eingeben.</string>
+    <string name="failure_name_too_long">Der Name darf höchstens %1$d Zeichen haben.</string>
+    <string name="failure_code_missing">Bitte den Code vom Pi eingeben.</string>
+    <string name="failure_completion_unanswered_setup">%1$s Das Setup kann trotzdem schon abgeschlossen sein. Meldet die App gleich, der Core sei eingerichtet, bitte mit dem eben angelegten Passkey anmelden. Sonst bitte erneut versuchen.</string>
+    <string name="failure_completion_unanswered_sign_in">%1$s Dann bitte erneut anmelden.</string>
+    <string name="failure_completion_unanswered_recovery">%1$s Der neue Passkey kann trotzdem schon registriert sein: Dann bitte mit ihm anmelden. Geht das nicht, auf dem Pi einen neuen Recovery Code ausgeben.</string>
+    <string name="failure_session_not_stored_setup">Der Core hat den ersten User angelegt, aber dieses Gerät konnte die Session nicht speichern. Das Setup lässt sich nicht wiederholen; bitte mit dem eben angelegten Passkey anmelden.</string>
+    <string name="failure_session_not_stored_sign_in">Dieses Gerät konnte die Session nicht speichern. Bitte erneut anmelden.</string>
+    <string name="failure_session_not_stored_recovery">Der neue Passkey ist registriert, aber dieses Gerät konnte die Session nicht speichern; bitte mit dem neuen Passkey anmelden.</string>
+    <string name="failure_session_ended">Die Session dieses Geräts gilt nicht mehr: abgemeldet, auf einem anderen Gerät beendet oder 90 Tage nicht genutzt. Bitte erneut mit dem Passkey anmelden.</string>
+
+    <string name="passkey_problem_no_provider">Auf diesem Gerät ist kein Passwortmanager für Passkeys eingerichtet. Bitte in den Einstellungen unter „Passwörter, Passkeys und Konten“ einen wählen und eine Bildschirmsperre setzen.</string>
+    <string name="passkey_problem_no_passkey">Auf diesem Gerät gibt es keinen Passkey für diesen Core. Ist der Passwortmanager mit dem Passkey hier angemeldet?</string>
+    <string name="passkey_problem_app_not_linked">Das Gerät hat den Passkey verweigert. Meist erkennt die Domain des Core diese App nicht: Der Core muss den Fingerabdruck der Signatur dieser App kennen.</string>
+    <string name="passkey_problem_interrupted">Der Dialog für den Passkey wurde unterbrochen. Bitte erneut versuchen.</string>
+    <string name="passkey_problem_other">Das Gerät konnte keinen Passkey nutzen. Bitte erneut versuchen.</string>
+</resources>

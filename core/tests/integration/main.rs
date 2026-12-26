@@ -1,0 +1,14 @@
+//! One test binary, so all tests share one Postgres container.
+#![allow(clippy::expect_used, clippy::panic, clippy::unwrap_used)]
+
+mod authenticator;
+mod command_line;
+mod contract;
+mod database;
+mod http;
+mod logs;
+mod postgres;
+mod recovery;
+mod sessions;
+mod setup;
+mod sign_in;

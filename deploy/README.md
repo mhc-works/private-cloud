@@ -1,0 +1,223 @@
+# Operation of the Core on the Pi
+
+The Core runs as a container beside Postgres and nginx (ADR 0014, 0015, 0017). In front of them is a Nginx Proxy Manager (NPM), which belongs to another stack. NPM holds ports 80 and 443 and ends TLS. No service of this stack publishes a port.
+
+The CI (`.github/workflows/core-image.yml`) publishes the arm64 image as `ghcr.io/mhc-works/private-cloud-core`. Every state of `main` that changes `core/` gets the tag `sha-<short>`, every Git tag `vX.Y.Z` the tag `X.Y.Z`. The image contains only the Core: no shell, no package manager, no root.
+
+`app.example.org` stands for the real domain. The domain and all other private values are only in `deploy/.env`.
+
+## Files
+
+| File | Purpose |
+| --- | --- |
+| `docker-compose.yml` | The stack. Start order: Postgres, `core_migrate` (migrations), `core_role` (login role, `db/core-role.sql`), Core, nginx |
+| `.env.example` | Template for `.env`, with a description of every value |
+| `deploy.sh` | Installation and every update in one command |
+| `home-network.sh` | Prints the home network of the Pi, for `deploy.sh` |
+| `nginx/templates/` | Limits and the public site. The nginx image fills in `CORE_DOMAIN` and `CORE_PROXY_ADDRESS` |
+| `nginx/snippets/` | What nginx forwards to the Core, and how |
+| `nginx/generated/` | `home-network.geo`, written by `deploy.sh`, not in Git |
+| `fail2ban/`, `logrotate/` | Ban after failed attempts; rotation of the nginx log |
+| `smoke-test.sh` | Starts the whole stack locally and checks it |
+
+## First start
+
+The stack of NPM must run first, because this stack joins its network. If that network is not called `nginx-proxy-manager_default`, set `CORE_PROXY_NETWORK` in `.env`.
+
+### 1. Clone on the Pi
+
+Only `deploy/` belongs on the Pi. The Pi never builds the Core.
+
+```bash
+sudo install -d -o "$USER" -g "$USER" /opt/private-cloud
+git clone --filter=blob:none --sparse https://github.com/mhc-works/private-cloud.git /opt/private-cloud/repo
+cd /opt/private-cloud/repo && git sparse-checkout set deploy
+```
+
+The data is in `/opt/private-cloud/data` (`postgres/`, `nginx-log/`), never in the clone. The backup must include `/opt/private-cloud/data/postgres`.
+
+### 2. Install
+
+```bash
+/opt/private-cloud/repo/deploy/deploy.sh
+```
+
+Run it as a normal user. The script does everything on the Pi:
+
+1. It updates the clone.
+2. It creates `deploy/.env` and generates the passwords. It keeps values that exist; only `CORE_VERSION` changes on every run.
+3. It asks for the domain, the fingerprint of the App and, only if it does not find NPM, the address of NPM in the Docker network. Without the fingerprint it starts too; run it again when you have it.
+4. It pulls the newest published image. For about 15 minutes after a merge that is still the one before. If the image is private, it asks for a GitHub login with a token that has `read:packages`.
+5. It starts the database, runs the migrations and starts the Core and nginx.
+6. It checks the status and sets up logrotate and fail2ban.
+7. If there is no User yet, it offers a Setup Code. At the first installation answer `n` and do step 3 first.
+
+The last line is `OK` or `ERROR: ...`. After an error, correct the cause and run it again.
+
+`CORE_PROXY_ADDRESS` must be a fixed address. If it is wrong, nginx sees NPM instead of the clients: all clients share one limit, fail2ban sees only NPM, and Setup and recovery stay closed. The script warns if NPM has another address.
+
+### 3. Public site
+
+Create a proxy host in NPM: your domain, scheme `http`, target `private-cloud-nginx`, port 80, certificate by DNS challenge, "Force SSL" on, no advanced configuration. Then check:
+
+```bash
+curl https://app.example.org/status
+```
+
+## Update
+
+The same command: `deploy/deploy.sh`. It installs the newest published version with its migrations. Run it also after a change in `.env` or of the network at home.
+
+`deploy/deploy.sh <version>` installs a certain version, such as `sha-0a1b2c3`. An older version works only if no migration came after it.
+
+`CHECK_ONLY=1 deploy/deploy.sh` checks only `.env` and changes nothing.
+
+## Configuration of the Core
+
+`docker-compose.yml` sets these variables from `.env`:
+
+| Variable | Container | Meaning |
+| --- | --- | --- |
+| `CORE_DATABASE_URL` | `core` | Postgres URL of the login role `core`. The role is no superuser and has no rights on tables; it may only switch to `core_user` |
+| `CORE_RELYING_PARTY_ID` | `core` | Domain to which the passkeys are bound, from `CORE_DOMAIN` |
+| `CORE_ANDROID_CERTIFICATE_FINGERPRINTS` | `core` | SHA-256 fingerprints of the certificates that sign the Android App, separated by commas. `/.well-known/assetlinks.json` shows them, and the Core accepts passkeys only from these apps |
+| `CORE_MIGRATION_DATABASE_URL` | `core_migrate` | Postgres URL of the role that owns the tables, for `migrate`, `setup-code` and `recovery-code`. The running Core must not have it, so that it cannot issue codes: `serve` refuses to start if the variable is set |
+| `CORE_LISTEN_ADDRESS` | not set | Address of the API in the container, default `0.0.0.0:8080` |
+
+Memory limits: Postgres 512 MB, Core 256 MB, nginx 64 MB. `sudo docker stats` shows the use.
+
+The commands of the Core are `serve`, `migrate`, `setup-code`, `recovery-code <name>` and `healthcheck`. The health check of the image calls `healthcheck`, which asks for `GET /status`. The status is 200 without a database too; the body then says `degraded`.
+
+A Session expires after 90 days without use. `serve` deletes expired Sessions at the start and every hour.
+
+## Setup
+
+The Setup creates the first User, who becomes Admin. Two locks protect it:
+
+- **Only from the home network.** nginx answers 404 to `/setup/` and `/recovery/` for every other address. `deploy.sh` detects the network of the Pi on every run and prints it. Other private networks and Docker networks do not count. If the detection does not fit, for example for a VPN, set `CORE_HOME_NETWORK` in `.env`.
+- **Only with the Setup Code from the Pi.** The code is valid for 15 minutes and one use. A new code replaces the old one. The database stores only its hash, no endpoint returns it, and it is not in the log of the Core. After the Setup there is no code any more.
+
+### Prepare the Android App once
+
+Android offers passkeys only to an app that the domain names with its signature. The debug package of the CI has a different signature in every run and does not work. The App needs a release keystore:
+
+1. Create the keystore on your own computer, outside the repository. Keep the passwords and a backup of the keystore in the password manager. If it is lost, every device needs a newly signed App and the Core a new fingerprint.
+
+   ```bash
+   keytool -genkeypair -v -keystore ~/privatecloud-release.jks -alias privatecloud \
+     -keyalg RSA -keysize 4096 -validity 10000 -dname "CN=Private Cloud"
+   ```
+
+2. Store it as secrets of the repository. `gh` asks for the values without showing them. The names are those in `.github/workflows/android.yml`:
+
+   ```bash
+   base64 -w0 ~/privatecloud-release.jks | gh secret set ANDROID_KEYSTORE_BASE64 -R mhc-works/private-cloud
+   gh secret set ANDROID_KEYSTORE_PASSWORD -R mhc-works/private-cloud
+   gh secret set ANDROID_KEY_ALIAS -R mhc-works/private-cloud
+   gh secret set ANDROID_KEY_PASSWORD -R mhc-works/private-cloud
+   ```
+
+   After that, the workflow `Android` builds the signed package `privatecloud-release-apk` on every push to `main`. A pull request is never signed. The package does not contain the address of your Core: the App asks for it at the first start.
+
+3. Print the fingerprint. Then run `deploy/deploy.sh` on the Pi, which asks for it:
+
+   ```bash
+   keytool -list -v -keystore ~/privatecloud-release.jks -alias privatecloud | grep SHA256
+   ```
+
+4. Check from anywhere. Expected: status 200, `content-type: application/json`, no redirect, `mhc.privatecloud` and the fingerprint. Google keeps the file for a while, so a correction can take time to reach the device.
+
+   ```bash
+   curl -i https://app.example.org/.well-known/assetlinks.json
+   ```
+
+### Set up the first User
+
+1. Download the signed package from a push to `main`. Never download it without the run: anybody can upload an artifact of the same name with a pull request.
+
+   ```bash
+   run_id=$(gh run list -R mhc-works/private-cloud -w android.yml -b main -e push -s success -L 1 --json databaseId --jq '.[0].databaseId') \
+     && gh run download "$run_id" -R mhc-works/private-cloud -n privatecloud-release-apk \
+     && "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs app-release.apk
+   ```
+
+   The SHA-256 digest must be the fingerprint of your keystore. Then remove a debug version and run `adb install -r app-release.apk`.
+2. Connect the phone to the Wi-Fi at home. The phone needs a screen lock and a password manager for passkeys.
+3. Get the code on the Pi. `deploy/deploy.sh` offers it at the end, or:
+
+   ```bash
+   cd /opt/private-cloud/repo/deploy && sudo docker compose run --rm core_migrate setup-code
+   ```
+
+4. Enter the name and the code in the App and confirm the passkey.
+5. Check: `curl https://app.example.org/status` contains `"setup":"completed"`.
+
+| Problem | Cause |
+| --- | --- |
+| 404 with an error page of nginx, in the Wi-Fi at home | nginx sees an address outside the home network. The address is in `/opt/private-cloud/data/nginx-log/access.log`. Run `deploy/deploy.sh` again (new IPv6 prefix), or set `CORE_HOME_NETWORK`. If it is the address of NPM, correct `CORE_PROXY_ADDRESS` |
+| `invalid_code` | Mistyped, older than 15 minutes, used, or replaced by a newer code |
+| `unavailable` | No fingerprint is configured, or Postgres does not answer |
+| `passkey_rejected`, or the device does not create the passkey | The signature of the App is not in `CORE_ANDROID_CERTIFICATE_FINGERPRINTS`, or Google still has the old asset links |
+| `setup_completed` | A User exists. If the answer to the App was lost, sign in with the new passkey |
+
+## Recovery of a lost passkey
+
+The Admin issues a Recovery Code for one User on the Pi. The name is the one that the App shows; upper and lower case matter:
+
+```bash
+cd /opt/private-cloud/repo/deploy && sudo docker compose run --rm core_migrate recovery-code "<name>"
+```
+
+The code is valid for 15 minutes and one use. A new code for the same User replaces the old one. The User enters it in the App, in the Wi-Fi at home, and creates a new passkey. **The new passkey ends all previous passkeys and Sessions of this User on all devices.** Issuing the code alone ends nothing.
+
+A begun Setup or recovery lives only in the memory of the Core, for five minutes. After a restart of the Core, enter the code again.
+
+## Limits and bans
+
+nginx limits every address to 10 requests per second with a burst of 20. A stricter limit of 1 request per second with a burst of 5 applies to the sign-in, and another one to Setup and recovery together. Requests above a limit get 429.
+
+fail2ban counts the answers 401 and 403 in the nginx log: a request without a valid Session, a rejected sign-in, a wrong code. 10 in 10 minutes ban the address for one hour, for all host names of the Pi. 404 does not count: neither Setup from outside nor an unknown path is a failed attempt.
+
+```bash
+sudo fail2ban-client status core-failed-attempts
+sudo fail2ban-client set core-failed-attempts unbanip <address>
+```
+
+After the first deployment, test a ban once: `banip <address>` instead of `unbanip`, check from that address, then `unbanip`.
+
+## Logs and error kinds
+
+`sudo docker logs private-cloud-core` shows the log of the Core as JSON. It never contains error texts of the database, request paths, names, codes or tokens. `error_kind` names the error. For the services that end after the start, use `sudo docker compose logs core_migrate core_role` in `deploy/`.
+
+`sudo docker logs private-cloud-db` shows when the Admin issued a Setup Code or a Recovery Code, never the code or the name. The command itself runs in a container that Docker deletes together with its log.
+
+nginx writes `/opt/private-cloud/data/nginx-log/access.log` without the query; logrotate rotates it weekly. Errors of requests are in `sudo docker logs private-cloud-nginx`.
+
+| `error_kind` | Meaning | What to do |
+| --- | --- | --- |
+| `configuration` | A variable is missing, invalid or not allowed for this command; the message names it. `serve` does not allow `CORE_MIGRATION_DATABASE_URL`; the code commands need it and fail in the container `core` | Correct `.env`; special characters in a password make the URL invalid. Issue codes with `core_migrate` |
+| `connection` | The database is not reachable. For the running Core only a warning: it keeps running, the status is `degraded`, and it checks the login role as soon as the database answers | Check `sudo docker logs private-cloud-db` |
+| `authentication` | The database rejects the credentials | Run `deploy.sh` again; it sets both passwords from `.env` |
+| `query` | The database rejects a query | Check that `core_migrate` and `core_role` succeeded; otherwise it is a bug in the Core |
+| `migration` | A migration failed | Check that the database belongs to this version. Until the first productive use the schema can change; then start with an empty database |
+| `postgres_too_old` | Postgres is older than 16; the Core does not start | Use the image from `docker-compose.yml` |
+| `superuser_role` | The login role is a superuser; the Core does not start | Use the role from `db/core-role.sql` |
+| `role_cannot_switch` | The login role may not switch to `core_user`; the Core does not start | Run `deploy.sh` again; it runs `db/core-role.sql` |
+| `no_android_certificate` | Warning: no fingerprint. Setup, sign-in and recovery answer 503 | Set `CORE_ANDROID_CERTIFICATE_FINGERPRINTS` |
+| `listen` | The API cannot listen on `CORE_LISTEN_ADDRESS` | Check whether another process uses the port |
+| `unhealthy` | `healthcheck`: the Core does not answer with 200 | Check `sudo docker logs private-cloud-core` |
+| `usage` | Unknown command, or `recovery-code` without exactly one name | Use a command from the message; put a name with spaces in quotation marks |
+| `setup_completed` | `setup-code`: a User exists, so there is no Setup Code | Sign in, or issue a Recovery Code |
+| `unknown_user` | `recovery-code`: no User has exactly this name | Check the name |
+| `panic` | Bug in the Core; `source_location` names the place. The request got 500 | Report it |
+
+If the Core cannot delete expired Sessions, it writes a warning with one of the database kinds and tries again after an hour. An expired Session is not valid in the meantime either.
+
+## Smoke test
+
+```bash
+deploy/smoke-test.sh               # builds the image
+deploy/smoke-test.sh <image:tag>   # tests an existing image
+```
+
+It starts `docker-compose.yml` as a separate Compose project without published ports and removes everything at the end. A container plays NPM. The test covers the status, the health check, the restrictions of the Core container, the limits, the address of the client, the asset links, Setup and recovery only from the home network with many spellings of the path, codes only from `core_migrate`, and the filter with a real fail2ban. With a stand-in for Docker it also checks how `deploy.sh` writes `.env` and chooses the version. The last line is `OK` or `ERROR: ...`.

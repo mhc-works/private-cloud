@@ -1,0 +1,67 @@
+name: Android
+# Runs only for changes to the Android App or the contract (OpenAPI, design tokens) (ADR 0006).
+on:
+  pull_request:
+    paths: ['android/**', 'vertrag/**', '!**/*.md', '.github/workflows/android.yml']
+  push:
+    branches: [main]
+    paths: ['android/**', 'vertrag/**', '!**/*.md', '.github/workflows/android.yml']
+# A new push to a pull request stops the run of the previous push.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.head_ref || github.run_id }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: android
+    env:
+      # Whether the release keystore exists as a secret (guide: deploy/README.md). `if:` cannot read secrets themselves.
+      # Without the secret only the signed package is missing.
+      HAS_RELEASE_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
+      # The runner has the Android SDK (ANDROID_HOME).
+      - run: scripts/check.sh
+      # The debug package has the debug signature of the runner, a new one in each run: it can be installed, but Android
+      # gives it no passkeys. The signed release package below is for that.
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: privatecloud-debug-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+      # The release package has the fixed key from the secrets. The Core knows its fingerprint
+      # (CORE_ANDROID_CERTIFICATE_FINGERPRINTS) and names it in /.well-known/assetlinks.json; only this package gets
+      # passkeys. The keystore is in a file outside the checkout only during this step.
+      # Only for a push to main: code from a PR never runs with the keystore or the passwords.
+      # Everybody can download the package, so it never contains the address of a Core: the App asks for it.
+      - name: Sign the release package
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && env.HAS_RELEASE_KEYSTORE == 'true'
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          export ANDROID_KEYSTORE_FILE="$RUNNER_TEMP/release.jks"
+          trap 'rm -f "$ANDROID_KEYSTORE_FILE"' EXIT
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$ANDROID_KEYSTORE_FILE"
+          ./gradlew --no-daemon -q :app:assembleRelease
+          # The fingerprint is public (it is in assetlinks.json); in the log it helps to compare it with the Core.
+          apksigner="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner"
+          "$apksigner" verify --print-certs app/build/outputs/apk/release/app-release.apk | grep 'SHA-256'
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && env.HAS_RELEASE_KEYSTORE == 'true'
+        with:
+          name: privatecloud-release-apk
+          path: android/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error

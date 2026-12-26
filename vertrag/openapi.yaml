@@ -1,0 +1,586 @@
+openapi: 3.1.0
+info:
+  title: Private Cloud Core
+  description: |-
+    The one API of the Core. Generated from the Rust types in `core/`; do not edit.
+
+    Every operation needs a Session (`Authorization: Bearer <token>`) unless it declares an empty security requirement.
+  version: 0.1.0
+paths:
+  /.well-known/assetlinks.json:
+    get:
+      summary: Link between the domain and the Android App (Digital Asset Links)
+      description: |-
+        Android offers passkeys of the domain only to the apps listed here. Without a configured certificate the list is
+        empty.
+      operationId: get_asset_links
+      responses:
+        '200':
+          description: Linked apps
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AssetLink'
+      security:
+      - {}
+  /me:
+    get:
+      summary: The User of this Session
+      operationId: get_me
+      responses:
+        '200':
+          description: The signed-in User
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '401':
+          description: '`not_signed_in`'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: '`unavailable`: no database'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /recovery/begin:
+    post:
+      summary: Begin the recovery of a User who lost the passkey
+      description: Checks the Recovery Code and returns the options for a new passkey of the same User. Nothing changes yet.
+      operationId: begin_recovery
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BeginRecoveryRequest'
+        required: true
+      responses:
+        '200':
+          description: Options for the passkey
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PasskeyRegistration'
+        '400':
+          description: '`invalid_input`'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: '`invalid_code`'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: '`unavailable`: no database or no certificate of the Android App'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+      - {}
+  /recovery/complete:
+    post:
+      summary: Complete the recovery
+      description: |-
+        Uses up the Recovery Code, deletes all passkeys and Sessions of the User, and creates the new passkey and a Session
+        for this device.
+      operationId: complete_recovery
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CompleteRegistrationRequest'
+        required: true
+      responses:
+        '200':
+          description: The passkey is replaced and the User is signed in
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionToken'
+        '400':
+          description: '`invalid_input`, `unknown_ceremony` or `passkey_rejected`'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: '`invalid_code`: the code expired, was used or was replaced in the meantime'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: '`unavailable`: no database or no certificate of the Android App'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+      - {}
+  /sessions:
+    get:
+      summary: The devices on which the User is signed in
+      description: Last used first, without expired Sessions.
+      operationId: list_sessions
+      responses:
+        '200':
+          description: Sessions of the User
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/DeviceSession'
+        '401':
+          description: '`not_signed_in`'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: '`unavailable`: no database'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /sessions/{id}:
+    delete:
+      summary: Sign out a device
+      operationId: end_session
+      parameters:
+      - name: id
+        in: path
+        description: ID of the Session from `list_sessions`
+        required: true
+        schema:
+          type: string
+      responses:
+        '204':
+          description: The Session is ended
+        '401':
+          description: '`not_signed_in`'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: '`unknown_session`: it does not exist or belongs to another User'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: '`unavailable`: no database'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /setup/begin:
+    post:
+      summary: Begin the Setup of a fresh Core
+      description: Checks the Setup Code and returns the options for the passkey of the first User.
+      operationId: begin_setup
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BeginSetupRequest'
+        required: true
+      responses:
+        '200':
+          description: Options for the passkey
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PasskeyRegistration'
+        '400':
+          description: '`invalid_input`'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: '`invalid_code`'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: '`setup_completed`'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: '`unavailable`: no database or no certificate of the Android App'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+      - {}
+  /setup/complete:
+    post:
+      summary: Complete the Setup
+      description: Creates the first User as Admin, the passkey and a Session for this device, and uses up the Setup Code.
+      operationId: complete_setup
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CompleteRegistrationRequest'
+        required: true
+      responses:
+        '200':
+          description: The User exists and is signed in
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionToken'
+        '400':
+          description: '`invalid_input`, `unknown_ceremony` or `passkey_rejected`'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: '`invalid_code`: the code expired or was replaced in the meantime'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: '`setup_completed`'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: '`unavailable`: no database or no certificate of the Android App'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+      - {}
+  /sign-in/begin:
+    post:
+      summary: Begin the sign-in with an existing passkey
+      description: 'The options name neither a User nor passkeys: the device offers the passkeys that it holds for the domain.'
+      operationId: begin_sign_in
+      responses:
+        '200':
+          description: Options for the passkey
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PasskeySignIn'
+        '503':
+          description: '`unavailable`: no certificate of the Android App'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+      - {}
+  /sign-in/complete:
+    post:
+      summary: Complete the sign-in
+      description: Creates a Session for this device. A rejection never says why.
+      operationId: complete_sign_in
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CompleteSignInRequest'
+        required: true
+      responses:
+        '200':
+          description: The User is signed in
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionToken'
+        '400':
+          description: '`invalid_input` or `unknown_ceremony`'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: '`sign_in_rejected`'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: '`unavailable`: no database or no certificate of the Android App'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+      - {}
+  /sign-out:
+    post:
+      summary: Sign out this device
+      operationId: sign_out
+      responses:
+        '204':
+          description: The Session is ended
+        '401':
+          description: '`not_signed_in`'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: '`unavailable`: no database'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /status:
+    get:
+      summary: State of the Core and its database
+      description: Answers 200 as long as the Core itself runs, also without a database.
+      operationId: get_status
+      responses:
+        '200':
+          description: State of the Core
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StatusResponse'
+      security:
+      - {}
+components:
+  schemas:
+    AssetLink:
+      type: object
+      required:
+      - relation
+      - target
+      properties:
+        relation:
+          type: array
+          items:
+            type: string
+        target:
+          $ref: '#/components/schemas/AssetLinkTarget'
+    AssetLinkTarget:
+      type: object
+      required:
+      - namespace
+      - package_name
+      - sha256_cert_fingerprints
+      properties:
+        namespace:
+          type: string
+        package_name:
+          type: string
+        sha256_cert_fingerprints:
+          type: array
+          items:
+            type: string
+    BeginRecoveryRequest:
+      type: object
+      required:
+      - code
+      properties:
+        code:
+          type: string
+          description: The Recovery Code from the Pi. Separators and case do not matter.
+    BeginSetupRequest:
+      type: object
+      required:
+      - name
+      - code
+      properties:
+        code:
+          type: string
+          description: The Setup Code from the Pi. Separators and case do not matter.
+        name:
+          type: string
+          description: Name of the first User, 1 to 64 characters without control characters. Outer spaces are removed.
+    CompleteRegistrationRequest:
+      type: object
+      required:
+      - ceremony
+      - answer
+      properties:
+        answer:
+          type: string
+          description: JSON text of the `RegistrationResponseJSON`, unchanged from the device.
+        ceremony:
+          type: string
+          description: The value from the first step.
+        device_name:
+          type:
+          - string
+          - 'null'
+          description: Name for the device list, at most 64 characters. Control characters and outer spaces are removed.
+    CompleteSignInRequest:
+      type: object
+      required:
+      - ceremony
+      - answer
+      properties:
+        answer:
+          type: string
+          description: JSON text of the `AuthenticationResponseJSON`, unchanged from the device.
+        ceremony:
+          type: string
+          description: The value from `begin_sign_in`.
+        device_name:
+          type:
+          - string
+          - 'null'
+          description: Name for the device list, at most 64 characters. Control characters and outer spaces are removed.
+    CoreStatus:
+      type: string
+      enum:
+      - ok
+      - degraded
+    DatabaseStatus:
+      type: string
+      enum:
+      - reachable
+      - unreachable
+    DeviceSession:
+      type: object
+      description: An entry of the device list.
+      required:
+      - id
+      - device_name
+      - created_at
+      - last_used_at
+      - is_current
+      properties:
+        created_at:
+          type: string
+          format: date-time
+        device_name:
+          type:
+          - string
+          - 'null'
+          description: '`null` if the device gave no name.'
+        id:
+          type: string
+        is_current:
+          type: boolean
+          description: The Session of this request.
+        last_used_at:
+          type: string
+          format: date-time
+          description: Up to one minute behind.
+    ErrorCode:
+      type: string
+      description: |-
+        Why the Core rejected a request. The code is the only thing a client learns.
+
+        401 and 403 mean a failed attempt: fail2ban counts them.
+      enum:
+      - invalid_input
+      - unknown_ceremony
+      - passkey_rejected
+      - not_signed_in
+      - sign_in_rejected
+      - invalid_code
+      - unknown_session
+      - unknown_operation
+      - setup_completed
+      - internal
+      - unavailable
+    ErrorResponse:
+      type: object
+      required:
+      - error
+      properties:
+        error:
+          $ref: '#/components/schemas/ErrorCode'
+    PasskeyRegistration:
+      type: object
+      required:
+      - ceremony
+      - options
+      properties:
+        ceremony:
+          type: string
+          description: Names this ceremony in the second step. Valid for five minutes and one use.
+        options:
+          type: string
+          description: JSON text of the `PublicKeyCredentialCreationOptions`, for the Credential Manager of the device.
+    PasskeySignIn:
+      type: object
+      required:
+      - ceremony
+      - options
+      properties:
+        ceremony:
+          type: string
+          description: Names this ceremony in the second step. Valid for five minutes and one use.
+        options:
+          type: string
+          description: JSON text of the `PublicKeyCredentialRequestOptions`, for the Credential Manager of the device.
+    SessionToken:
+      type: object
+      required:
+      - token
+      properties:
+        token:
+          type: string
+          description: Token of the new Session. The Core shows it only here.
+    SetupStatus:
+      type: string
+      description: '`open`: there is no User yet. `unknown`: the database cannot tell.'
+      enum:
+      - open
+      - completed
+      - unknown
+    StatusResponse:
+      type: object
+      required:
+      - status
+      - database
+      - setup
+      properties:
+        database:
+          $ref: '#/components/schemas/DatabaseStatus'
+        setup:
+          $ref: '#/components/schemas/SetupStatus'
+        status:
+          $ref: '#/components/schemas/CoreStatus'
+    User:
+      type: object
+      required:
+      - id
+      - name
+      - role
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        role:
+          $ref: '#/components/schemas/UserRole'
+    UserRole:
+      type: string
+      enum:
+      - admin
+      - user
+  securitySchemes:
+    session:
+      type: http
+      scheme: bearer
+security:
+- session: []

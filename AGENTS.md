@@ -1,0 +1,24 @@
+# Private Cloud
+
+A personal, data-saving Superapp on the Raspberry Pi: a Core (Rust, one HTTP API, Postgres), an Android App and Modules. Core and Android App have their own `AGENTS.md`.
+
+## This repository is public
+
+- Files, file names, commit messages, issues, pull requests and logs hold no real host name, address, email address, account, key or name of a private person, and nothing about the health, location or home network of anybody. Use `example.org`, `192.0.2.10` and "the Admin".
+- Here is only what the product does and how it is built. Anything private and every unfixed vulnerability stays out. When in doubt, leave it out and ask the owner.
+- Enable the hooks once per clone: `git config core.hooksPath .githooks`. Never skip one with `--no-verify`. Before a push they run the checks of the changed parts, which can take minutes: push in the background.
+- Sign off every commit (`git commit -s`).
+
+## Parts
+
+- **Core** (`core/`): check with `core/scripts/check.sh`. Image, nginx and smoke test (`deploy/smoke-test.sh`): `deploy/README.md`.
+- **Android App** (`android/`, application ID `mhc.privatecloud`): check with `android/scripts/check.sh`.
+- **Contract** (`vertrag/`): `openapi.yaml` is generated from the Rust types (ADR 0017), the client of the Android App from it.
+
+## Agent skills
+
+- **Issue tracker:** GitHub Issues of `mhc-works/private-cloud`. See `docs/agents/issue-tracker.md`.
+- **Triage labels:** the default vocabulary. See `docs/agents/triage-labels.md`.
+- **Model labels:** each ticket with `ready-for-agent` has exactly one. See `docs/agents/model-labels.md`.
+- **Security review:** tickets on sign-in, permissions, the public site, data leaving the house, Encrypted Items, secrets or foreign input have the label `security-review`. See `docs/agents/security-review-label.md`.
+- **Domain docs:** `GLOSSARY.md` and `docs/adr/` at the root. See `docs/agents/domain.md`.

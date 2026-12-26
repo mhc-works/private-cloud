@@ -1,0 +1,28 @@
+{
+  "$description": "Design tokens of the Superapp in the DTCG format (ADR 0006). These are base tokens: an area may add an accent color and its own components, but must not override these values. The Android App generates android/logic/src/generated/kotlin/mhc/privatecloud/logic/DesignTokens.kt from them (android/scripts/tokens.sh).",
+  "color": {
+    "$type": "color",
+    "light": {
+      "primary": { "$value": "#1F5FA8" },
+      "onPrimary": { "$value": "#FFFFFF" },
+      "background": { "$value": "#FAFAF7" },
+      "onBackground": { "$value": "#1B1C1E" },
+      "error": { "$value": "#B3261E" },
+      "ok": { "$value": "#1B6B3A" }
+    },
+    "dark": {
+      "primary": { "$value": "#A9C7FF" },
+      "onPrimary": { "$value": "#06306B" },
+      "background": { "$value": "#121316" },
+      "onBackground": { "$value": "#E3E2E6" },
+      "error": { "$value": "#F2B8B5" },
+      "ok": { "$value": "#8FD8A3" }
+    }
+  },
+  "font": {
+    "$type": "fontFamily",
+    "text": { "$value": "sans-serif" },
+    "heading": { "$value": "sans-serif" },
+    "headingWeight": { "$type": "fontWeight", "$value": 600 }
+  }
+}

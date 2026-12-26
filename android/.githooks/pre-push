@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# The same check as the CI before every push. The hook at the root of the monorepo calls it.
+set -u
+cd "$(dirname "$0")/.." || exit 1
+output=$(scripts/check.sh 2>&1) || { printf "%s\n" "$output" >&2; echo "pre-push: the check of the Android App failed, nothing was pushed" >&2; exit 1; }

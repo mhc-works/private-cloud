@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Dark window frame, so that nothing flashes at the start before the Compose theme applies. -->
+    <style name="Theme.PrivateCloud" parent="android:Theme.Material.NoActionBar" />
+</resources>

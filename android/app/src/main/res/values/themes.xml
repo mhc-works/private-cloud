@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Colors and fonts come from the design tokens through the Compose theme; this is only the window frame (dark mode: values-night). -->
+    <style name="Theme.PrivateCloud" parent="android:Theme.Material.Light.NoActionBar" />
+</resources>

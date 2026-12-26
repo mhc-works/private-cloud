@@ -1,0 +1,40 @@
+# nginx in front of the Core (ADR 0014): limits per address and everything else that belongs to the http context.
+# The name starts with 00- because nginx loads conf.d in alphabetical order, and log_format must come before its use.
+server_tokens off;
+
+# Errors of requests go to the log of the container, not to a file on the host: nginx writes the whole request line
+# with the query (core/AGENTS.md, Logs).
+error_log /dev/stderr warn;
+
+# snippets/core-api.conf applies these zones. Whoever exceeds one gets 429.
+limit_req_zone $binary_remote_addr zone=api:10m rate=10r/s;
+# Stricter for Setup and recovery, which check a code: a person types it, more is not needed.
+limit_req_zone $binary_remote_addr zone=codes:1m rate=1r/s;
+# Stricter for the sign-in, which is two requests. It also protects the memory of the Core for begun ceremonies.
+limit_req_zone $binary_remote_addr zone=sign_in:1m rate=1r/s;
+limit_req_status 429;
+limit_req_log_level warn;
+
+# The home network: only these addresses reach Setup and recovery. It applies to the address of the client as NPM
+# reports it (default.conf.template). deploy.sh writes the ranges of this computer (home-network.sh). They are never
+# whole private ranges such as 192.168.0.0/16, because Docker networks and foreign networks are in there too. If NPM
+# sees only the address of a Docker gateway, that must not count as the home network.
+# Without the file nginx does not start: deploy.sh starts the stack, not `docker compose up` by hand.
+geo $home_network {
+    default 0;
+    include /etc/nginx/generated/home-network.geo;
+}
+
+upstream core {
+    server core:8080;
+    keepalive 8;
+}
+
+# Log without query, headers and body (core/AGENTS.md, Logs). fail2ban/filter.d-core-failed-attempts.conf reads it.
+log_format core '$remote_addr - - [$time_local] "$request_method $uri" $status $body_bytes_sent';
+
+# Scheme of the request as NPM reports it; everything else counts as http.
+map $http_x_forwarded_proto $core_proto {
+    default http;
+    https   https;
+}

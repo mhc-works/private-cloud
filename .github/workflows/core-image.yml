@@ -1,0 +1,82 @@
+name: Core image
+# Tests the image of the Core with Postgres and nginx. If the Core changed, builds it for arm64 (Raspberry Pi) and
+# publishes it with a version. Docker layers come from the cache of GitHub, so an unchanged Core is not compiled again.
+on:
+  pull_request:
+    paths: ['core/**', 'deploy/**', '!**/*.md', '.github/workflows/core-image.yml']
+  push:
+    branches: [main]
+    tags: ['v*']
+    paths: ['core/**', 'deploy/**', '!**/*.md', '.github/workflows/core-image.yml']
+# A new push to a pull request stops the run of the previous push.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.head_ref || github.run_id }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  smoke-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      core_changed: ${{ steps.changes.outputs.core_changed }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - id: changes
+        env:
+          BASE_COMMIT: ${{ github.event.pull_request.base.sha || github.event.before }}
+        # Without a base (a tag) or if the comparison fails, the Core counts as changed.
+        run: |
+          core_changed=true
+          if git fetch --quiet --depth=1 origin "$BASE_COMMIT" \
+            && git diff --quiet FETCH_HEAD HEAD -- core .github/workflows/core-image.yml; then
+            core_changed=false
+          fi
+          echo "core_changed=$core_changed" | tee -a "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+      # The architecture of the runner (amd64); the code is the same for arm64.
+      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: core
+          load: true
+          tags: core-smoke:test
+          cache-from: type=gha,scope=core-amd64
+          cache-to: type=gha,scope=core-amd64,mode=max
+      - run: deploy/smoke-test.sh core-smoke:test
+  publish:
+    needs: smoke-test
+    # A version tag always gets its image.
+    if: needs.smoke-test.outputs.core_changed == 'true' || startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+      - id: meta
+        uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5
+        with:
+          # GITHUB_TOKEN may write only to packages of the owner of this repository.
+          images: ghcr.io/${{ github.repository_owner }}/private-cloud-core
+          # Version from the tag (v1.2.3 -> 1.2.3); every state of main also gets sha-<short>.
+          tags: |
+            type=semver,pattern={{version}}
+            type=sha
+      # A pull request only builds the arm64 image, so an error in the build shows up; main and tags publish it.
+      - if: github.event_name != 'pull_request'
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: core
+          platforms: linux/arm64
+          cache-from: type=gha,scope=core-arm64
+          cache-to: type=gha,scope=core-arm64,mode=max
+          push: ${{ github.event_name != 'pull_request' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
