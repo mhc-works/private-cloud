@@ -101,20 +101,18 @@ The Setup creates the first User, who becomes Admin. Two locks protect it:
 
 Android offers passkeys only to an app that the domain names with its signature. The debug package of the CI has a different signature in every run and does not work. The App needs a release keystore:
 
-1. Create the keystore on your own computer, outside the repository. Keep the passwords and a backup of the keystore in the password manager. If it is lost, every device needs a newly signed App and the Core a new fingerprint.
+1. Create the keystore on your own computer, outside the repository. Keep the password and a backup of the keystore in the password manager. If it is lost, every device needs a newly signed App and the Core a new fingerprint.
 
    ```bash
    keytool -genkeypair -v -keystore ~/privatecloud-release.jks -alias privatecloud \
      -keyalg RSA -keysize 4096 -validity 10000 -dname "CN=Private Cloud"
    ```
 
-2. Store it as secrets of the repository. `gh` asks for the values without showing them. The names are those in `.github/workflows/android.yml`:
+2. Store it as secrets of the repository. `gh` asks for the password without showing it. The names are those in `.github/workflows/android.yml`:
 
    ```bash
    base64 -w0 ~/privatecloud-release.jks | gh secret set ANDROID_KEYSTORE_BASE64 -R mhc-works/private-cloud
    gh secret set ANDROID_KEYSTORE_PASSWORD -R mhc-works/private-cloud
-   gh secret set ANDROID_KEY_ALIAS -R mhc-works/private-cloud
-   gh secret set ANDROID_KEY_PASSWORD -R mhc-works/private-cloud
    ```
 
    After that, the workflow `Android` builds the signed package `privatecloud-release-apk` on every push to `main`. A pull request is never signed. The package does not contain the address of your Core: the App asks for it at the first start.

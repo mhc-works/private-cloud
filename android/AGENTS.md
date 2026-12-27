@@ -11,7 +11,7 @@ The Android App of the Superapp (Kotlin, Compose, ADR 0006), application ID `mhc
 - JDK 17; the wrapper brings Gradle. The package needs the Android SDK (platform 36): set `ANDROID_HOME`, or `sdk.dir` in `local.properties`.
 - **Default address of the Core:** the Gradle property `coreDefaultAddress`, a host such as `core.example.org`. It is private, so never commit it. Locally put `coreDefaultAddress=...` into `~/.gradle/gradle.properties`. The CI never sets it, because everybody can download its packages. Without a value the build works, and the App asks for the address at the first start.
 - Debug package: `./gradlew :app:assembleDebug` (in `app/build/outputs/apk/debug/`).
-- Passkeys: Android gives them only to an App whose signature the domain of the Core names (`/.well-known/assetlinks.json`, from `CORE_ANDROID_CERTIFICATE_FINGERPRINTS`). A debug package gets none. The CI signs the release package only for a push to `main`. For a local one set `ANDROID_KEYSTORE_FILE`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD`, then `./gradlew :app:assembleRelease`. Keystore, GitHub secrets and the check on a device: `../deploy/README.md`.
+- Passkeys: Android gives them only to an App whose signature the domain of the Core names (`/.well-known/assetlinks.json`, from `CORE_ANDROID_CERTIFICATE_FINGERPRINTS`). A debug package gets none. The CI signs the release package only for a push to `main`. For a local one set `ANDROID_KEYSTORE_FILE` and `ANDROID_KEYSTORE_PASSWORD`, then `./gradlew :app:assembleRelease`. Keystore, GitHub secrets and the check on a device: `../deploy/README.md`.
 - Deliberately without `credentials-play-services-auth`: the Credential Manager is part of Android since version 14.
 
 ### Check

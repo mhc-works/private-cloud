@@ -43,8 +43,8 @@ android {
             create("release") {
                 storeFile = file(releaseKeystore)
                 storePassword = providers.environmentVariable("ANDROID_KEYSTORE_PASSWORD").orNull
-                keyAlias = providers.environmentVariable("ANDROID_KEY_ALIAS").orNull
-                keyPassword = providers.environmentVariable("ANDROID_KEY_PASSWORD").orNull
+                keyAlias = "privatecloud" // as in the keytool command in deploy/README.md
+                keyPassword = storePassword // PKCS12, the format of keytool, has one password for both
             }
         }
     }
