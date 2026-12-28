@@ -129,9 +129,27 @@ Android offers passkeys only to an app that the domain names with its signature.
    curl -i https://app.example.org/.well-known/assetlinks.json
    ```
 
+### Install through Google Play (instead of `adb`)
+
+The internal test of Google Play installs the App for up to 100 Google accounts that you name. Nobody else finds it. You need a developer account in the Play Console of Google.
+
+1. Download the bundle from a push to `main`:
+
+   ```bash
+   run_id=$(gh run list -R mhc-works/private-cloud -w android.yml -b main -e push -s success -L 1 --json databaseId --jq '.[0].databaseId') \
+     && gh run download "$run_id" -R mhc-works/private-cloud -n privatecloud-release-aab
+   ```
+
+2. Create the app in the Play Console. Under "Internal testing", add the Google accounts of the testers and create a release with `app-release.aab`. Let Google generate the app signing key. Your keystore stays the upload key.
+3. Google signs the installed App with its own key. Copy every SHA-256 fingerprint of an app signing key from the page "Play app signing". There can be several.
+4. Add them on the Pi to `CORE_ANDROID_CERTIFICATE_FINGERPRINTS` in `deploy/.env`, separated by commas. Keep the fingerprint of your keystore if you also install with `adb`. Then run `deploy/deploy.sh`.
+5. Open the opt-in link of the test on the device and install the App.
+
+An App from `adb` and an App from Google Play have different signatures. Uninstall one before you install the other.
+
 ### Set up the first User
 
-1. Download the signed package from a push to `main`. Never download it without the run: anybody can upload an artifact of the same name with a pull request.
+1. If you installed the App through Google Play, go to step 2. Otherwise download the signed package from a push to `main`. Never download it without the run: anybody can upload an artifact of the same name with a pull request.
 
    ```bash
    run_id=$(gh run list -R mhc-works/private-cloud -w android.yml -b main -e push -s success -L 1 --json databaseId --jq '.[0].databaseId') \

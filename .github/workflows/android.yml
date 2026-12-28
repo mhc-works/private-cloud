@@ -53,7 +53,7 @@ jobs:
           export ANDROID_KEYSTORE_FILE="$RUNNER_TEMP/release.jks"
           trap 'rm -f "$ANDROID_KEYSTORE_FILE"' EXIT
           printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$ANDROID_KEYSTORE_FILE"
-          ./gradlew --no-daemon -q :app:assembleRelease
+          ./gradlew --no-daemon -q :app:assembleRelease :app:bundleRelease
           # The fingerprint is public (it is in assetlinks.json); in the log it helps to compare it with the Core.
           apksigner="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner"
           "$apksigner" verify --print-certs app/build/outputs/apk/release/app-release.apk | grep 'SHA-256'
@@ -62,4 +62,11 @@ jobs:
         with:
           name: privatecloud-release-apk
           path: android/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+      # The same App for the upload to Google Play, which accepts new apps only as a bundle (deploy/README.md).
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && env.HAS_RELEASE_KEYSTORE == 'true'
+        with:
+          name: privatecloud-release-aab
+          path: android/app/build/outputs/bundle/release/app-release.aab
           if-no-files-found: error
