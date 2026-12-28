@@ -45,12 +45,12 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
       # The runner has the Android SDK (ANDROID_HOME).
       - run: scripts/check.sh
       # The debug package has the debug signature of the runner, a new one in each run: it can be installed, but Android
       # gives it no passkeys. The signed release package below is for that.
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: privatecloud-debug-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
@@ -74,14 +74,14 @@ jobs:
           # The fingerprint is public (it is in assetlinks.json); in the log it helps to compare it with the Core.
           apksigner="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner"
           "$apksigner" verify --print-certs app/build/outputs/apk/release/app-release.apk | grep 'SHA-256'
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: steps.sign.outcome == 'success'
         with:
           name: privatecloud-release-apk
           path: android/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
       # The same App for the upload to Google Play, which accepts new apps only as a bundle (deploy/README.md).
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: steps.sign.outcome == 'success'
         with:
           name: privatecloud-release-aab
