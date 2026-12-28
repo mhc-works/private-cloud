@@ -24,11 +24,12 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "mhc.privatecloud"
+        applicationId = "com.mhc_works.privatecloud"
         // Android 16 and newer: the Credential Manager for passkeys is part of the system.
         minSdk = 36
         targetSdk = 36
-        versionCode = 1
+        // Google Play refuses a version code twice; the run number of the CI rises with every new run, not with a re-run.
+        versionCode = providers.environmentVariable("GITHUB_RUN_NUMBER").orNull?.toInt() ?: 1
         versionName = "0.1.0"
 
         buildConfigField("String", "CORE_DEFAULT_ADDRESS", "\"$coreDefaultAddress\"")

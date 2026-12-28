@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- English is the default. Every change here also changes values-de/strings.xml; otherwise the build breaks. -->
 <resources>
-    <string name="app_name" translatable="false">Private Cloud</string>
+    <string name="app_name" translatable="false">MHC Private Cloud</string>
     <!-- Language of this file; dates follow it. -->
     <string name="language">en</string>
 

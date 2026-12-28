@@ -123,15 +123,42 @@ Android offers passkeys only to an app that the domain names with its signature.
    keytool -list -v -keystore ~/privatecloud-release.jks -alias privatecloud | grep SHA256
    ```
 
-4. Check from anywhere. Expected: status 200, `content-type: application/json`, no redirect, `mhc.privatecloud` and the fingerprint. Google keeps the file for a while, so a correction can take time to reach the device.
+4. Check from anywhere. Expected: status 200, `content-type: application/json`, no redirect, `com.mhc_works.privatecloud` and the fingerprint. Google keeps the file for a while, so a correction can take time to reach the device.
 
    ```bash
    curl -i https://app.example.org/.well-known/assetlinks.json
    ```
 
+### Install through Google Play (instead of `adb`)
+
+The internal test of Google Play installs the App for up to 100 Google accounts that you name. Nobody else finds it. You need a developer account in the Play Console of Google.
+
+1. Download the bundle from a push to `main`:
+
+   ```bash
+   run_id=$(gh run list -R mhc-works/private-cloud -w android.yml -b main -e push -s success -L 1 --json databaseId --jq '.[0].databaseId') \
+     && gh run download "$run_id" -R mhc-works/private-cloud -n privatecloud-release-aab
+   ```
+
+2. Create the app in the Play Console. Under "Internal testing", add the Google accounts of the testers and create a release with `app-release.aab`. Let Google generate the app signing key. Your keystore stays the upload key. Roll out the release; before that no tester can install the App.
+3. Google signs the installed App with its own key. Copy every SHA-256 fingerprint of an app signing key from the page "Play app signing". There can be several.
+4. Add them on the Pi to `CORE_ANDROID_CERTIFICATE_FINGERPRINTS` in `deploy/.env`, separated by commas. Keep the fingerprint of your keystore if you also install with `adb`. Then run `deploy/deploy.sh`.
+5. Open the opt-in link of the test on the device and install the App.
+
+6. Let the CI publish every later version. In the Google Cloud Console enable the "Google Play Android Developer API" and create a service account with a JSON key, or use an existing one. In the Play Console, under "Users and permissions", give it the right to release this app to testing tracks. Save the key outside the clone, store it as a secret and delete the file:
+
+   ```bash
+   gh secret set PLAY_SERVICE_ACCOUNT_JSON -R mhc-works/private-cloud < ~/play-service-account.json \
+     && rm ~/play-service-account.json
+   ```
+
+   From then on a merged pull request that changes the App and has the label `release` reaches the testers. Set the label before the merge. The first upload must be by hand: Google knows the package name only after it.
+
+An App from `adb` and an App from Google Play have different signatures. Uninstall one before you install the other.
+
 ### Set up the first User
 
-1. Download the signed package from a push to `main`. Never download it without the run: anybody can upload an artifact of the same name with a pull request.
+1. If you installed the App through Google Play, go to step 2. Otherwise download the signed package from a push to `main`. Never download it without the run: anybody can upload an artifact of the same name with a pull request.
 
    ```bash
    run_id=$(gh run list -R mhc-works/private-cloud -w android.yml -b main -e push -s success -L 1 --json databaseId --jq '.[0].databaseId') \

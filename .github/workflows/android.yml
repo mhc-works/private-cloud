@@ -12,6 +12,7 @@ concurrency:
   cancel-in-progress: true
 permissions:
   contents: read
+  pull-requests: read # the label `release` of the merged pull request
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -23,6 +24,8 @@ jobs:
       # Whether the release keystore exists as a secret (guide: deploy/README.md). `if:` cannot read secrets themselves.
       # Without the secret only the signed package is missing.
       HAS_RELEASE_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+      # Without the service account the upload to Google Play is skipped, for example before the first upload by hand.
+      HAS_PLAY_SERVICE_ACCOUNT: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON != '' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
@@ -45,6 +48,7 @@ jobs:
       # Only for a push to main: code from a PR never runs with the keystore or the passwords.
       # Everybody can download the package, so it never contains the address of a Core: the App asks for it.
       - name: Sign the release package
+        id: sign
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && env.HAS_RELEASE_KEYSTORE == 'true'
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -53,13 +57,42 @@ jobs:
           export ANDROID_KEYSTORE_FILE="$RUNNER_TEMP/release.jks"
           trap 'rm -f "$ANDROID_KEYSTORE_FILE"' EXIT
           printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$ANDROID_KEYSTORE_FILE"
-          ./gradlew --no-daemon -q :app:assembleRelease
+          ./gradlew --no-daemon -q :app:assembleRelease :app:bundleRelease
           # The fingerprint is public (it is in assetlinks.json); in the log it helps to compare it with the Core.
           apksigner="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner"
           "$apksigner" verify --print-certs app/build/outputs/apk/release/app-release.apk | grep 'SHA-256'
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && env.HAS_RELEASE_KEYSTORE == 'true'
+        if: steps.sign.outcome == 'success'
         with:
           name: privatecloud-release-apk
           path: android/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
+      # The same App for the upload to Google Play, which accepts new apps only as a bundle (deploy/README.md).
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: steps.sign.outcome == 'success'
+        with:
+          name: privatecloud-release-aab
+          path: android/app/build/outputs/bundle/release/app-release.aab
+          if-no-files-found: error
+      # As in the other apps of mhc-works, only a merged pull request with the label `release` reaches the testers.
+      - name: Look for the label `release`
+        id: release
+        if: steps.sign.outcome == 'success' && env.HAS_PLAY_SERVICE_ACCOUNT == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for retry_delay_seconds in 5 15 0; do
+            labels=$(timeout 30 gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" --jq '.[].labels[].name') && break
+            if [ "$retry_delay_seconds" = 0 ]; then echo "GitHub did not answer with the labels"; exit 1; fi
+            sleep "$retry_delay_seconds"
+          done
+          if grep -qx release <<< "$labels"; then echo "publish=true" >> "$GITHUB_OUTPUT"; else echo "No label, not published"; fi
+      - name: Publish to the internal test of Google Play
+        if: steps.release.outputs.publish == 'true'
+        uses: r0adkll/upload-google-play@e738b9dd8f2476ea806d921b64aacd24f34515a5 # v1.1.5
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: com.mhc_works.privatecloud
+          releaseFiles: android/app/build/outputs/bundle/release/app-release.aab
+          tracks: internal
+          status: completed
