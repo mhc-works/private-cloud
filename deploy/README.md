@@ -174,7 +174,7 @@ An App from `adb` and an App from Google Play have different signatures. Uninsta
    cd /opt/private-cloud/repo/deploy && sudo docker compose run --rm core_migrate setup-code
    ```
 
-4. Enter the name and the code in the App and confirm the passkey.
+4. Enter a username and the code in the App and confirm the passkey.
 5. Check: `curl https://app.example.org/status` contains `"setup":"completed"`.
 
 | Problem | Cause |
