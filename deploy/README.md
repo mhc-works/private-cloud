@@ -151,7 +151,7 @@ The internal test of Google Play installs the App for up to 100 Google accounts 
    gh secret set PLAY_SERVICE_ACCOUNT_JSON -R mhc-works/private-cloud < play-service-account.json
    ```
 
-   From then on every push to `main` that changes the App reaches the testers. The first upload must be by hand: Google knows the package name only after it.
+   From then on a merged pull request that changes the App and has the label `release` reaches the testers. Set the label before the merge. The first upload must be by hand: Google knows the package name only after it.
 
 An App from `adb` and an App from Google Play have different signatures. Uninstall one before you install the other.
 
