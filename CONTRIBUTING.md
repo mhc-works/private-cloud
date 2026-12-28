@@ -4,6 +4,9 @@ Contributions are welcome as pull requests to
 [mhc-works/private-cloud](https://github.com/mhc-works/private-cloud). Every change reaches `main`
 through a pull request, never by a direct push.
 
+GitHub allows the merge only when the checks of every part pass. A part that you do not change skips its
+checks, and a skipped check counts as passed.
+
 ## Before you start
 
 - Enable the hooks: `git config core.hooksPath .githooks`. They refuse private data and secrets and
