@@ -16,8 +16,8 @@ has_sdk() { [ -n "${ANDROID_HOME:-}${ANDROID_SDK_ROOT:-}" ] || grep -qs '^sdk.di
 if has_sdk; then
   ./gradlew --no-daemon -q :app:assembleDebug >"$log" 2>&1 || fail "the package could not be built (see the lines above)"
   # Gradle writes the application ID next to the package.
-  grep -q '"applicationId": "mhc.privatecloud"' app/build/outputs/apk/debug/output-metadata.json \
-    || fail "the package does not have the application ID mhc.privatecloud"
+  grep -q '"applicationId": "com.mhc_works.privatecloud"' app/build/outputs/apk/debug/output-metadata.json \
+    || fail "the package does not have the application ID com.mhc_works.privatecloud"
   echo "OK"
 elif [ "${CI:-}" = "true" ]; then
   fail "no Android SDK in the CI"

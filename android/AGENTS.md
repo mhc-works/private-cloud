@@ -1,6 +1,6 @@
 ## Android App
 
-The Android App of the Superapp (Kotlin, Compose, ADR 0006), application ID `mhc.privatecloud`, for Android 16 and newer (`minSdk` 36). The home screen shows the state of the Core. Without a Session it offers the Setup (no User yet) or the sign-in with a passkey, and the recovery with a Recovery Code; with a Session it shows the User, the devices and the sign-out.
+The Android App of the Superapp (Kotlin, Compose, ADR 0006), application ID `com.mhc_works.privatecloud`, for Android 16 and newer (`minSdk` 36). The home screen shows the state of the Core. Without a Session it offers the Setup (no User yet) or the sign-in with a passkey, and the recovery with a Recovery Code; with a Session it shows the User, the devices and the sign-out.
 
 - `api/`: the API client, generated from `../vertrag/openapi.yaml` by the OpenAPI Generator (version in `gradle/libs.versions.toml`). Never edit `api/src/generated`. After a change to the contract run `scripts/gen.sh`.
 - `logic/`: everything without Android, plain JVM and therefore testable without the SDK. `CoreConnection` is the only place that knows the exceptions of the generated client, `PasskeyAccess` does Setup, sign-in and recovery, `Account` everything with the Session, `HomeFlow` the flow of the home screen. `DesignTokens` is generated from `../vertrag/design-tokens.json` with `scripts/tokens.sh`.

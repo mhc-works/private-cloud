@@ -5,7 +5,7 @@ use utoipa::ToSchema;
 
 use super::AppState;
 
-const ANDROID_PACKAGE_NAME: &str = "mhc.privatecloud";
+const ANDROID_PACKAGE_NAME: &str = "com.mhc_works.privatecloud";
 /// Shares passkeys with the app. The relation for opening links of the domain is left out on purpose.
 const PASSKEY_RELATION: &str = "delegate_permission/common.get_login_creds";
 

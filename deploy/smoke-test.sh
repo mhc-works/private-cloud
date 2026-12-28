@@ -202,7 +202,7 @@ expect "unknown path" "$(request "$outside_client" "$site/unknown")" '{"error":"
 if docker exec "$run-proxy" curl -s -m 10 "$site/status" >/dev/null; then fail "nginx answers a foreign host name"; fi
 expect "asset links" \
   "$(request "$outside_client" "$site/.well-known/assetlinks.json" -w ' %{content_type} %{http_code}')" \
-  '*"relation":?"delegate_permission/common.get_login_creds"?*"package_name":"mhc.privatecloud"*"'"$fingerprint"'"* application/json 200'
+  '*"relation":?"delegate_permission/common.get_login_creds"?*"package_name":"com.mhc_works.privatecloud"*"'"$fingerprint"'"* application/json 200'
 
 # --- Setup and recovery only from the home network ------------------------------------------------------------------
 begin_setup() { # address of the client, code

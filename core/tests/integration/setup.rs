@@ -357,7 +357,7 @@ async fn asset_links_share_only_passkeys_with_the_app() {
                 "relation": ["delegate_permission/common.get_login_creds"],
                 "target": {
                     "namespace": "android_app",
-                    "package_name": "mhc.privatecloud",
+                    "package_name": "com.mhc_works.privatecloud",
                     "sha256_cert_fingerprints": [ANDROID_FINGERPRINT],
                 },
             }])

@@ -109,7 +109,7 @@ impl SoftwareAuthenticator {
             "type": ceremony_type,
             "challenge": options["challenge"],
             "origin": self.origin,
-            "androidPackageName": "mhc.privatecloud",
+            "androidPackageName": "com.mhc_works.privatecloud",
         })
         .to_string()
         .into_bytes()

@@ -24,7 +24,7 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "mhc.privatecloud"
+        applicationId = "com.mhc_works.privatecloud"
         // Android 16 and newer: the Credential Manager for passkeys is part of the system.
         minSdk = 36
         targetSdk = 36

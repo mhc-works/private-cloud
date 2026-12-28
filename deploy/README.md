@@ -123,7 +123,7 @@ Android offers passkeys only to an app that the domain names with its signature.
    keytool -list -v -keystore ~/privatecloud-release.jks -alias privatecloud | grep SHA256
    ```
 
-4. Check from anywhere. Expected: status 200, `content-type: application/json`, no redirect, `mhc.privatecloud` and the fingerprint. Google keeps the file for a while, so a correction can take time to reach the device.
+4. Check from anywhere. Expected: status 200, `content-type: application/json`, no redirect, `com.mhc_works.privatecloud` and the fingerprint. Google keeps the file for a while, so a correction can take time to reach the device.
 
    ```bash
    curl -i https://app.example.org/.well-known/assetlinks.json
