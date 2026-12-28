@@ -2,8 +2,7 @@ name: Core image
 # Tests the image of the Core with Postgres and nginx. If the Core changed, builds it for arm64 (Raspberry Pi) and
 # publishes it with a version. Docker layers come from the cache of GitHub, so an unchanged Core is not compiled again.
 on:
-  pull_request:
-    paths: ['core/**', 'deploy/**', '!**/*.md', '.github/workflows/core-image.yml']
+  pull_request: # without `paths:`, see tools/pull_request_changes.sh
   push:
     branches: [main]
     tags: ['v*']
@@ -15,7 +14,21 @@ concurrency:
 permissions:
   contents: read
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      relevant: ${{ steps.changes.outputs.relevant }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 2
+      - id: changes
+        run: tools/pull_request_changes.sh core deploy .github/workflows/core-image.yml
   smoke-test:
+    needs: changes
+    # Also runs if the comparison failed: a skipped job counts as passed.
+    if: ${{ !cancelled() && needs.changes.outputs.relevant != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     outputs:
