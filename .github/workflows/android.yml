@@ -1,8 +1,7 @@
 name: Android
-# Runs only for changes to the Android App or the contract (OpenAPI, design tokens) (ADR 0006).
+# Checks only changes to the Android App or the contract (OpenAPI, design tokens) (ADR 0006).
 on:
-  pull_request:
-    paths: ['android/**', 'vertrag/**', '!**/*.md', '.github/workflows/android.yml']
+  pull_request: # without `paths:`, see tools/pull_request_changes.sh
   push:
     branches: [main]
     paths: ['android/**', 'vertrag/**', '!**/*.md', '.github/workflows/android.yml']
@@ -14,7 +13,21 @@ permissions:
   contents: read
   pull-requests: read # the label `release` of the merged pull request
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      relevant: ${{ steps.changes.outputs.relevant }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 2
+      - id: changes
+        run: tools/pull_request_changes.sh android vertrag .github/workflows/android.yml
   test:
+    needs: changes
+    # Also runs if the comparison failed: a skipped job counts as passed.
+    if: ${{ !cancelled() && needs.changes.outputs.relevant != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     defaults:
