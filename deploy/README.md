@@ -97,6 +97,29 @@ The Setup creates the first User, who becomes Admin. Two locks protect it:
 - **Only from the home network.** nginx answers 404 to `/setup/` and `/recovery/` for every other address. `deploy.sh` detects the network of the Pi on every run and prints it. Other private networks and Docker networks do not count. If the detection does not fit, for example for a VPN, set `CORE_HOME_NETWORK` in `.env`.
 - **Only with the Setup Code from the Pi.** The code is valid for 15 minutes and one use. A new code replaces the old one. The database stores only its hash, no endpoint returns it, and it is not in the log of the Core. After the Setup there is no code any more.
 
+### Let the domain lead directly to the Pi at home
+
+At home the domain must resolve to the IPv4 address of the Pi in the home network, and to no IPv6 address. Otherwise Setup and recovery answer 404 even in the Wi-Fi at home:
+
+- **IPv6:** The Docker network of NPM has no IPv6. NPM then sees the address of the Docker gateway instead of the client.
+- **Public IPv4:** The router can replace the address of the client with its own public address.
+
+With Pi-hole as the DNS server at home, add two lines to the setting `misc.dnsmasq_lines`. Keep the lines that are already there. `192.168.1.10` stands for the address of the Pi:
+
+```
+address=/app.example.org/192.168.1.10
+local=/app.example.org/
+```
+
+The second line stops Pi-hole from asking the internet for the IPv6 address. Delete an IPv6 entry for the domain under "Local DNS Records", if there is one. Check with the address of Pi-hole; the second command must print nothing:
+
+```bash
+dig +short A app.example.org @192.168.1.10
+dig +short AAAA app.example.org @192.168.1.10
+```
+
+A phone away from home can do the Setup through a VPN into the home network. The VPN must use Pi-hole as its DNS server and give the phone an address of the home network. For another range set `CORE_HOME_NETWORK`. "Private DNS" of Android must not name a provider, because that bypasses Pi-hole.
+
 ### Prepare the Android App once
 
 Android offers passkeys only to an app that the domain names with its signature. The debug package of the CI has a different signature in every run and does not work. The App needs a release keystore:
@@ -167,7 +190,7 @@ An App from `adb` and an App from Google Play have different signatures. Uninsta
    ```
 
    The SHA-256 digest must be the fingerprint of your keystore. Then remove a debug version and run `adb install -r app-release.apk`.
-2. Connect the phone to the Wi-Fi at home. The phone needs a screen lock and a password manager for passkeys.
+2. Connect the phone to the Wi-Fi at home, where the domain must [lead directly to the Pi](#let-the-domain-lead-directly-to-the-pi-at-home). The phone needs a screen lock and a password manager for passkeys.
 3. Get the code on the Pi. `deploy/deploy.sh` offers it at the end, or:
 
    ```bash
@@ -179,7 +202,7 @@ An App from `adb` and an App from Google Play have different signatures. Uninsta
 
 | Problem | Cause |
 | --- | --- |
-| 404 with an error page of nginx, in the Wi-Fi at home | nginx sees an address outside the home network. The address is in `/opt/private-cloud/data/nginx-log/access.log`. Run `deploy/deploy.sh` again (new IPv6 prefix), or set `CORE_HOME_NETWORK`. If it is the address of NPM, correct `CORE_PROXY_ADDRESS` |
+| 404 with an error page of nginx, in the Wi-Fi at home | nginx sees an address outside the home network. The address is in `/opt/private-cloud/data/nginx-log/access.log`. If it is the address of a Docker gateway or the public address of your router, see [the DNS at home](#let-the-domain-lead-directly-to-the-pi-at-home). Run `deploy/deploy.sh` again (new IPv6 prefix), or set `CORE_HOME_NETWORK`. If it is the address of NPM, correct `CORE_PROXY_ADDRESS` |
 | `invalid_code` | Mistyped, older than 15 minutes, used, or replaced by a newer code |
 | `unavailable` | No fingerprint is configured, or Postgres does not answer |
 | `passkey_rejected`, or the device does not create the passkey | The signature of the App is not in `CORE_ANDROID_CERTIFICATE_FINGERPRINTS`, or Google still has the old asset links |
