@@ -22,7 +22,8 @@
 
     <string name="setup_title">Setup</string>
     <string name="setup_text">This Core has no User yet. The first User becomes Admin and signs in with a passkey of this device; there is no password. The Setup works only from the home network.</string>
-    <string name="setup_name">Your name</string>
+    <string name="setup_username">Username</string>
+    <string name="setup_username_help">You need it only to recover a lost passkey.</string>
     <string name="setup_code">Setup Code</string>
     <string name="setup_code_help">On the Pi: %1$s</string>
     <string name="setup_start">Create passkey</string>

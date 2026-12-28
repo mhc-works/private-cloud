@@ -300,8 +300,9 @@ private fun SetupSection(form: SetupForm, onNameChange: (String) -> Unit, onCode
             modifier = Modifier.fillMaxWidth(),
             singleLine = true,
             enabled = !form.isRunning,
-            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
-            label = { Text(stringResource(R.string.setup_name)) },
+            keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
+            supportingText = { Text(stringResource(R.string.setup_username_help)) },
+            label = { Text(stringResource(R.string.setup_username)) },
         )
         CodeField(
             code = form.code,
