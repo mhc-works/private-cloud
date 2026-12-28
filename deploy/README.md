@@ -145,6 +145,14 @@ The internal test of Google Play installs the App for up to 100 Google accounts 
 4. Add them on the Pi to `CORE_ANDROID_CERTIFICATE_FINGERPRINTS` in `deploy/.env`, separated by commas. Keep the fingerprint of your keystore if you also install with `adb`. Then run `deploy/deploy.sh`.
 5. Open the opt-in link of the test on the device and install the App.
 
+6. Let the CI publish every later version. In the Google Cloud Console create a service account with a JSON key, or use an existing one. In the Play Console, under "Users and permissions", give it the right to release this app to testing tracks. Then store the key as a secret:
+
+   ```bash
+   gh secret set PLAY_SERVICE_ACCOUNT_JSON -R mhc-works/private-cloud < play-service-account.json
+   ```
+
+   From then on every push to `main` that changes the App reaches the testers. The first upload must be by hand: Google knows the package name only after it.
+
 An App from `adb` and an App from Google Play have different signatures. Uninstall one before you install the other.
 
 ### Set up the first User
