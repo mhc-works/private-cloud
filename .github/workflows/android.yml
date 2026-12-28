@@ -48,6 +48,7 @@ jobs:
       # Only for a push to main: code from a PR never runs with the keystore or the passwords.
       # Everybody can download the package, so it never contains the address of a Core: the App asks for it.
       - name: Sign the release package
+        id: sign
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && env.HAS_RELEASE_KEYSTORE == 'true'
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -61,14 +62,14 @@ jobs:
           apksigner="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner"
           "$apksigner" verify --print-certs app/build/outputs/apk/release/app-release.apk | grep 'SHA-256'
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && env.HAS_RELEASE_KEYSTORE == 'true'
+        if: steps.sign.outcome == 'success'
         with:
           name: privatecloud-release-apk
           path: android/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
       # The same App for the upload to Google Play, which accepts new apps only as a bundle (deploy/README.md).
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && env.HAS_RELEASE_KEYSTORE == 'true'
+        if: steps.sign.outcome == 'success'
         with:
           name: privatecloud-release-aab
           path: android/app/build/outputs/bundle/release/app-release.aab
@@ -76,11 +77,15 @@ jobs:
       # As in the other apps of mhc-works, only a merged pull request with the label `release` reaches the testers.
       - name: Look for the label `release`
         id: release
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && env.HAS_RELEASE_KEYSTORE == 'true' && env.HAS_PLAY_SERVICE_ACCOUNT == 'true'
+        if: steps.sign.outcome == 'success' && env.HAS_PLAY_SERVICE_ACCOUNT == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          labels=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" --jq '.[].labels[].name')
+          for retry_delay_seconds in 5 15 0; do
+            labels=$(timeout 30 gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" --jq '.[].labels[].name') && break
+            if [ "$retry_delay_seconds" = 0 ]; then echo "GitHub did not answer with the labels"; exit 1; fi
+            sleep "$retry_delay_seconds"
+          done
           if grep -qx release <<< "$labels"; then echo "publish=true" >> "$GITHUB_OUTPUT"; else echo "No label, not published"; fi
       - name: Publish to the internal test of Google Play
         if: steps.release.outputs.publish == 'true'
@@ -89,5 +94,5 @@ jobs:
           serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
           packageName: com.mhc_works.privatecloud
           releaseFiles: android/app/build/outputs/bundle/release/app-release.aab
-          track: internal
+          tracks: internal
           status: completed

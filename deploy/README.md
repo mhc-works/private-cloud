@@ -140,15 +140,16 @@ The internal test of Google Play installs the App for up to 100 Google accounts 
      && gh run download "$run_id" -R mhc-works/private-cloud -n privatecloud-release-aab
    ```
 
-2. Create the app in the Play Console. Under "Internal testing", add the Google accounts of the testers and create a release with `app-release.aab`. Let Google generate the app signing key. Your keystore stays the upload key.
+2. Create the app in the Play Console. Under "Internal testing", add the Google accounts of the testers and create a release with `app-release.aab`. Let Google generate the app signing key. Your keystore stays the upload key. Roll out the release; before that no tester can install the App.
 3. Google signs the installed App with its own key. Copy every SHA-256 fingerprint of an app signing key from the page "Play app signing". There can be several.
 4. Add them on the Pi to `CORE_ANDROID_CERTIFICATE_FINGERPRINTS` in `deploy/.env`, separated by commas. Keep the fingerprint of your keystore if you also install with `adb`. Then run `deploy/deploy.sh`.
 5. Open the opt-in link of the test on the device and install the App.
 
-6. Let the CI publish every later version. In the Google Cloud Console create a service account with a JSON key, or use an existing one. In the Play Console, under "Users and permissions", give it the right to release this app to testing tracks. Then store the key as a secret:
+6. Let the CI publish every later version. In the Google Cloud Console enable the "Google Play Android Developer API" and create a service account with a JSON key, or use an existing one. In the Play Console, under "Users and permissions", give it the right to release this app to testing tracks. Save the key outside the clone, store it as a secret and delete the file:
 
    ```bash
-   gh secret set PLAY_SERVICE_ACCOUNT_JSON -R mhc-works/private-cloud < play-service-account.json
+   gh secret set PLAY_SERVICE_ACCOUNT_JSON -R mhc-works/private-cloud < ~/play-service-account.json \
+     && rm ~/play-service-account.json
    ```
 
    From then on a merged pull request that changes the App and has the label `release` reaches the testers. Set the label before the merge. The first upload must be by hand: Google knows the package name only after it.
