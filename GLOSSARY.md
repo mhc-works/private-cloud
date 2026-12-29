@@ -2,7 +2,7 @@
 
 A personal, data-saving Superapp on the Raspberry Pi: a Core with one database and one interface that brings the areas of a household's life together and connects existing services.
 
-Conversation, data model and code use the same terms. Do not translate them, not even in a German conversation.
+Conversation, data model and code use the same terms. Do not translate them, not even in a German conversation. Only the texts of the German interface use German words (`docs/design.md`).
 
 ## Language
 

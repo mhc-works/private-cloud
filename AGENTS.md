@@ -14,6 +14,13 @@ A personal, data-saving Superapp on the Raspberry Pi: a Core (Rust, one HTTP API
 - **Core** (`core/`): check with `core/scripts/check.sh`. Image, nginx and smoke test (`deploy/smoke-test.sh`): `deploy/README.md`.
 - **Android App** (`android/`, application ID `com.mhc_works.privatecloud`): check with `android/scripts/check.sh`.
 - **Contract** (`vertrag/`): `openapi.yaml` is generated from the Rust types (ADR 0017), the client of the Android App from it.
+- **Web App** (`web/`, planned): Angular (ADR 0006). The rules for the Android App on texts, languages, error codes, colors and the generated client apply to it too.
+
+## Rules for every part
+
+- **Smallest change:** Write the least code that solves the whole task. Reuse what exists; no options, layers or dependencies for later. Never cut validation, security, accessibility or protection against data loss.
+- **Interface:** Read `docs/design.md` before you add or change a screen.
+- **One area, one place:** Each area has its own files. Do not collect screens of several areas in one file.
 
 ## Agent skills
 
