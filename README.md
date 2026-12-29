@@ -12,6 +12,7 @@ of a lost passkey. The Android App uses them. Everything else is planned.
 | [android/](android/AGENTS.md) | The Android App: Kotlin and Compose, English and German |
 | [vertrag/](vertrag/openapi.yaml) | The contract: OpenAPI file, generated from the Rust types, and the design tokens |
 | [deploy/](deploy/README.md) | Installation and update on the Pi with one command |
+| [docs/design.md](docs/design.md) | How the Android App and the Web App look and behave |
 | [docs/adr/](docs/adr/) | Decisions, the older ones in German. Terms: [GLOSSARY.md](GLOSSARY.md) |
 
 ## What never goes into this repository
