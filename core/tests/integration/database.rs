@@ -141,7 +141,16 @@ async fn core_can_change_only_the_needed_columns() {
     .fetch_all(&mut *transaction)
     .await
     .unwrap();
-    assert_eq!(changeable, ["passkeys.credential"]);
+    assert_eq!(
+        changeable,
+        [
+            "change_counters.last_change",
+            "conflict_versions.revision_id",
+            "items.current_revision_id",
+            "items.change_number",
+            "passkeys.credential",
+        ]
+    );
 }
 
 /// Only the owner of the tables issues codes. A bug in the API therefore cannot create one: the database refuses it.

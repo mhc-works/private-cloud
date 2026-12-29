@@ -8,6 +8,7 @@ mod session;
 mod setup;
 mod sign_in;
 mod status;
+mod sync;
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -20,7 +21,7 @@ use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use utoipa::OpenApi;
 use utoipa::openapi::security::{Http, HttpAuthScheme, SecurityRequirement, SecurityScheme};
-use utoipa_axum::router::OpenApiRouter;
+use utoipa_axum::router::{OpenApiRouter, UtoipaMethodRouterExt};
 use utoipa_axum::routes;
 use webauthn_rs_core::proto::AuthenticationState;
 
@@ -32,7 +33,7 @@ use crate::database::Database;
 use crate::passkey::Passkeys;
 use crate::session::VerifiedSession;
 
-/// The largest expected body is the answer of a passkey, a few KB.
+/// The largest expected body is the answer of a passkey, a few KB. Only `POST /sync/push` has a limit of its own.
 const REQUEST_BODY_LIMIT_BYTES: usize = 64 * 1024;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -105,6 +106,10 @@ fn operations() -> OpenApiRouter<AppState> {
         .routes(routes!(session::list_sessions))
         .routes(routes!(session::end_session))
         .routes(routes!(session::sign_out))
+        .routes(
+            routes!(sync::push_revisions).layer(DefaultBodyLimit::max(sync::PUSH_BODY_LIMIT_BYTES)),
+        )
+        .routes(routes!(sync::list_changes))
 }
 
 pub fn openapi() -> utoipa::openapi::OpenApi {

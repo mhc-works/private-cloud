@@ -12,3 +12,4 @@ mod recovery;
 mod sessions;
 mod setup;
 mod sign_in;
+mod sync;

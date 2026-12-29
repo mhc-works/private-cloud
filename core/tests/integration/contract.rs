@@ -2,7 +2,7 @@ use std::path::Path;
 
 use axum::http::StatusCode;
 use private_cloud_core::api;
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 
 use crate::command_line::issue_recovery_code;
 use crate::http::{send, send_json_with_token, unreachable_database};
@@ -59,11 +59,12 @@ fn example_body(contract: &Value, operation: &Value, code: &str) -> Value {
     Value::Object(Map::from_iter(fields.map(|field| {
         let field = field.as_str().unwrap();
         let value = match field {
-            "name" => "Ada",
-            "code" => code,
-            _ => "unknown",
+            "name" => "Ada".into(),
+            "code" => code.into(),
+            "revisions" => json!([]),
+            _ => "unknown".into(),
         };
-        (field.to_owned(), value.into())
+        (field.to_owned(), value)
     })))
 }
 

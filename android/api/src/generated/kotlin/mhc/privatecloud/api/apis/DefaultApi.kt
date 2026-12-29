@@ -22,12 +22,15 @@ import okhttp3.HttpUrl
 import mhc.privatecloud.api.models.AssetLink
 import mhc.privatecloud.api.models.BeginRecoveryRequest
 import mhc.privatecloud.api.models.BeginSetupRequest
+import mhc.privatecloud.api.models.Changes
 import mhc.privatecloud.api.models.CompleteRegistrationRequest
 import mhc.privatecloud.api.models.CompleteSignInRequest
 import mhc.privatecloud.api.models.DeviceSession
 import mhc.privatecloud.api.models.ErrorResponse
 import mhc.privatecloud.api.models.PasskeyRegistration
 import mhc.privatecloud.api.models.PasskeySignIn
+import mhc.privatecloud.api.models.PushRequest
+import mhc.privatecloud.api.models.PushResponse
 import mhc.privatecloud.api.models.SessionToken
 import mhc.privatecloud.api.models.StatusResponse
 import mhc.privatecloud.api.models.User
@@ -779,6 +782,84 @@ class DefaultApi(basePath: kotlin.String = defaultBasePath, client: Call.Factory
     }
 
     /**
+     * GET /sync/changes
+     * Fetch the Items that changed
+     * In pages, the oldest change first.
+     * @param since &#x60;last_change&#x60; of the previous answer. Without it the answer starts with the first Item. (optional)
+     * @return Changes
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     * @throws UnsupportedOperationException If the API returns an informational or redirection response
+     * @throws ClientException If the API returns a client error response
+     * @throws ServerException If the API returns a server error response
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
+    fun listChanges(since: kotlin.Long? = null) : Changes {
+        val localVarResponse = listChangesWithHttpInfo(since = since)
+
+        return when (localVarResponse.responseType) {
+            ResponseType.Success -> (localVarResponse as Success<*>).data as Changes
+            ResponseType.Informational -> throw UnsupportedOperationException("Client does not support Informational responses.")
+            ResponseType.Redirection -> throw UnsupportedOperationException("Client does not support Redirection responses.")
+            ResponseType.ClientError -> {
+                val localVarError = localVarResponse as ClientError<*>
+                throw ClientException("Client error : ${localVarError.statusCode} ${localVarError.message.orEmpty()}", localVarError.statusCode, localVarResponse)
+            }
+            ResponseType.ServerError -> {
+                val localVarError = localVarResponse as ServerError<*>
+                throw ServerException("Server error : ${localVarError.statusCode} ${localVarError.message.orEmpty()} ${localVarError.body}", localVarError.statusCode, localVarResponse)
+            }
+        }
+    }
+
+    /**
+     * GET /sync/changes
+     * Fetch the Items that changed
+     * In pages, the oldest change first.
+     * @param since &#x60;last_change&#x60; of the previous answer. Without it the answer starts with the first Item. (optional)
+     * @return ApiResponse<Changes?>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class)
+    fun listChangesWithHttpInfo(since: kotlin.Long?) : ApiResponse<Changes?> {
+        val localVariableConfig = listChangesRequestConfig(since = since)
+
+        return request<Unit, Changes>(
+            localVariableConfig
+        )
+    }
+
+    /**
+     * To obtain the request config of the operation listChanges
+     *
+     * @param since &#x60;last_change&#x60; of the previous answer. Without it the answer starts with the first Item. (optional)
+     * @return RequestConfig
+     */
+    fun listChangesRequestConfig(since: kotlin.Long?) : RequestConfig<Unit> {
+        val localVariableBody = null
+        val localVariableQuery: MultiValueMap = mutableMapOf<kotlin.String, kotlin.collections.List<kotlin.String>>()
+            .apply {
+                if (since != null) {
+                    put("since", listOf(since.toString()))
+                }
+            }
+        val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        localVariableHeaders["Accept"] = "application/json"
+
+        return RequestConfig(
+            method = RequestMethod.GET,
+            path = "/sync/changes",
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = true,
+            body = localVariableBody
+        )
+    }
+
+    /**
      * GET /sessions
      * The devices on which the User is signed in
      * Last used first, without expired Sessions.
@@ -841,6 +922,80 @@ class DefaultApi(basePath: kotlin.String = defaultBasePath, client: Call.Factory
         return RequestConfig(
             method = RequestMethod.GET,
             path = "/sessions",
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = true,
+            body = localVariableBody
+        )
+    }
+
+    /**
+     * POST /sync/push
+     * Send Revisions of Items
+     * At most 1 MB. A Revision that the Core rejects does not stop the others. After an error the device sends the same request again.
+     * @param pushRequest 
+     * @return PushResponse
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     * @throws UnsupportedOperationException If the API returns an informational or redirection response
+     * @throws ClientException If the API returns a client error response
+     * @throws ServerException If the API returns a server error response
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
+    fun pushRevisions(pushRequest: PushRequest) : PushResponse {
+        val localVarResponse = pushRevisionsWithHttpInfo(pushRequest = pushRequest)
+
+        return when (localVarResponse.responseType) {
+            ResponseType.Success -> (localVarResponse as Success<*>).data as PushResponse
+            ResponseType.Informational -> throw UnsupportedOperationException("Client does not support Informational responses.")
+            ResponseType.Redirection -> throw UnsupportedOperationException("Client does not support Redirection responses.")
+            ResponseType.ClientError -> {
+                val localVarError = localVarResponse as ClientError<*>
+                throw ClientException("Client error : ${localVarError.statusCode} ${localVarError.message.orEmpty()}", localVarError.statusCode, localVarResponse)
+            }
+            ResponseType.ServerError -> {
+                val localVarError = localVarResponse as ServerError<*>
+                throw ServerException("Server error : ${localVarError.statusCode} ${localVarError.message.orEmpty()} ${localVarError.body}", localVarError.statusCode, localVarResponse)
+            }
+        }
+    }
+
+    /**
+     * POST /sync/push
+     * Send Revisions of Items
+     * At most 1 MB. A Revision that the Core rejects does not stop the others. After an error the device sends the same request again.
+     * @param pushRequest 
+     * @return ApiResponse<PushResponse?>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class)
+    fun pushRevisionsWithHttpInfo(pushRequest: PushRequest) : ApiResponse<PushResponse?> {
+        val localVariableConfig = pushRevisionsRequestConfig(pushRequest = pushRequest)
+
+        return request<PushRequest, PushResponse>(
+            localVariableConfig
+        )
+    }
+
+    /**
+     * To obtain the request config of the operation pushRevisions
+     *
+     * @param pushRequest 
+     * @return RequestConfig
+     */
+    fun pushRevisionsRequestConfig(pushRequest: PushRequest) : RequestConfig<PushRequest> {
+        val localVariableBody = pushRequest
+        val localVariableQuery: MultiValueMap = mutableMapOf()
+        val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        localVariableHeaders["Content-Type"] = "application/json"
+        localVariableHeaders["Accept"] = "application/json"
+
+        return RequestConfig(
+            method = RequestMethod.POST,
+            path = "/sync/push",
             query = localVariableQuery,
             headers = localVariableHeaders,
             requiresAuthentication = true,

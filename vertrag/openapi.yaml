@@ -363,6 +363,83 @@ paths:
                 $ref: '#/components/schemas/StatusResponse'
       security:
       - {}
+  /sync/changes:
+    get:
+      summary: Fetch the Items that changed
+      description: In pages, the oldest change first.
+      operationId: list_changes
+      parameters:
+      - name: since
+        in: query
+        description: '`last_change` of the previous answer. Without it the answer starts with the first Item.'
+        required: false
+        schema:
+          type: integer
+          format: int64
+          minimum: 0
+      responses:
+        '200':
+          description: The changed Items
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Changes'
+        '400':
+          description: '`invalid_input`'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: '`not_signed_in`'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: '`unavailable`: no database'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /sync/push:
+    post:
+      summary: Send Revisions of Items
+      description: |-
+        At most 1 MB. A Revision that the Core rejects does not stop the others. After an error the device sends the same
+        request again.
+      operationId: push_revisions
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PushRequest'
+        required: true
+      responses:
+        '200':
+          description: What happened to each Revision
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PushResponse'
+        '400':
+          description: '`invalid_input`: also more than 100 Revisions or 1 MB'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: '`not_signed_in`'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: '`unavailable`: no database'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
 components:
   schemas:
     AssetLink:
@@ -412,6 +489,54 @@ components:
         name:
           type: string
           description: Name of the first User, 1 to 64 characters without control characters. Outer spaces are removed.
+    ChangedItem:
+      type: object
+      required:
+      - id
+      - module
+      - item_type
+      - revision
+      - conflicts
+      properties:
+        conflicts:
+          type: array
+          items:
+            $ref: '#/components/schemas/Conflict'
+          description: The open Conflicts.
+        id:
+          type: string
+          format: uuid
+        item_type:
+          type: string
+        module:
+          type: string
+        revision:
+          $ref: '#/components/schemas/Revision'
+    Changes:
+      type: object
+      required:
+      - reload_required
+      - items
+      - last_change
+      - has_more
+      properties:
+        has_more:
+          type: boolean
+          description: More changes wait after `last_change`.
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ChangedItem'
+          description: Every Item once, in its current state.
+        last_change:
+          type: integer
+          format: int64
+          description: The `since` of the next request.
+        reload_required:
+          type: boolean
+          description: |-
+            `since` is higher than every number in the Core, for example after a restore. The device must fetch everything
+            again from 0 and then send what the Core lacks.
     CompleteRegistrationRequest:
       type: object
       required:
@@ -446,6 +571,21 @@ components:
           - string
           - 'null'
           description: Name for the device list, at most 64 characters. Control characters and outer spaces are removed.
+    Conflict:
+      type: object
+      description: Versions of the whole Item between which the User decides.
+      required:
+      - id
+      - versions
+      properties:
+        id:
+          type: string
+          format: uuid
+        versions:
+          type: array
+          items:
+            $ref: '#/components/schemas/Revision'
+          description: At least two, in the order in which the Core received them.
     CoreStatus:
       type: string
       enum:
@@ -532,6 +672,129 @@ components:
         options:
           type: string
           description: JSON text of the `PublicKeyCredentialRequestOptions`, for the Credential Manager of the device.
+    PushOutcome:
+      type: string
+      enum:
+      - accepted
+      - conflict
+      - rejected
+    PushRequest:
+      type: object
+      required:
+      - revisions
+      properties:
+        revisions:
+          type: array
+          items:
+            $ref: '#/components/schemas/PushedRevision'
+          description: In the order in which the device made them.
+          maxItems: 100
+    PushResponse:
+      type: object
+      required:
+      - results
+      properties:
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/PushResult'
+          description: One result per Revision, in the order of the request.
+    PushResult:
+      type: object
+      required:
+      - revision_id
+      - outcome
+      - rejection
+      properties:
+        outcome:
+          $ref: '#/components/schemas/PushOutcome'
+        rejection:
+          oneOf:
+          - $ref: '#/components/schemas/Rejection'
+            description: '`null` unless the outcome is `rejected`.'
+          - type: 'null'
+        revision_id:
+          type: string
+          format: uuid
+    PushedRevision:
+      type: object
+      description: A Revision as a device sends it.
+      required:
+      - id
+      - item_id
+      - module
+      - item_type
+      - encoding
+      - content
+      - deleted
+      properties:
+        content:
+          type: string
+          description: The complete state of the Item, at most 256 KB.
+        deleted:
+          type: boolean
+          description: Whether this Revision deletes the Item.
+        encoding:
+          type: string
+          description: Names the format of `content`. The Core also keeps content in a format that it does not know.
+          maxLength: 64
+        id:
+          type: string
+          format: uuid
+          description: Chosen by the device. Sending the same Revision again changes nothing.
+        item_id:
+          type: string
+          format: uuid
+          description: Chosen by the device that creates the Item.
+        item_type:
+          type: string
+          maxLength: 64
+        module:
+          type: string
+          description: Lower-case letters, digits, `_`, `-`, `.` and `/`, like `item_type` and `encoding`.
+          maxLength: 64
+        parent_id:
+          type:
+          - string
+          - 'null'
+          format: uuid
+          description: The Revision on which the device made the change; `null` for a new Item.
+    Rejection:
+      type: string
+      enum:
+      - invalid
+      - too_large
+      - unknown_parent
+      - id_taken
+    Revision:
+      type: object
+      required:
+      - id
+      - parent_id
+      - encoding
+      - content
+      - deleted
+      - created_at
+      properties:
+        content:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+          description: When the Core received it.
+        deleted:
+          type: boolean
+        encoding:
+          type: string
+        id:
+          type: string
+          format: uuid
+        parent_id:
+          type:
+          - string
+          - 'null'
+          format: uuid
+          description: '`null` for the first Revision of the Item.'
     SessionToken:
       type: object
       required:
