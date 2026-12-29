@@ -21,7 +21,8 @@ private val LocalOkColor = staticCompositionLocalOf { Color.Unspecified }
 
 object PrivateCloudColors {
     val ok: Color
-        @Composable @ReadOnlyComposable get() = LocalOkColor.current
+        @Composable @ReadOnlyComposable
+        get() = LocalOkColor.current
 }
 
 /** Compose theme from the design tokens of the contract (`vertrag/design-tokens.json`, ADR 0006); no color values here. */

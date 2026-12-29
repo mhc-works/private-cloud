@@ -37,8 +37,12 @@ internal fun RecordedRequest.jsonFields(): Map<String, String> =
 
 internal class MemorySessionStore(var token: String? = null) : SessionStore {
     override fun read() = token
-    override fun write(token: String) { this.token = token }
-    override fun clear() { token = null }
+    override fun write(token: String) {
+        this.token = token
+    }
+    override fun clear() {
+        token = null
+    }
 }
 
 /** A keystore that refuses to store; its error text names the token. */
@@ -50,7 +54,9 @@ internal class BrokenSessionStore : SessionStore {
 
 internal class MemoryAddressStore(var address: CoreAddress? = null) : AddressStore {
     override fun read() = address
-    override fun write(address: CoreAddress) { this.address = address }
+    override fun write(address: CoreAddress) {
+        this.address = address
+    }
 }
 
 /** A device that always gives the same answer and remembers the options it got. */
