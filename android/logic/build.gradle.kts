@@ -46,7 +46,9 @@ fun tokensSource(json: File): String {
     source.appendLine("object DesignTokens {")
     for ((mode, colors) in group("color")) {
         source.appendLine("    object ${mode.replaceFirstChar { it.uppercase() }} {")
-        for ((name, token) in colors) source.appendLine("        const val ${constantName(name)} = ${color((token as Map<*, *>)["\$value"]!!)}")
+        for ((name, token) in colors) {
+            source.appendLine("        const val ${constantName(name)} = ${color((token as Map<*, *>)["\$value"]!!)}")
+        }
         source.appendLine("    }")
     }
     for ((name, token) in group("font")) {

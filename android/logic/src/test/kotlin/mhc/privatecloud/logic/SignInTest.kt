@@ -14,7 +14,8 @@ import kotlin.test.assertNull
 class SignInTest {
     private val server = MockWebServer().apply { start() }
     private val sessions = MemorySessionStore()
-    private val coreOptions = """{"rpId":"core.example.org","challenge":"abc","timeout":300000,"allowCredentials":[],"hints":null,"userVerification":"required"}"""
+    private val coreOptions =
+        """{"rpId":"core.example.org","challenge":"abc","timeout":300000,"allowCredentials":[],"hints":null,"userVerification":"required"}"""
     private val deviceAnswer = """{"id":"cred","response":{"signature":"xyz","userHandle":"u"}}"""
     private val device = TestDevice(PasskeyAnswer.Given(deviceAnswer))
 

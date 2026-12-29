@@ -64,7 +64,9 @@ fun HomeScreen(flow: HomeFlow, actions: HomeActions) {
     var view by rememberSaveable(
         saver = listSaver<MutableState<HomeView>, String>(
             save = { listOf(it.value.addressInput, it.value.setup.name) },
-            restore = { (addressInput, name) -> mutableStateOf(flow.setupNameChanged(flow.addressChanged(flow.start(), addressInput), name)) },
+            restore = { (addressInput, name) ->
+                mutableStateOf(flow.setupNameChanged(flow.addressChanged(flow.start(), addressInput), name))
+            },
         ),
     ) { mutableStateOf(flow.start()) }
     val scope = rememberCoroutineScope()

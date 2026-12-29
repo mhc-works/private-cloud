@@ -13,7 +13,9 @@ val generatorOutput = providers.gradleProperty("generatorOutput").orElse(layout.
 
 openApiGenerate {
     generatorName.set("kotlin")
-    inputSpec.set(providers.gradleProperty("contractFile").orElse(rootProject.layout.projectDirectory.file("../vertrag/openapi.yaml").asFile.path))
+    inputSpec.set(
+        providers.gradleProperty("contractFile").orElse(rootProject.layout.projectDirectory.file("../vertrag/openapi.yaml").asFile.path),
+    )
     outputDir.set(generatorOutput)
     packageName.set("mhc.privatecloud.api")
     apiPackage.set("mhc.privatecloud.api.apis")

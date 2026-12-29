@@ -18,7 +18,8 @@ class AppStartTest {
     @Test
     fun `a stored Session that the Core rejects leads to the sign-in with a reason`() {
         val sessions = MemorySessionStore("old-token")
-        val flow = HomeFlow(MemoryAddressStore(address("core.example.org")), sessions, defaultAddress = null) { CoreState.Ok(isSetupOpen = false) }
+        val flow =
+            HomeFlow(MemoryAddressStore(address("core.example.org")), sessions, defaultAddress = null) { CoreState.Ok(isSetupOpen = false) }
         server.enqueue(errorResponse("not_signed_in", 401))
 
         val started = flow.start()

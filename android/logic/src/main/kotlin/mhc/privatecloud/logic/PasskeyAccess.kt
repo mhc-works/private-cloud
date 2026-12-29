@@ -1,10 +1,5 @@
 package mhc.privatecloud.logic
 
-import mhc.privatecloud.api.models.BeginRecoveryRequest
-import mhc.privatecloud.api.models.BeginSetupRequest
-import mhc.privatecloud.api.models.CompleteRegistrationRequest
-import mhc.privatecloud.api.models.CompleteSignInRequest
-import mhc.privatecloud.api.models.SessionToken
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -14,6 +9,11 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
+import mhc.privatecloud.api.models.BeginRecoveryRequest
+import mhc.privatecloud.api.models.BeginSetupRequest
+import mhc.privatecloud.api.models.CompleteRegistrationRequest
+import mhc.privatecloud.api.models.CompleteSignInRequest
+import mhc.privatecloud.api.models.SessionToken
 import java.net.HttpURLConnection.HTTP_NOT_FOUND
 
 /** What the device answers when the App asks it for a passkey. */
@@ -71,7 +71,9 @@ class PasskeyAccess(
             setupCode.isEmpty() -> SignInResult.Failed(Failure.CodeMissing)
             else -> performCeremony(
                 PasskeyPurpose.SETUP,
-                begin = core.request { api -> api.beginSetup(BeginSetupRequest(name = userName, code = setupCode)).let { Ceremony(it.ceremony, it.options) } },
+                begin = core.request { api ->
+                    api.beginSetup(BeginSetupRequest(name = userName, code = setupCode)).let { Ceremony(it.ceremony, it.options) }
+                },
                 askDevice = passkeys::create,
                 complete = { ceremony, answer -> core.request { it.completeSetup(registration(ceremony, answer)) } },
             )
@@ -94,7 +96,9 @@ class PasskeyAccess(
         if (recoveryCode.isEmpty()) return SignInResult.Failed(Failure.CodeMissing)
         return performCeremony(
             PasskeyPurpose.RECOVERY,
-            begin = core.request { api -> api.beginRecovery(BeginRecoveryRequest(code = recoveryCode)).let { Ceremony(it.ceremony, it.options) } },
+            begin = core.request { api ->
+                api.beginRecovery(BeginRecoveryRequest(code = recoveryCode)).let { Ceremony(it.ceremony, it.options) }
+            },
             askDevice = passkeys::create,
             complete = { ceremony, answer -> core.request { it.completeRecovery(registration(ceremony, answer)) } },
         )
@@ -173,7 +177,11 @@ class PasskeyAccess(
 
         /** Outside the home network the proxy answers Setup and recovery with a plain 404. */
         fun Failure.forPurpose(purpose: PasskeyPurpose): Failure =
-            if (purpose != PasskeyPurpose.SIGN_IN && this is Failure.HttpError && status == HTTP_NOT_FOUND) Failure.HomeNetworkOnly(purpose) else this
+            if (purpose != PasskeyPurpose.SIGN_IN && this is Failure.HttpError && status == HTTP_NOT_FOUND) {
+                Failure.HomeNetworkOnly(purpose)
+            } else {
+                this
+            }
 
         /** Counts code points like the Core, not UTF-16 units: an emoji is one character. */
         fun String.characterCount() = codePointCount(0, length)

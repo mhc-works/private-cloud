@@ -31,7 +31,14 @@ class CoreAddressTest {
 
     @Test
     fun `paths, credentials and spaces are rejected`() {
-        for (input in listOf("core.example.org/api", "user@core.example.org", "core example.org", "core.example.org?x=1", "https://", ":443")) {
+        for (input in listOf(
+            "core.example.org/api",
+            "user@core.example.org",
+            "core example.org",
+            "core.example.org?x=1",
+            "https://",
+            ":443",
+        )) {
             assertEquals(AddressProblem.NOT_A_HOST, problem(input), input)
         }
     }
