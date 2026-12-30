@@ -29,8 +29,8 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -97,10 +97,15 @@ fun ChecklistScreen(
 
         val (checkedEntries, openEntries) = checklist.entries.partition { it.isChecked }
         val listState = rememberLazyListState()
-        // Without this the list scrolls down with its topmost visible entry when the User checks it.
-        DisposableEffect(checkedEntries.map { it.id }) {
-            listState.requestScrollToItem(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
-            onDispose {}
+        val checkedIds = checkedEntries.map { it.id }.toSet()
+        var shownCheckedIds by remember { mutableStateOf(checkedIds) }
+        // The list keeps its topmost visible entry in place. If that entry moves to the other part, the list would scroll there.
+        SideEffect {
+            val topmostKey = listState.layoutInfo.visibleItemsInfo.find { it.index == listState.firstVisibleItemIndex }?.key
+            if ((topmostKey in checkedIds) != (topmostKey in shownCheckedIds)) {
+                listState.requestScrollToItem(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
+            }
+            shownCheckedIds = checkedIds
         }
         LazyColumn(modifier = Modifier.weight(1f), state = listState, contentPadding = PaddingValues(24.dp)) {
             item {
