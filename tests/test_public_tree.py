@@ -75,11 +75,16 @@ class WorkflowTest(unittest.TestCase):
         for name, text in self.workflows():
             code = self.code(text)
             self.assertRegex(code, r"(?m)^permissions:\n  contents: read\n", name)
-            if name == "core-image.yml":  # the one exception: the publish job writes the image, never for a pull request
+            if name == "core-image.yml":  # the publish job writes the image, never for a pull request
                 upload = "    permissions:\n      contents: read\n      packages: write\n"
                 self.assertIn("push: ${{ github.event_name != 'pull_request' }}", code)
                 self.assertEqual(code.count(upload), 1, name)
                 code = code.replace(upload, "")
+            if name == "release.yml":  # the shared workflow writes the tag of the version, only after a push to main
+                tag = "    permissions:\n      contents: write\n      pull-requests: read\n"
+                self.assertRegex(code, r"(?m)^on:\n  push:\n    branches: \[main\]\n    paths: .*\npermissions:")
+                self.assertEqual(code.count(tag), 1, name)
+                code = code.replace(tag, "")
             self.assertNotRegex(code, r":\s*write\b", name)
 
     def test_actions_are_pinned_to_a_commit(self):
