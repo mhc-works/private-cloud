@@ -80,10 +80,10 @@ internal class ChecklistContent private constructor(private val json: JsonObject
     companion object {
         const val ENCODING = "json"
 
-        private const val TITLE = "title"
+        const val TITLE = "title"
         private const val ENTRIES = "entries"
         private const val ID = "id"
-        private const val TEXT = "text"
+        const val TEXT = "text"
         private const val CHECKED = "checked"
         private const val POSITION = "position"
         private const val VALUE = "value"

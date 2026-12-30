@@ -54,7 +54,7 @@ class ChecklistsTest {
 
         checklists.deleteEntry(id, entryId(id, "Socks"))
         assertEquals(listOf("ID card"), texts(id))
-        checklists.delete(id)
+        checklists.delete(id, seen = emptyList())
         assertEquals(emptyList(), checklists.all.first())
         assertEquals(1, items.waitingCount.first(), "the Core learns of the deletion")
     }
@@ -154,7 +154,7 @@ class ChecklistsTest {
             checklists.addEntry(id, "a")
             checklists.rename(id, seen = "", title = "U")
             assertEquals(content, content(id))
-            checklists.delete(id)
+            checklists.delete(id, seen = emptyList())
             assertEquals(emptyList(), checklists.all.first())
         }
     }
@@ -191,5 +191,125 @@ class ChecklistsTest {
         assertEquals(before, changeCount)
         checklists.setChecked(id, entryId(id, "a"), true)
         assertEquals(before + 1, changeCount)
+    }
+
+    // --- Conflicts ---
+
+    private suspend fun addVersion(id: String, versionId: String, entryId: String?, field: String?, content: String?) =
+        database.items().addConflictVersions(
+            listOf(
+                LocalConflictVersion(id = versionId, itemId = id, entryId = entryId, field = field, encoding = "json", content = content),
+            ),
+        )
+
+    private suspend fun conflicts(id: String) = checklist(id).conflicts
+
+    private suspend fun resolvedIds(id: String) = database.items().queueOf(id).last().resolves
+
+    private suspend fun receivedTrip() = received(
+        """{"title":"Trip","entries":[{"id":"a","text":"Socks"},{"id":"b","text":"Book"}]}""",
+    )
+
+    @Test
+    fun `the User chooses a text, and the rest stays open`() = runBlocking {
+        val id = receivedTrip()
+        addVersion(id, "v-1", entryId = "a", field = "text", content = "\"Boots\"")
+        addVersion(id, "v-2", entryId = null, field = "title", content = "\"Rome\"")
+        val title = ChecklistConflict.Texts(null, "Trip", listOf(ChecklistConflict.Text("v-2", "Rome")))
+        val text = ChecklistConflict.Texts("a", "Socks", listOf(ChecklistConflict.Text("v-1", "Boots")))
+        assertEquals(listOf<ChecklistConflict>(title, text), conflicts(id))
+
+        checklists.setChecked(id, "a", true)
+        assertEquals(2, conflicts(id).size, "a check mark decides nothing")
+        assertEquals(TextResult.SAVED, checklists.chooseText(id, title, "Rome"))
+        assertEquals("Rome", checklist(id).title)
+        assertEquals(listOf<ChecklistConflict>(text), conflicts(id))
+
+        assertEquals(TextResult.SAVED, checklists.chooseText(id, text, "Socks"))
+        assertEquals(listOf("Socks", "Book"), texts(id))
+        assertEquals(emptyList(), conflicts(id))
+        assertEquals("v-2 v-1", resolvedIds(id), "one Revision carries both decisions")
+    }
+
+    @Test
+    fun `keeping the shown text also reaches the Core`() = runBlocking {
+        val id = receivedTrip()
+        addVersion(id, "v-1", entryId = "a", field = "text", content = "\"Boots\"")
+        checklists.chooseText(id, conflicts(id).single() as ChecklistConflict.Texts, "Socks")
+        assertEquals("v-1", resolvedIds(id))
+        assertEquals(1, items.waitingCount.first())
+    }
+
+    @Test
+    fun `all texts of an entry stay as entries below each other`() = runBlocking {
+        val id = receivedTrip()
+        addVersion(id, "v-1", entryId = "a", field = "text", content = "\"Boots\"")
+        addVersion(id, "v-2", entryId = "a", field = "text", content = "\"Hat\"")
+        assertEquals(TextResult.SAVED, checklists.keepAllTexts(id, conflicts(id).single() as ChecklistConflict.Texts))
+        assertEquals(listOf("Socks", "Boots", "Hat", "Book"), texts(id))
+        assertEquals("v-1 v-2", resolvedIds(id))
+    }
+
+    @Test
+    fun `an entry that another device deleted stays or goes`() = runBlocking {
+        val id = receivedTrip()
+        for (entryId in listOf("a", "b")) addVersion(id, "v-$entryId", entryId = entryId, field = null, content = null)
+        val (first, second) = conflicts(id).map { it as ChecklistConflict.Deletion }
+        checklists.keep(id, first)
+        checklists.deleteEntry(id, "b", second)
+        assertEquals(listOf("Socks"), texts(id))
+        assertEquals(emptyList(), conflicts(id))
+        assertEquals("v-a v-b", resolvedIds(id))
+    }
+
+    @Test
+    fun `the texts of an entry come before its deletion`() = runBlocking {
+        val id = receivedTrip()
+        addVersion(id, "v-1", entryId = "a", field = null, content = null)
+        addVersion(id, "v-2", entryId = "a", field = "text", content = "\"Boots\"")
+        assertEquals(listOf(setOf("v-2"), setOf("v-1")), conflicts(id).map { it.versionIds })
+    }
+
+    @Test
+    fun `deleting a Checklist decides every Conflict that the User saw`() = runBlocking {
+        val id = receivedTrip()
+        addVersion(id, "v-1", entryId = null, field = null, content = null)
+        addVersion(id, "v-2", entryId = "a", field = "text", content = "\"Boots\"")
+        val seen = conflicts(id)
+        addVersion(id, "v-3", entryId = "b", field = "text", content = "\"Map\"")
+        checklists.delete(id, seen)
+        assertEquals("v-1 v-2", resolvedIds(id))
+    }
+
+    @Test
+    fun `the User chooses the content of a Checklist that the Core could not merge`() = runBlocking {
+        val id = receivedTrip()
+        addVersion(id, "v-1", entryId = null, field = null, content = """{"title":"Rome","entries":[{"id":"c","text":"Map"}],"color":1}""")
+        val conflict = conflicts(id).single() as ChecklistConflict.Contents
+        assertEquals(listOf("Rome"), conflict.others.map { it.title })
+        checklists.chooseContent(id, conflict, "v-1")
+        assertEquals("Rome" to listOf("Map"), checklist(id).title to texts(id))
+        assertTrue(""""color":1""" in content(id))
+        assertEquals("v-1", resolvedIds(id))
+    }
+
+    @Test
+    fun `versions of a newer App are marked and stay`() = runBlocking {
+        val id = receivedTrip()
+        addVersion(id, "v-1", entryId = "a", field = "due", content = "7")
+        addVersion(id, "v-2", entryId = null, field = null, content = "{}")
+        assertEquals(listOf("v-2", "v-1"), conflicts(id).map { (it as ChecklistConflict.Unreadable).versionIds.single() })
+    }
+
+    @Test
+    fun `a decision on something that changed meanwhile is not saved`() = runBlocking {
+        val id = receivedTrip()
+        addVersion(id, "v-1", entryId = "a", field = "text", content = "\"Boots\"")
+        val seen = conflicts(id).single() as ChecklistConflict.Texts
+        addVersion(id, "v-2", entryId = "a", field = "text", content = "\"Hat\"")
+        assertEquals(TextResult.CHANGED_MEANWHILE, checklists.chooseText(id, seen, "Boots"))
+        assertEquals("Socks", texts(id).first())
+        assertEquals(0, items.waitingCount.first())
+        assertEquals(2, conflicts(id).single().versionIds.size)
     }
 }
