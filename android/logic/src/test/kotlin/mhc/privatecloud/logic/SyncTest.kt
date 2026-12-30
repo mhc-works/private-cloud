@@ -414,6 +414,16 @@ class SyncTest {
     }
 
     @Test
+    fun `the summary tells no connection from a problem and stays while a Sync runs`() {
+        fun failed(failure: Failure) = SyncStatus(result = SyncResult.Failed(failure))
+        assertEquals(SyncSummary.WAITING, SyncStatus(isRunning = true).summary(waitingCount = 0))
+        assertEquals(SyncSummary.DONE, SyncStatus(isRunning = true, result = SyncResult.Done).summary(waitingCount = 0))
+        assertEquals(SyncSummary.WAITING, SyncStatus(result = SyncResult.Done).summary(waitingCount = 1))
+        assertEquals(SyncSummary.OFFLINE, failed(Failure.Unreachable("core.example.org")).summary(waitingCount = 1))
+        assertEquals(SyncSummary.PROBLEM, failed(Failure.ChangeRejected).summary(waitingCount = 1))
+    }
+
+    @Test
     fun `quick requests become one Sync`() = runBlocking {
         val syncs = launch { sync.runRequests() }
         repeat(3) { sync.request() }

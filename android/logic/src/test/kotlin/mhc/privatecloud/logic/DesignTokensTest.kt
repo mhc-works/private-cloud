@@ -38,6 +38,12 @@ class DesignTokensTest {
     }
 
     @Test
+    fun `warning icons have at least the contrast of WCAG AA for graphics`() {
+        assertTrue(contrast(DesignTokens.Light.WARNING, DesignTokens.Light.BACKGROUND) >= 3.0)
+        assertTrue(contrast(DesignTokens.Dark.WARNING, DesignTokens.Dark.BACKGROUND) >= 3.0)
+    }
+
+    @Test
     fun `the fonts have names`() {
         assertEquals("sans-serif", DesignTokens.FONT_TEXT)
         assertTrue(DesignTokens.FONT_HEADING.isNotBlank())

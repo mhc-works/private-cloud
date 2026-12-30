@@ -30,7 +30,32 @@ sealed interface SyncResult {
 }
 
 /** `result` is that of the last Sync, or `null` before the first. */
-data class SyncStatus(val isRunning: Boolean = false, val result: SyncResult? = null)
+data class SyncStatus(val isRunning: Boolean = false, val result: SyncResult? = null) {
+    /** The state in one word. A running Sync does not change it, so that it does not flicker each time the App opens. */
+    fun summary(waitingCount: Int): SyncSummary {
+        val failure = (result as? SyncResult.Failed)?.failure
+        return when {
+            failure is Failure.Unreachable || failure is Failure.TimedOut -> SyncSummary.OFFLINE
+            failure != null -> SyncSummary.PROBLEM
+            waitingCount == 0 && result == SyncResult.Done -> SyncSummary.DONE
+            else -> SyncSummary.WAITING
+        }
+    }
+}
+
+enum class SyncSummary {
+    /** Core and device have the same state. */
+    DONE,
+
+    /** The next Sync brings the changes to the Core. */
+    WAITING,
+
+    /** The App works without the Core and syncs by itself when it is back. */
+    OFFLINE,
+
+    /** Without the User it does not get better, or only by chance. */
+    PROBLEM,
+}
 
 /** Exchanges the Items of this device with the Core (ADR 0002). There is one for the whole App. */
 class Sync(

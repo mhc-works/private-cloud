@@ -27,6 +27,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -161,12 +162,12 @@ fun HomeScreen(viewState: MutableState<HomeView>, app: AppActions, waitingCount:
 }
 
 @Composable
-fun FailureText(failure: Failure) {
+fun FailureText(failure: Failure, color: Color = MaterialTheme.colorScheme.error) {
     Text(
         failureText(failure),
         modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
         style = MaterialTheme.typography.bodyLarge,
-        color = MaterialTheme.colorScheme.error,
+        color = color,
     )
 }
 

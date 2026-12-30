@@ -44,6 +44,7 @@ The numbers are dp in the Android App and CSS pixels in the Web App. The Web App
 ## Every screen
 
 - Has a state for loading, empty, offline and failure. Offline names what still waits for the Sync.
+- The start of each area shows the Sync as a small icon at the edge of the heading: green for synced, yellow for waiting or offline, red for a problem, each with its own sign. A tap explains it. The Sync itself runs without the User.
 - Works with a screen reader, with the largest font of the system, and in the Web App with the keyboard alone. Icons without text have a label.
 - Touch targets are at least 48 dp. Text has at least the contrast of WCAG AA, and color is never the only sign.
 

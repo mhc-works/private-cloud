@@ -16,13 +16,19 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import mhc.privatecloud.logic.DesignTokens
 
-/** Color for "ok" in the current theme, because Material 3 has none; read it through [PrivateCloudColors.ok]. */
+/** Colors of the current theme that Material 3 does not have; read them through [PrivateCloudColors]. */
 private val LocalOkColor = staticCompositionLocalOf { Color.Unspecified }
+private val LocalWarningColor = staticCompositionLocalOf { Color.Unspecified }
 
 object PrivateCloudColors {
     val ok: Color
         @Composable @ReadOnlyComposable
         get() = LocalOkColor.current
+
+    /** Only for icons: too light for text. */
+    val warning: Color
+        @Composable @ReadOnlyComposable
+        get() = LocalWarningColor.current
 }
 
 /** Compose theme from the design tokens of the contract (`vertrag/design-tokens.json`, ADR 0006); no color values here. */
@@ -36,8 +42,9 @@ fun PrivateCloudTheme(isDark: Boolean = isSystemInDarkTheme(), content: @Composa
         with(DesignTokens.Light) { base.with(PRIMARY, ON_PRIMARY, BACKGROUND, ON_BACKGROUND, ERROR) }
     }
     val ok = Color(if (isDark) DesignTokens.Dark.OK else DesignTokens.Light.OK)
+    val warning = Color(if (isDark) DesignTokens.Dark.WARNING else DesignTokens.Light.WARNING)
 
-    CompositionLocalProvider(LocalOkColor provides ok) {
+    CompositionLocalProvider(LocalOkColor provides ok, LocalWarningColor provides warning) {
         MaterialTheme(colorScheme = colors, typography = tokenTypography(), content = content)
     }
 }
