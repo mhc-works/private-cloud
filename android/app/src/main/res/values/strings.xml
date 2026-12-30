@@ -93,8 +93,9 @@
     <string name="checklist_new">New checklist</string>
     <string name="checklist_title">Title</string>
     <string name="checklist_progress">%1$d of %2$d checked</string>
-    <string name="checklist_waiting">Waiting for the sync</string>
-    <string name="checklist_conflict">Changed differently on two devices</string>
+    <string name="item_synced">Synced</string>
+    <string name="item_waiting">Waiting for the sync</string>
+    <string name="item_conflict">Changed differently on two devices</string>
     <string name="checklist_unreadable">This checklist needs a newer version of the App.</string>
     <string name="checklist_missing">This checklist does not exist any more.</string>
     <string name="checklist_no_entries">No entries yet.</string>

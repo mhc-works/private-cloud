@@ -2,12 +2,14 @@ package mhc.privatecloud
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
@@ -87,8 +89,10 @@ fun ChecklistRow(checklist: Checklist, onOpen: (Page) -> Unit) {
                     style = MaterialTheme.typography.bodyMedium,
                 )
             }
-            if (checklist.isWaiting) Text(stringResource(R.string.checklist_waiting), style = MaterialTheme.typography.bodyMedium)
         }
-        if (checklist.conflicts.isNotEmpty()) ConflictIcon(stringResource(R.string.checklist_conflict))
+        // As wide as the button of the Sync in the heading, so that the icons are below each other.
+        Box(Modifier.width(48.dp), contentAlignment = Alignment.Center) {
+            ItemStateIcon(checklist.isWaiting, hasConflict = checklist.conflicts.isNotEmpty())
+        }
     }
 }

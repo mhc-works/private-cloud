@@ -19,8 +19,9 @@ import kotlin.time.Duration.Companion.minutes
 /**
  * For the open App: reports a new network, for example after the flight mode or when a VPN starts, and also when Android
  * has found the internet in it. A network without internet counts too, because the Core can be in the home network.
+ * [onNoNetwork]: the last network is gone. Without one at the start Android reports nothing.
  */
-class NetworkReturn(private val onReturn: () -> Unit) : ConnectivityManager.NetworkCallback() {
+class NetworkWatch(private val onReturn: () -> Unit, private val onNoNetwork: () -> Unit) : ConnectivityManager.NetworkCallback() {
     private var lastState: List<Any>? = null
 
     /** Android calls it directly after `onAvailable`, and for every change, for example of the signal strength. */
@@ -40,6 +41,7 @@ class NetworkReturn(private val onReturn: () -> Unit) : ConnectivityManager.Netw
 
     override fun onLost(network: Network) {
         lastState = null
+        onNoNetwork()
     }
 }
 

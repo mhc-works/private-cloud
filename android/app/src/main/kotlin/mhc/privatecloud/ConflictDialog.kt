@@ -10,7 +10,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
@@ -23,7 +22,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
@@ -31,11 +29,6 @@ import kotlinx.coroutines.launch
 import mhc.privatecloud.logic.Checklist
 import mhc.privatecloud.logic.ChecklistConflict
 import mhc.privatecloud.logic.TextResult
-
-/** Marks a place at which the User has to decide. */
-@Composable
-fun ConflictIcon(description: String) =
-    Icon(painterResource(R.drawable.ic_conflict), contentDescription = description, tint = PrivateCloudColors.warning)
 
 private class Choice(val text: String, val details: List<String> = emptyList(), val decide: suspend () -> TextResult)
 
@@ -47,10 +40,10 @@ fun ConflictDialog(app: AppActions, checklist: Checklist, conflict: ChecklistCon
             stringResource(if (conflict.entryId == null) R.string.conflict_which_title else R.string.conflict_which_text)
         is ChecklistConflict.Deletion -> stringResource(R.string.conflict_keep_or_delete)
         is ChecklistConflict.Contents -> stringResource(R.string.conflict_which_version)
-        is ChecklistConflict.Unreadable -> stringResource(R.string.checklist_conflict)
+        is ChecklistConflict.Unreadable -> stringResource(R.string.item_conflict)
     }
     val explanation = when (conflict) {
-        is ChecklistConflict.Texts, is ChecklistConflict.Contents -> stringResource(R.string.checklist_conflict)
+        is ChecklistConflict.Texts, is ChecklistConflict.Contents -> stringResource(R.string.item_conflict)
         is ChecklistConflict.Deletion -> {
             val entryText = conflict.shown
             if (entryText == null) {

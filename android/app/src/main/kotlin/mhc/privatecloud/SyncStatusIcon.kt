@@ -42,7 +42,7 @@ fun SyncStatusIcon(status: SyncStatus, waitingCount: Int, onSync: () -> Unit) {
     }
     val summaryText = when (summary) {
         SyncSummary.DONE -> stringResource(R.string.sync_done)
-        SyncSummary.WAITING -> stringResource(if (status.isRunning) R.string.sync_running else R.string.checklist_waiting)
+        SyncSummary.WAITING -> stringResource(if (status.isRunning) R.string.sync_running else R.string.item_waiting)
         SyncSummary.OFFLINE -> stringResource(R.string.sync_offline)
         SyncSummary.PROBLEM -> stringResource(R.string.sync_problem)
     }

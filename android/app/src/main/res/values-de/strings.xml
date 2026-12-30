@@ -86,8 +86,9 @@
     <string name="checklist_new">Neue Checkliste</string>
     <string name="checklist_title">Titel</string>
     <string name="checklist_progress">%1$d von %2$d abgehakt</string>
-    <string name="checklist_waiting">Wartet auf den Abgleich</string>
-    <string name="checklist_conflict">Auf zwei Geräten verschieden geändert</string>
+    <string name="item_synced">Abgeglichen</string>
+    <string name="item_waiting">Wartet auf den Abgleich</string>
+    <string name="item_conflict">Auf zwei Geräten verschieden geändert</string>
     <string name="checklist_unreadable">Diese Checkliste braucht eine neuere Version der App.</string>
     <string name="checklist_missing">Diese Checkliste gibt es nicht mehr.</string>
     <string name="checklist_no_entries">Noch keine Einträge.</string>

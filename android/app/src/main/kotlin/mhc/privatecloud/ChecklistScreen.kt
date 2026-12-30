@@ -90,8 +90,9 @@ fun ChecklistScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.weight(1f)) { Heading(checklist.title) }
                     if (checklist.conflictAt(entryId = null) != null) {
-                        IconButton(onClick = { decideOn(null) }) { ConflictIcon(stringResource(R.string.checklist_conflict)) }
+                        IconButton(onClick = { decideOn(null) }) { ConflictIcon(stringResource(R.string.item_conflict)) }
                     }
+                    ItemStateIcon(checklist.isWaiting)
                     if (isReordering) {
                         Button(onClick = { isReordering = false }) { Text(stringResource(R.string.checklist_reorder_done)) }
                     } else {
@@ -104,9 +105,6 @@ fun ChecklistScreen(
                         )
                     }
                 }
-            }
-            if (checklist.isWaiting) {
-                item { Text(stringResource(R.string.checklist_waiting), style = MaterialTheme.typography.bodyMedium) }
             }
             if (!checklist.isReadable) {
                 item { Text(stringResource(R.string.checklist_unreadable), style = MaterialTheme.typography.bodyLarge) }

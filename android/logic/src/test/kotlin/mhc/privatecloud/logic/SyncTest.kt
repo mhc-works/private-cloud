@@ -452,6 +452,20 @@ class SyncTest {
     }
 
     @Test
+    fun `without a network the summary says so at once, and a Sync does not forget it`() = runBlocking {
+        signedIn()
+        sync.networkChanged(isAvailable = false)
+        assertEquals(SyncSummary.OFFLINE, sync.status.value.summary(waitingCount = 0))
+        sync.run()
+        assertEquals(SyncSummary.OFFLINE, sync.status.value.summary(waitingCount = 0))
+        sync.networkChanged(isAvailable = true)
+        assertEquals(SyncSummary.DONE, sync.status.value.summary(waitingCount = 0))
+
+        val rejected = SyncStatus(result = SyncResult.Failed(Failure.ChangeRejected), hasNetwork = false)
+        assertEquals(SyncSummary.PROBLEM, rejected.summary(waitingCount = 1), "only the User can solve it")
+    }
+
+    @Test
     fun `quick requests become one Sync`() = runBlocking {
         val syncs = launch { sync.runRequests() }
         repeat(3) { sync.request() }
