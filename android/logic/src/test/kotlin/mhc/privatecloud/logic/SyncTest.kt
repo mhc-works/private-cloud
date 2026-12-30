@@ -42,6 +42,7 @@ class SyncTest {
     /** The Revisions of every push. */
     private val pushes = mutableListOf<List<JsonObject>>()
     private var userId = "u-1"
+    private var userName = "Alex"
     private val pushAnswers = ArrayDeque<(List<JsonObject>) -> MockResponse>()
     private var changesCount = 0
     private val changesAnswers = ArrayDeque<(RecordedRequest) -> MockResponse>()
@@ -49,7 +50,7 @@ class SyncTest {
     init {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse = when (request.requestUrl!!.encodedPath) {
-                "/me" -> jsonResponse("""{"id":"$userId","name":"Alex","role":"admin"}""")
+                "/me" -> jsonResponse("""{"id":"$userId","name":"$userName","role":"admin"}""")
                 "/sync/push" -> {
                     val revisions = Json.parseToJsonElement(request.body.readUtf8()).jsonObject.getValue("revisions").jsonArray
                     pushes += revisions.map { it.jsonObject }
@@ -243,8 +244,9 @@ class SyncTest {
         checklists.create("Trip")
         sessions.token = "token-of-another-user"
         userId = "u-2"
+        userName = "Robin"
 
-        assertEquals(SyncResult.OtherUser, sync.run())
+        assertEquals(SyncResult.OtherUser(count = 1, successor = null), sync.run())
         assertEquals(false, items.areOpenIn(sessions).first())
         assertEquals(1, waiting())
         assertEquals(emptyList(), pushes)
@@ -265,6 +267,58 @@ class SyncTest {
 
         assertEquals(SyncResult.Done, sync.run())
         assertEquals(emptyList(), titles())
+    }
+
+    /** The device has synced everything, then the Core starts anew: another state of the data, another User ID. */
+    private suspend fun coreStartsAnew() {
+        changesAnswers += { _ -> changes(item(ITEM_ID, "Trip"), lastChange = 5) }
+        signedIn()
+        sessions.token = "token-of-the-new-account"
+        userId = "u-2"
+        repeat(2) { changesAnswers += { _ -> changes(dataState = OTHER_DATA_STATE) } }
+    }
+
+    @Test
+    fun `after a Setup of the Core from scratch the same person takes over the Items`() = runBlocking {
+        coreStartsAnew()
+
+        val question = sync.run() as SyncResult.OtherUser
+        assertEquals(1, question.count)
+        assertEquals(false, items.areOpenIn(sessions).first())
+        assertEquals(listOf("Trip"), titles())
+        assertEquals(emptyList(), pushes)
+
+        items.takeOver(checkNotNull(question.successor))
+        assertEquals(SyncResult.Done, sync.run())
+        assertEquals(true, items.areOpenIn(sessions).first())
+        assertEquals(listOf("Trip"), titles())
+        assertEquals(REVISION_ID, pushes.single().single().text("id"))
+        assertEquals(0, waiting())
+    }
+
+    @Test
+    fun `after a Setup of the Core from scratch another person can only delete the Items`() = runBlocking {
+        val previousName = userName
+        userName = "Robin"
+        coreStartsAnew()
+        userName = previousName
+
+        assertEquals(SyncResult.OtherUser(count = 1, successor = null), sync.run())
+        items.takeOver(LocalOwner("core.example.org", "u-2", fingerprint("token-of-the-new-account"), userName = previousName))
+        assertEquals(false, items.areOpenIn(sessions).first())
+        assertEquals(listOf("Trip"), titles())
+
+        items.deleteAll() // the User agreed
+        assertEquals(SyncResult.Done, sync.run())
+        assertEquals(emptyList(), titles())
+        assertEquals(emptyList(), pushes)
+    }
+
+    @Test
+    fun `a device that an older App signed in learns the name of its User`() = runBlocking {
+        items.claim(LocalOwner("core.example.org", "u-1", fingerprint("token"), lastChange = 7))
+        signedIn()
+        assertEquals("Alex", database.items().owner()?.userName)
     }
 
     @Test

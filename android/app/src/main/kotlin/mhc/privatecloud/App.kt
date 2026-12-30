@@ -91,14 +91,20 @@ fun App(app: AppActions) {
     val areItemsOpen by remember { app.items.areOpenIn(app.sessions) }.collectAsState(initial = null)
     when (areItemsOpen) {
         true -> Areas(app, status, waitingCount, account = { HomeScreen(viewState, app, waitingCount) })
-        false -> OwnerCheckScreen(app, view, status, waitingCount, onSignOut = { app.signOut(viewState, address) })
+        false -> OwnerCheckScreen(app, view, status, onSignOut = { app.signOut(viewState, address) })
         null -> Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {} // some milliseconds
     }
 }
 
 /** After a sign-in, until the Core has said who the User is: the Items on the device can belong to somebody else. */
 @Composable
-private fun OwnerCheckScreen(app: AppActions, view: HomeView, status: SyncStatus, waitingCount: Int, onSignOut: () -> Unit) {
+private fun OwnerCheckScreen(app: AppActions, view: HomeView, status: SyncStatus, onSignOut: () -> Unit) {
+    fun decide(change: suspend () -> Unit) {
+        app.scope.launch {
+            change()
+            app.sync.request()
+        }
+    }
     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(
             modifier = Modifier.safeDrawingPadding().verticalScroll(rememberScrollState()).padding(24.dp),
@@ -112,19 +118,19 @@ private fun OwnerCheckScreen(app: AppActions, view: HomeView, status: SyncStatus
                     FailureText(result.failure)
                     Button(onClick = app.sync::request) { Text(stringResource(R.string.try_again)) }
                 }
-                SyncResult.OtherUser -> {
+                is SyncResult.OtherUser -> {
                     Text(
-                        pluralStringResource(R.plurals.owner_other_user, waitingCount, waitingCount),
+                        pluralStringResource(
+                            if (result.successor == null) R.plurals.owner_other_user else R.plurals.owner_same_name,
+                            result.count,
+                            result.count,
+                        ),
                         style = MaterialTheme.typography.bodyLarge,
                     )
-                    Button(
-                        onClick = {
-                            app.scope.launch {
-                                app.items.deleteAll()
-                                app.sync.request()
-                            }
-                        },
-                    ) { Text(stringResource(R.string.delete_and_continue)) }
+                    result.successor?.let { successor ->
+                        Button(onClick = { decide { app.items.takeOver(successor) } }) { Text(stringResource(R.string.take_over)) }
+                    }
+                    OutlinedButton(onClick = { decide { app.items.deleteAll() } }) { Text(stringResource(R.string.delete_and_continue)) }
                 }
             }
             view.account.failure?.let { FailureText(it) }

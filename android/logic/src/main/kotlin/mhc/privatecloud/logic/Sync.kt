@@ -24,8 +24,11 @@ sealed interface SyncResult {
     /** What the Core does not have yet stays in the queue. */
     data class Failed(val failure: Failure) : SyncResult
 
-    /** The device still has changes of another User that the Core does not have. The current User has to decide. */
-    data object OtherUser : SyncResult
+    /**
+     * The device still has [count] Items of another User that the Core may lack. The current User has to decide.
+     * [successor] is the current User if they may take over the Items ([LocalItems.takeOver]).
+     */
+    data class OtherUser(val count: Int, val successor: LocalOwner?) : SyncResult
 
     /** Nobody is signed in any more. */
     data object NoSession : SyncResult
@@ -49,7 +52,7 @@ data class SyncStatus(val isRunning: Boolean = false, val result: SyncResult? = 
             else -> SyncSummary.PROBLEM
         }
         SyncResult.Done -> if (waitingCount == 0) SyncSummary.DONE else SyncSummary.WAITING
-        SyncResult.OtherUser, SyncResult.NoSession, null -> SyncSummary.WAITING
+        is SyncResult.OtherUser, SyncResult.NoSession, null -> SyncSummary.WAITING
     }
 
     /** For example while the Core restarts behind its proxy. */
@@ -131,9 +134,14 @@ class Sync(
         val token = sessions.read() ?: return SyncResult.NoSession
         val session = fingerprint(token)
         val core = connect(address)
-        if (!items.belongTo(session)) {
+        if (items.owner(session)?.userName == null) {
             val user = ask(core, token) { it.getMe() }.valueOr { return it }
-            if (!items.claim(address, user.id, session)) return SyncResult.OtherUser
+            val dataState = if (items.belongToOtherUser(address, user.id)) {
+                ask(core, token) { it.listChanges(0) }.valueOr { return it }.dataState.toString()
+            } else {
+                null
+            }
+            items.claim(LocalOwner(address.text, user.id, session, userName = user.name), dataState)?.let { return it }
         }
 
         var hasReloaded = false

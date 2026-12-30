@@ -80,6 +80,8 @@ data class LocalOwner(
     val lastChange: Long = 0,
     /** The state of the data that `lastChange` counts in. A restore of the Core changes it. `null` until the Core named it. */
     val dataState: String? = null,
+    /** Unique in the Core. `null` until the Core named it, for a device that an older App signed in. */
+    val userName: String? = null,
     @PrimaryKey val number: Int = 0,
 )
 
@@ -132,8 +134,9 @@ interface ItemDao {
     @Query("SELECT COUNT(DISTINCT itemId) FROM queued_revisions")
     fun waitingCount(): Flow<Int>
 
-    @Query("SELECT EXISTS (SELECT 1 FROM queued_revisions)")
-    suspend fun hasQueue(): Boolean
+    /** How many Items the Core may lack: those that wait for the Sync, or with [includeSynced] all that are not deleted. */
+    @Query("SELECT COUNT(*) FROM items WHERE (:includeSynced AND NOT deleted) OR id IN (SELECT itemId FROM queued_revisions)")
+    suspend fun countAtRisk(includeSynced: Boolean): Int
 
     @Query("SELECT * FROM queued_revisions WHERE number > :number ORDER BY number LIMIT :limit")
     suspend fun queueAfter(number: Long, limit: Int): List<QueuedRevision>
@@ -172,8 +175,12 @@ interface ItemDao {
 /** The local database of the App: the user interface reads only from here and never waits for the network. */
 @Database(
     entities = [LocalItem::class, LocalConflictVersion::class, QueuedRevision::class, LocalOwner::class],
-    version = 3,
-    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3, spec = FetchConflictVersions::class)],
+    version = 4,
+    autoMigrations = [
+        AutoMigration(from = 1, to = 2),
+        AutoMigration(from = 2, to = 3, spec = FetchConflictVersions::class),
+        AutoMigration(from = 3, to = 4),
+    ],
 )
 abstract class ItemDatabase : RoomDatabase() {
     abstract fun items(): ItemDao

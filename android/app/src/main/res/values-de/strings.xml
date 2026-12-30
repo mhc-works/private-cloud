@@ -77,9 +77,14 @@
     </plurals>
     <string name="owner_checking">Prüfe, wem die Daten auf diesem Gerät gehören …</string>
     <plurals name="owner_other_user">
-        <item quantity="one">Vorher hat jemand anderes dieses Gerät genutzt. %1$d Checkliste dieser Person hat Änderungen, die der Core noch nicht hat. Wenn du fortfährst, werden sie endgültig gelöscht. Wenn du dich abmeldest, bleiben sie für diese Person erhalten.</item>
-        <item quantity="other">Vorher hat jemand anderes dieses Gerät genutzt. %1$d Checklisten dieser Person haben Änderungen, die der Core noch nicht hat. Wenn du fortfährst, werden sie endgültig gelöscht. Wenn du dich abmeldest, bleiben sie für diese Person erhalten.</item>
+        <item quantity="one">Vorher hat jemand anderes dieses Gerät genutzt. %1$d Checkliste dieser Person fehlt vielleicht im Core. Wenn du fortfährst, wird sie endgültig gelöscht. Wenn du dich abmeldest, bleibt sie für diese Person erhalten.</item>
+        <item quantity="other">Vorher hat jemand anderes dieses Gerät genutzt. %1$d Checklisten dieser Person fehlen vielleicht im Core. Wenn du fortfährst, werden sie endgültig gelöscht. Wenn du dich abmeldest, bleiben sie für diese Person erhalten.</item>
     </plurals>
+    <plurals name="owner_same_name">
+        <item quantity="one">Dein Account wurde neu eingerichtet. Auf diesem Gerät ist noch %1$d Checkliste von vorher, die dem Core vielleicht fehlt. In deinen Account übernehmen oder endgültig löschen?</item>
+        <item quantity="other">Dein Account wurde neu eingerichtet. Auf diesem Gerät sind noch %1$d Checklisten von vorher, die dem Core vielleicht fehlen. In deinen Account übernehmen oder endgültig löschen?</item>
+    </plurals>
+    <string name="take_over">Übernehmen</string>
     <string name="try_again">Erneut versuchen</string>
 
     <string name="checklists_empty">Noch keine Checklisten.</string>

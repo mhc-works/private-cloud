@@ -14,7 +14,7 @@ The Private Cloud backs itself up: every night, encrypted, to a USB disk and to 
 - **Protection against deletion at the provider.** The bucket keeps deleted and overwritten files for 30 days. The key on the Pi may write and hide files, but not delete a version for good. The check of the provider tries exactly that and warns.
 - **A trial restore, weekly from the disk and monthly from the provider.** The service loads the newest Backup into a throw-away Postgres and compares the rows of each table. A Backup that nobody restored is a hope.
 - **The restore replaces the whole database.** It fills a second database and exchanges the two at the end, so an error leaves the current one as it is. Sessions and codes are gone afterwards. Otherwise a device that was signed out in the meantime would have access again.
-- **An ID for the state of the data.** Every restore changes it, and `GET /sync/changes` returns it. The change numbers alone do not show a restore: new changes can catch up with the numbers that a device remembers. A device that sees another ID fetches everything again and sends what the Core lacks.
+- **An ID for the state of the data.** Every restore changes it, and `GET /sync/changes` returns it. The change numbers alone do not show a restore: new changes can catch up with the numbers that a device remembers. A device that sees another ID fetches everything again and sends what the Core lacks. If the Core has also lost the User, for example after a new Setup, the device deletes nothing without asking, and offers to take over the Items into an account with the same name. Names are unique in the Core, so nobody with another name can take them over.
 
 ## Considered Options
 

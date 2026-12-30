@@ -84,9 +84,14 @@
     </plurals>
     <string name="owner_checking">Checking whose data is on this device …</string>
     <plurals name="owner_other_user">
-        <item quantity="one">Somebody else used this device before. %1$d checklist of theirs has changes that the Core does not have yet. If you continue, they are deleted for good. If you sign out, they stay for that User.</item>
-        <item quantity="other">Somebody else used this device before. %1$d checklists of theirs have changes that the Core does not have yet. If you continue, they are deleted for good. If you sign out, they stay for that User.</item>
+        <item quantity="one">Somebody else used this device before. The Core may lack %1$d checklist of theirs. If you continue, they are deleted for good. If you sign out, they stay for that User.</item>
+        <item quantity="other">Somebody else used this device before. The Core may lack %1$d checklists of theirs. If you continue, they are deleted for good. If you sign out, they stay for that User.</item>
     </plurals>
+    <plurals name="owner_same_name">
+        <item quantity="one">Your account was set up again. %1$d checklist from before is still on this device, and the Core may lack it. Take it over into your account, or delete it for good?</item>
+        <item quantity="other">Your account was set up again. %1$d checklists from before are still on this device, and the Core may lack them. Take them over into your account, or delete them for good?</item>
+    </plurals>
+    <string name="take_over">Take over</string>
     <string name="try_again">Try again</string>
 
     <string name="checklists_empty">No checklists yet.</string>

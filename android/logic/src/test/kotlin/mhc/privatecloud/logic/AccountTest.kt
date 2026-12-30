@@ -120,7 +120,7 @@ class AccountTest {
 
     @Test
     fun `signing out deletes the Items of the User, also those that wait for the Sync`() = runBlocking {
-        items.claim(address("core.example.org"), "u-1", fingerprint("my-token"))
+        items.claim(LocalOwner("core.example.org", "u-1", fingerprint("my-token")))
         checklists.create("Trip")
 
         server.enqueue(disconnect)
@@ -136,7 +136,7 @@ class AccountTest {
 
     @Test
     fun `signing out forgets the Session even if the Items cannot be deleted`() = runBlocking {
-        items.claim(address("core.example.org"), "u-1", fingerprint("my-token"))
+        items.claim(LocalOwner("core.example.org", "u-1", fingerprint("my-token")))
         database.useWriterConnection { connection -> connection.usePrepared("DROP TABLE items") { it.step() } }
         server.enqueue(MockResponse().setResponseCode(204))
 
@@ -147,7 +147,7 @@ class AccountTest {
     // The User can leave the device to the previous User, whose changes still wait.
     @Test
     fun `signing out keeps the Items of a User who never belonged to this Session`() = runBlocking {
-        items.claim(address("core.example.org"), "u-2", fingerprint("previous-token"))
+        items.claim(LocalOwner("core.example.org", "u-2", fingerprint("previous-token")))
         checklists.create("Trip")
         server.enqueue(MockResponse().setResponseCode(204))
 
