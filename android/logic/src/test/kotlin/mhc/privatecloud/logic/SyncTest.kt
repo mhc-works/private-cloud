@@ -174,7 +174,6 @@ class SyncTest {
         changesAnswers += { _ -> changes(item(ITEM_ID, "Trip", conflicts = """{"entry_id":null,"field":"title","versions":[$version]}""")) }
         sync.run()
         assertTrue(checklists.all.first().single().hasConflict)
-        assertTrue("Rome" in checkNotNull(database.items().item(ITEM_ID)).conflicts)
 
         changesAnswers += { _ -> changes(item(ITEM_ID, "Trip")) }
         sync.run()
@@ -256,6 +255,16 @@ class SyncTest {
     }
 
     @Test
+    fun `an ended Session deletes the Items if nothing waits`() = runBlocking {
+        changesAnswers += { _ -> changes(item(ITEM_ID, "Trip")) }
+        signedIn()
+        assertEquals(listOf("Trip"), titles())
+        changesAnswers += { _ -> errorResponse("not_signed_in", 401) }
+        assertEquals(SyncResult.NoSession, sync.run())
+        assertEquals(emptyList(), titles())
+    }
+
+    @Test
     fun `a late 401 does not end a new Session`() = runBlocking {
         changesAnswers += { _ ->
             sessions.token = "new-token"
@@ -318,6 +327,30 @@ class SyncTest {
         assertEquals(0, waiting())
 
         repeat(2) { changesAnswers += { _ -> changes(reload = true, lastChange = 0) } }
+        assertEquals(SyncResult.Failed(Failure.UnexpectedAnswer("core.example.org")), sync.run())
+    }
+
+    @Test
+    fun `a change between a reload and its sending gets its own Revision`() = runBlocking {
+        signedIn()
+        changesAnswers += { _ -> changes(item(ITEM_ID, "old")) }
+        sync.run()
+
+        items.reload(fingerprint("token"))
+        checklists.rename(ITEM_ID, seen = "old", title = "new")
+        assertEquals(SyncResult.Done, sync.run())
+
+        val (known, changed) = pushes.flatten()
+        assertEquals(REVISION_ID, known.text("id"))
+        assertTrue("old" in known.text("content"))
+        assertEquals(REVISION_ID, changed.text("parent_id"))
+        assertTrue("new" in changed.text("content"))
+    }
+
+    @Test
+    fun `a Core without progress does not keep the App busy`() = runBlocking {
+        signedIn()
+        changesAnswers += { _ -> changes(lastChange = 1, hasMore = true) }
         assertEquals(SyncResult.Failed(Failure.UnexpectedAnswer("core.example.org")), sync.run())
     }
 

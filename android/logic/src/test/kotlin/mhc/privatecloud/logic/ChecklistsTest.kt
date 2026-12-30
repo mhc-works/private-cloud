@@ -6,6 +6,7 @@ import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /** Everything here happens without a network. */
@@ -144,6 +145,7 @@ class ChecklistsTest {
             "AAEC" to "sealed/9",
             """{"title":"T","entries":[]}""" to "json/2",
             "{" to "json",
+            "[".repeat(200_000) to "json",
             """{"title":"T"}""" to "json",
             """{"title":"T","entries":[{"id":"a"},{"id":"a"}]}""" to "json",
         )) {
@@ -178,6 +180,7 @@ class ChecklistsTest {
         val before = content(id)
         assertEquals(TextResult.TOO_LARGE, checklists.addEntry(id, "x".repeat(256 * 1024)))
         assertEquals(before, content(id))
+        assertNull(checklists.create("x".repeat(256 * 1024)))
     }
 
     @Test

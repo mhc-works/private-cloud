@@ -1,5 +1,6 @@
 package mhc.privatecloud.logic
 
+import androidx.room.useWriterConnection
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import mhc.privatecloud.api.models.ErrorCode
@@ -16,7 +17,8 @@ import kotlin.test.assertNull
 class AccountTest {
     private val server = MockWebServer().apply { start() }
     private val sessions = MemorySessionStore("my-token")
-    private val items = LocalItems(memoryDatabase())
+    private val database = memoryDatabase()
+    private val items = LocalItems(database)
     private val checklists = Checklists(items, onChange = {})
     private val account = Account(server.connection(), sessions, items)
 
@@ -130,6 +132,16 @@ class AccountTest {
         assertEquals(emptyList(), checklists.all.first())
         assertEquals(0, items.waitingCount.first())
         assertNull(checklists.create("too late"), "nobody owns a new Item")
+    }
+
+    @Test
+    fun `signing out forgets the Session even if the Items cannot be deleted`() = runBlocking {
+        items.claim(address("core.example.org"), "u-1", fingerprint("my-token"))
+        database.useWriterConnection { connection -> connection.usePrepared("DROP TABLE items") { it.step() } }
+        server.enqueue(MockResponse().setResponseCode(204))
+
+        assertEquals(AccountResult.Failed(Failure.StorageFailed), account.signOut())
+        assertNull(sessions.token)
     }
 
     // The User can leave the device to the previous User, whose changes still wait.

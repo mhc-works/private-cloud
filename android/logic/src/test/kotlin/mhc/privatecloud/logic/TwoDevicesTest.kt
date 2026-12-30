@@ -155,7 +155,7 @@ class TwoDevicesTest {
         for (device in listOf(phone, tablet)) {
             assertEquals(listOf("ID card" to false), entries(device, id))
             assertTrue(device.checklist(id).hasConflict)
-            assertTrue("Visa" in checkNotNull(device.database.items().item(id)).conflicts)
+            assertTrue(checkNotNull(device.database.items().item(id)).hasConflict)
         }
     }
 

@@ -25,13 +25,9 @@ data class LocalItem(
     val deleted: Boolean,
     /** Milliseconds since the epoch. */
     val editedAt: Long,
-    /** The open Conflicts as the Core sent them, a JSON array. */
-    val conflicts: String = NO_CONFLICTS,
-) {
-    companion object {
-        const val NO_CONFLICTS = "[]"
-    }
-}
+    /** The Core has open Conflicts. Their content stays there: Android cannot read rows of more than 2 MB. */
+    val hasConflict: Boolean = false,
+)
 
 /** A Revision that the Core does not have yet, as far as the device knows. */
 @Entity(tableName = "queued_revisions", indices = [Index("id", unique = true), Index("itemId")])

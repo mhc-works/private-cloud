@@ -57,6 +57,7 @@ class AppActions(
         scope.launch {
             val result = account(address).signOut()
             viewState.value = flow.signedOut(viewState.value, result)
+            sync.request() // tells also an Activity that Android created meanwhile
         }
     }
 }
@@ -104,15 +105,14 @@ private fun OwnerCheckScreen(app: AppActions, view: HomeView, status: SyncStatus
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Text(stringResource(R.string.app_name), style = MaterialTheme.typography.headlineMedium)
-            val result = status.result
-            when {
-                status.isRunning || result == null || result == SyncResult.Done || result == SyncResult.NoSession ->
+            when (val result = if (status.isRunning) null else status.result) {
+                null, SyncResult.Done, SyncResult.NoSession ->
                     Text(stringResource(R.string.owner_checking), style = MaterialTheme.typography.bodyLarge)
-                result is SyncResult.Failed -> {
+                is SyncResult.Failed -> {
                     FailureText(result.failure)
                     Button(onClick = app.sync::request) { Text(stringResource(R.string.try_again)) }
                 }
-                result == SyncResult.OtherUser -> {
+                SyncResult.OtherUser -> {
                     Text(
                         pluralStringResource(R.plurals.owner_other_user, waitingCount, waitingCount),
                         style = MaterialTheme.typography.bodyLarge,

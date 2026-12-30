@@ -29,6 +29,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
@@ -159,7 +162,12 @@ fun HomeScreen(viewState: MutableState<HomeView>, app: AppActions, waitingCount:
 
 @Composable
 fun FailureText(failure: Failure) {
-    Text(failureText(failure), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.error)
+    Text(
+        failureText(failure),
+        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        style = MaterialTheme.typography.bodyLarge,
+        color = MaterialTheme.colorScheme.error,
+    )
 }
 
 @Composable

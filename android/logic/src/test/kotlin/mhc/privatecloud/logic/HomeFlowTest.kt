@@ -335,6 +335,16 @@ class HomeFlowTest {
         assertNull(view.signIn.failure)
     }
 
+    @Test
+    fun `signing out says if the Items stayed on the device`() {
+        val before = signedIn()
+        sessions.token = null
+        val view = flow.signedOut(before, AccountResult.Failed(Failure.StorageFailed))
+
+        assertEquals(HomeSection.SIGN_IN, view.section)
+        assertEquals(Failure.StorageFailed, view.signIn.failure)
+    }
+
     // --- Recovery ---
 
     private fun recoveryTyped() = flow.recoveryCodeChanged(flow.recoveryOpened(loaded(setupCompleted)), "abcd-efgh")

@@ -53,8 +53,9 @@ fun ChecklistsScreen(app: AppActions, checklists: List<Checklist>?, syncLine: @C
             label = stringResource(R.string.checklist_title),
             current = "",
             onSave = { _, title ->
-                app.checklists.create(title)?.let { onOpen(Page.OneChecklist(it)) }
-                TextResult.SAVED
+                val id = app.checklists.create(title)
+                if (id != null) onOpen(Page.OneChecklist(id))
+                if (id != null) TextResult.SAVED else TextResult.TOO_LARGE
             },
             onDismiss = { isCreating = false },
         )

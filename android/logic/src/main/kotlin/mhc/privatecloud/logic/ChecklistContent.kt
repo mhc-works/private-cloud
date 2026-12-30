@@ -97,6 +97,8 @@ internal class ChecklistContent private constructor(private val json: JsonObject
                 Json.parseToJsonElement(content) as? JsonObject
             } catch (e: SerializationException) {
                 null
+            } catch (e: StackOverflowError) { // nested too deeply; the Core does not check the content
+                null
             }
             val entries = json?.get(ENTRIES) as? JsonArray
             val ids = entries?.map { ((it as? JsonObject)?.get(ID) as? JsonPrimitive)?.contentOrNull }

@@ -2,11 +2,11 @@
   "formatVersion": 1,
   "database": {
     "version": 1,
-    "identityHash": "61f7f43154fc31d3748d1e27de5d2482",
+    "identityHash": "4698688d0ea434fade8fd31b5f0f3f9c",
     "entities": [
       {
         "tableName": "items",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `module` TEXT NOT NULL, `itemType` TEXT NOT NULL, `revisionId` TEXT, `encoding` TEXT NOT NULL, `content` TEXT NOT NULL, `deleted` INTEGER NOT NULL, `editedAt` INTEGER NOT NULL, `conflicts` TEXT NOT NULL, PRIMARY KEY(`id`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `module` TEXT NOT NULL, `itemType` TEXT NOT NULL, `revisionId` TEXT, `encoding` TEXT NOT NULL, `content` TEXT NOT NULL, `deleted` INTEGER NOT NULL, `editedAt` INTEGER NOT NULL, `hasConflict` INTEGER NOT NULL, PRIMARY KEY(`id`))",
         "fields": [
           {
             "fieldPath": "id",
@@ -56,9 +56,9 @@
             "notNull": true
           },
           {
-            "fieldPath": "conflicts",
-            "columnName": "conflicts",
-            "affinity": "TEXT",
+            "fieldPath": "hasConflict",
+            "columnName": "hasConflict",
+            "affinity": "INTEGER",
             "notNull": true
           }
         ],
@@ -193,7 +193,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '61f7f43154fc31d3748d1e27de5d2482')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '4698688d0ea434fade8fd31b5f0f3f9c')"
     ]
   }
 }

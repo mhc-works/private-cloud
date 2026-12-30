@@ -88,6 +88,8 @@ class Sync(
                 items.reload(session) ?: return SyncResult.NoSession
                 continue
             }
+            // Without progress the Core would be asked forever.
+            if (page.hasMore && page.lastChange <= since) return SyncResult.Failed(Failure.UnexpectedAnswer(address.text))
             items.store(session, page) ?: return SyncResult.NoSession
             if (page.hasMore) continue
             return if (rejections.isEmpty()) SyncResult.Done else SyncResult.Failed(Failure.ChangeRejected)
@@ -118,7 +120,7 @@ class Sync(
     }
 
     private suspend fun <T> ask(core: CoreConnection, token: String, call: (DefaultApi) -> T): Answer<T> =
-        when (val result = core.requestWithSession(token, sessions, call)) {
+        when (val result = core.requestWithSession(token, sessions, items, call)) {
             is AccountResult.Ok -> Answer.Value(result.value)
             is AccountResult.Failed -> Answer.Stop(SyncResult.Failed(result.failure))
             AccountResult.SessionEnded -> Answer.Stop(SyncResult.NoSession)

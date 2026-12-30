@@ -35,9 +35,10 @@ class Checklists(private val items: LocalItems, private val onChange: () -> Unit
     /** All Checklists, the one edited last first. */
     val all: Flow<List<Checklist>> = items.listed(MODULE, ITEM_TYPE).map { it.map(::checklist) }.flowOn(Dispatchers.Default)
 
-    /** Returns the ID; `null` if the User just signed out. */
+    /** Returns the ID; `null` if the title is larger than the Core allows, or if the User just signed out. */
     suspend fun create(title: String): String? {
         val content = ChecklistContent.empty(title.trim()).toString()
+        if (content.toByteArray().size > MAXIMUM_CONTENT_BYTES) return null
         return items.create(MODULE, ITEM_TYPE, ChecklistContent.ENCODING, content).also { onChange() }
     }
 
@@ -109,7 +110,7 @@ class Checklists(private val items: LocalItems, private val onChange: () -> Unit
                 title = content?.title.orEmpty(),
                 entries = content?.entries.orEmpty(),
                 isWaiting = listed.isWaiting,
-                hasConflict = item.conflicts != LocalItem.NO_CONFLICTS,
+                hasConflict = item.hasConflict,
                 isReadable = content != null,
             )
         }

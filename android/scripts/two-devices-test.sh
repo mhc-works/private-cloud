@@ -28,7 +28,8 @@ wait_for() { # description, command
   fail "$1 does not start"
 }
 
-cargo build --quiet --locked --manifest-path core/Cargo.toml || fail "the Core does not build"
+(cd core && cargo build --quiet --locked) || # there, so that core/rust-toolchain.toml counts
+  fail "the Core does not build"
 core="${CARGO_TARGET_DIR:-core/target}/debug/private-cloud-core"
 
 docker run -d --rm --name "$container" --publish 127.0.0.1::5432 --env "POSTGRES_PASSWORD=$password" \

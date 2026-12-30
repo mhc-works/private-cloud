@@ -7,7 +7,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
-import mhc.privatecloud.api.infrastructure.Serializer
 import mhc.privatecloud.api.models.Changes
 import mhc.privatecloud.api.models.PushOutcome
 import mhc.privatecloud.api.models.PushResult
@@ -90,23 +89,24 @@ class LocalItems(private val database: ItemDatabase, internal val now: () -> Lon
     }
 
     /** Deletes everything, also what waits for the Sync. */
-    suspend fun deleteAll() {
-        transaction { deleteRows() }
+    suspend fun deleteAll() = deleteIf { true }
+
+    /** After a sign-out. The Items of a previous User stay if this Session never owned them. */
+    internal suspend fun deleteAllOf(session: String) = deleteIf { it?.sessionFingerprint == session }
+
+    /** After the Core ended the Session, also if its answer to the sign-out was lost. What waits for the Sync stays. */
+    internal suspend fun deleteSyncedOf(session: String) = deleteIf { it?.sessionFingerprint == session && !dao.hasQueue() }
+
+    /** After a change of the address: the Items belong to one Core. */
+    suspend fun deleteUnlessFrom(address: CoreAddress) = deleteIf { it != null && it.coreAddress != address.text }
+
+    private suspend fun deleteIf(isAffected: suspend (LocalOwner?) -> Boolean) {
+        val isDeleted = transaction { isAffected(dao.owner()).also { if (it) deleteRows() } }
+        if (!isDeleted) return
         // The rows are gone; this also removes their remains from the files.
         database.useWriterConnection { connection ->
             for (statement in listOf("VACUUM", "PRAGMA wal_checkpoint(TRUNCATE)")) connection.usePrepared(statement) { it.step() }
         }
-    }
-
-    /** After a sign-out. The Items of a previous User stay if this Session never owned them. */
-    internal suspend fun deleteAllOf(session: String) {
-        if (belongTo(session)) deleteAll()
-    }
-
-    /** After a change of the address: the Items belong to one Core. */
-    suspend fun deleteUnlessFrom(address: CoreAddress) {
-        val owner = dao.owner() ?: return
-        if (owner.coreAddress != address.text) deleteAll()
     }
 
     private suspend fun deleteRows() {
@@ -161,11 +161,12 @@ class LocalItems(private val database: ItemDatabase, internal val now: () -> Lon
 
     /**
      * The Core has an older state than the device, for example after a restore: fetch everything again and send what the
-     * Core lacks. The Core ignores a Revision that it has, so the device sends the one of every Item.
+     * Core lacks. The Core ignores a Revision that it has, so the device sends the one of every Item. It counts as sent:
+     * a later change must not take its ID.
      */
     internal suspend fun reload(session: String): Unit? = ownedTransaction(session) { owner ->
         for (item in dao.itemsWithoutQueue()) {
-            if (item.revisionId != null) dao.enqueue(item.asRevision(item.revisionId, parentId = null))
+            if (item.revisionId != null) dao.enqueue(item.asRevision(item.revisionId, parentId = null).copy(isSending = true))
         }
         dao.putOwner(owner.copy(lastChange = 0))
     }
@@ -193,7 +194,7 @@ class LocalItems(private val database: ItemDatabase, internal val now: () -> Lon
                     content = revision.content,
                     deleted = revision.deleted,
                     editedAt = revision.createdAt.toInstant().toEpochMilli(),
-                    conflicts = Serializer.kotlinxSerializationJson.encodeToString(changed.conflicts),
+                    hasConflict = changed.conflicts.isNotEmpty(),
                 ),
             )
         }

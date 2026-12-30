@@ -288,10 +288,12 @@ fun TextDialog(
     onDismiss: () -> Unit,
     onDelete: (() -> Unit)? = null,
 ) {
-    var seen by rememberSaveable { mutableStateOf(current) }
+    val seenAtStart by rememberSaveable { mutableStateOf(current) }
     var text by rememberSaveable { mutableStateOf(current) }
     var problem by rememberSaveable { mutableStateOf<TextResult?>(null) }
     var isSaving by remember { mutableStateOf(false) }
+    // After the hint the User sees the other text, so the next attempt may replace it.
+    val seen = if (problem == TextResult.CHANGED_MEANWHILE) current else seenAtStart
     val save = {
         if (text.isNotBlank() && !isSaving) {
             isSaving = true
@@ -302,9 +304,6 @@ fun TextDialog(
             }
         }
     }
-    // The User sees the other text now, so the next attempt may replace it.
-    if (problem == TextResult.CHANGED_MEANWHILE) seen = current
-
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },

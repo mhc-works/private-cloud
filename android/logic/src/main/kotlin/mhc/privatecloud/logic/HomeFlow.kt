@@ -196,7 +196,11 @@ class HomeFlow(
 
     /** This device is signed out. */
     fun signedOut(view: HomeView, result: AccountResult<Unit>): HomeView =
-        afterAccountRequest(view, result) { withoutSession(view, reason = null) }
+        if (result is AccountResult.Failed && !isSignedIn()) {
+            withoutSession(view, reason = result.failure) // signed out, but the Items could not be deleted
+        } else {
+            afterAccountRequest(view, result) { withoutSession(view, reason = null) }
+        }
 
     /** After a Sync: it also notices that the Session ended. */
     fun syncFinished(view: HomeView): HomeView =

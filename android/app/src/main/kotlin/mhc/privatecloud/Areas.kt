@@ -25,6 +25,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -46,6 +47,7 @@ fun Areas(app: AppActions, status: SyncStatus, waitingCount: Int, account: @Comp
     var navigation by rememberSaveable(
         stateSaver = listSaver<Navigation, String>(save = { it.save() }, restore = { Navigation.restore(it) }),
     ) { mutableStateOf(Navigation()) }
+    val pageStates = rememberSaveableStateHolder()
     val checklists by remember { app.checklists.all }.collectAsState(initial = null)
     val syncLine = @Composable { SyncLine(status, waitingCount, onSync = app.sync::request) }
     val open = { page: Page -> navigation = navigation.open(page) }
@@ -66,22 +68,26 @@ fun Areas(app: AppActions, status: SyncStatus, waitingCount: Int, account: @Comp
         },
     ) { padding ->
         Box(Modifier.padding(padding).consumeWindowInsets(padding).imePadding()) {
-            when (val page = navigation.current) {
-                Page.Today -> TodayScreen(checklists, syncLine, open)
-                Page.Account -> Column {
-                    PagePath(Area.TODAY, stringResource(R.string.account_open)) { navigation = navigation.openArea(it) }
-                    account()
+            val page = navigation.current
+            // A half-typed text and the place in a list stay while the User is on another page.
+            pageStates.SaveableStateProvider(page.toString()) {
+                when (page) {
+                    Page.Today -> TodayScreen(checklists, syncLine, open)
+                    Page.Account -> Column {
+                        PagePath(Area.TODAY, stringResource(R.string.account_open)) { navigation = navigation.openArea(it) }
+                        account()
+                    }
+                    Page.AllChecklists -> ChecklistsScreen(app, checklists, syncLine, open)
+                    is Page.OneChecklist -> ChecklistScreen(
+                        app = app,
+                        // Before the first answer of the database the page is empty; `null` would say that the Checklist is gone.
+                        checklist = checklists?.find { it.id == page.id },
+                        isLoading = checklists == null,
+                        id = page.id,
+                        path = { title -> PagePath(Area.CHECKLISTS, title) { navigation = navigation.openArea(it) } },
+                        onDeleted = { navigation = navigation.without(page) },
+                    )
                 }
-                Page.AllChecklists -> ChecklistsScreen(app, checklists, syncLine, open)
-                is Page.OneChecklist -> ChecklistScreen(
-                    app = app,
-                    // Before the first answer of the database the page is empty; `null` would say that the Checklist is gone.
-                    checklist = checklists?.find { it.id == page.id },
-                    isLoading = checklists == null,
-                    id = page.id,
-                    path = { title -> PagePath(Area.CHECKLISTS, title) { navigation = navigation.openArea(it) } },
-                    onDeleted = { navigation = navigation.without(page) },
-                )
             }
         }
     }
@@ -126,8 +132,11 @@ private fun SyncLine(status: SyncStatus, waitingCount: Int, onSync: () -> Unit) 
             val text = when {
                 waitingCount > 0 -> pluralStringResource(R.plurals.sync_waiting, waitingCount, waitingCount)
                 status.isRunning -> stringResource(R.string.sync_running)
-                status.result == SyncResult.Done -> stringResource(R.string.sync_done)
-                else -> ""
+                else -> when (status.result) {
+                    SyncResult.Done -> stringResource(R.string.sync_done)
+                    // A failure has its own text below; without a Session of this User the areas are closed.
+                    is SyncResult.Failed, SyncResult.OtherUser, SyncResult.NoSession, null -> ""
+                }
             }
             Text(text, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
             TextButton(onClick = onSync, enabled = !status.isRunning) { Text(stringResource(R.string.sync_now)) }
@@ -145,8 +154,8 @@ fun ConfirmationDialog(text: String, confirmation: String, onConfirm: () -> Unit
         confirmButton = {
             TextButton(
                 onClick = {
+                    onConfirm() // first: for some dialogs to dismiss means to forget the input
                     onDismiss()
-                    onConfirm()
                 },
             ) { Text(confirmation) }
         },

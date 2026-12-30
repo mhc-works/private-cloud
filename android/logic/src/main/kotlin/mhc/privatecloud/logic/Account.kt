@@ -1,5 +1,6 @@
 package mhc.privatecloud.logic
 
+import kotlinx.coroutines.CancellationException
 import mhc.privatecloud.api.apis.DefaultApi
 import mhc.privatecloud.api.models.ErrorCode
 import java.net.HttpURLConnection.HTTP_UNAUTHORIZED
@@ -49,28 +50,45 @@ class Account(private val core: CoreConnection, private val sessions: SessionSto
     suspend fun signOut(): AccountResult<Unit> {
         val token = sessions.read() ?: return AccountResult.SessionEnded
         val result = request { it.signOut() }
-        if (result !is AccountResult.Failed) {
+        if (result is AccountResult.Failed) return result
+        return try {
             items.deleteAllOf(fingerprint(token))
-            sessions.clear()
+            result
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: RuntimeException) { // see Sync.run
+            AccountResult.Failed(Failure.StorageFailed)
+        } finally {
+            if (sessions.read() == token) sessions.clear() // the User can have a new Session meanwhile
         }
-        return result
     }
 
     private suspend fun <T> request(call: (DefaultApi) -> T): AccountResult<T> {
         val token = sessions.read() ?: return AccountResult.SessionEnded
-        return core.requestWithSession(token, sessions, call)
+        return core.requestWithSession(token, sessions, items, call)
     }
 }
 
-/** Calls the Core with a Session. If the Core answers 401, the token is forgotten, unless a new Session replaced it meanwhile. */
+/**
+ * Calls the Core with a Session. If the Core answers 401, the token is forgotten, unless a new Session replaced it
+ * meanwhile, and the Items are deleted, unless some of them wait for the Sync.
+ */
 internal suspend fun <T> CoreConnection.requestWithSession(
     token: String,
     sessions: SessionStore,
+    items: LocalItems,
     call: (DefaultApi) -> T,
 ): AccountResult<T> = when (val answer = request(token, call)) {
     is CoreAnswer.Ok -> AccountResult.Ok(answer.value)
     is CoreAnswer.Failed -> if (answer.status == HTTP_UNAUTHORIZED) {
         if (sessions.read() == token) sessions.clear()
+        try {
+            items.deleteSyncedOf(fingerprint(token))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: RuntimeException) {
+            // The storage is full. Without their Session nobody sees the Items, and another User deletes them.
+        }
         AccountResult.SessionEnded
     } else {
         AccountResult.Failed(answer.failure)
