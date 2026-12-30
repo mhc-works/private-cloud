@@ -29,7 +29,7 @@ hs_err_pid*.log
 replay_pid*.log
 
 # Device dumps, screenshots and working notes stay local: they show serials, accounts and Wi-Fi names
-backup/
+/backup/
 shots/
 work/
 

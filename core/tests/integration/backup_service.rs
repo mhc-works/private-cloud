@@ -119,6 +119,11 @@ impl Disk {
         ])
     }
 
+    /// Gives the newest Backup a time in the past.
+    fn make_older(&self, password: &str) {
+        self.restic(password, MAKE_OLDER);
+    }
+
     fn snapshot_count(&self, password: &str) -> usize {
         let snapshots: Value =
             serde_json::from_str(&self.restic(password, "snapshots --no-lock --json")).unwrap();
@@ -133,6 +138,7 @@ impl Drop for Disk {
     }
 }
 
+const MAKE_OLDER: &str = "rewrite --forget --new-time '2026-01-15 01:00:00' latest";
 const BUCKET: &str = "backup";
 /// Of the S3 server
 const ROOT_USER: &str = "root-of-the-provider";
@@ -461,6 +467,10 @@ impl SignedInAda {
     /// Enters the provider and returns the result of its check.
     async fn checked_provider(&self, provider: &Value, secret_access_key: &str) -> Value {
         assert_eq!(self.set_provider(provider, secret_access_key).await, done());
+        self.answered_check().await
+    }
+
+    async fn answered_check(&self) -> Value {
         retry("the provider is checked", async || {
             let check = self.backup().await["provider_check"].clone();
             (check["state"] != "pending").then_some(check)
@@ -510,12 +520,16 @@ async fn service_backs_up_to_the_disk_and_removes_old_backups() {
     assert_eq!(disk.snapshot_count(&password), 1);
     disk.restic(&password, "check --read-data");
 
+    // A second service waits, so there is never more than one run.
+    let second_service = start_service(&ada.test_database, &disk.mount());
+
+    disk.make_older(&password);
     assert_success(&ada.back_up_now().await["disk"]);
-    assert_eq!(
-        disk.snapshot_count(&password),
-        1,
-        "the older one of the same day is removed"
-    );
+    assert_eq!(disk.snapshot_count(&password), 1, "the old one is removed");
+    assert!(!second_service.log().contains("is running"));
+    // These settings keep one day, but the last seven days always stay.
+    assert_success(&ada.back_up_now().await["disk"]);
+    assert_eq!(disk.snapshot_count(&password), 2);
 
     // A failed run removes nothing.
     disk.container.sh(&format!(
@@ -528,7 +542,7 @@ async fn service_backs_up_to_the_disk_and_removes_old_backups() {
         failed["disk"]["last_run_at"]
     );
     disk.container.sh(&format!("chmod -R 700 {FOLDER}"));
-    assert_eq!(disk.snapshot_count(&password), 1);
+    assert_eq!(disk.snapshot_count(&password), 2);
     assert_success(&ada.back_up_now().await["disk"]);
 
     let arguments = String::from_utf8(arguments.wait_with_output().unwrap().stdout).unwrap();
@@ -565,7 +579,9 @@ async fn missing_disk_fails_and_nothing_is_written_instead() {
         done()
     );
     let missing = json!("disk_missing");
-    assert_eq!(ada.finished_run(&earlier).await["disk"]["error"], missing);
+    let backup = ada.finished_run(&earlier).await;
+    assert_eq!(backup["disk"]["error"], missing);
+    assert_eq!(backup["password"], "confirmed", "nothing is encrypted yet");
     assert_eq!(service.sh(&format!("ls {DISK}")), "");
 
     // The folder is there too, but on the system disk.
@@ -701,6 +717,7 @@ async fn one_target_goes_on_without_the_other() {
     assert_success(&backup["disk"]);
     assert_success(&backup["s3"]);
     // The key cannot delete a version, but old Backups go all the same.
+    provider.restic(&password, MAKE_OLDER);
     assert_success(&ada.back_up_now().await["s3"]);
     assert_eq!(provider.snapshot_count(&password), 1);
     provider.restic(&password, "check --read-data");
@@ -717,6 +734,12 @@ async fn one_target_goes_on_without_the_other() {
     let backup = ada.back_up_now().await;
     assert_success(&backup["disk"]);
     assert_eq!(backup["s3"]["error"], "target_failed");
+    // A check that failed only because of the connection does not stop the next Backup.
+    let request =
+        crate::http::send_with_token(&ada.core, "POST", "/backup/provider/check", &ada.token);
+    assert_eq!(request.await, done());
+    let check = ada.answered_check().await;
+    assert_eq!(check["error"], "unreachable");
     docker_text(&["start", &provider.container.0]);
     let backup = ada.back_up_now().await;
     assert_success(&backup["disk"]);
@@ -725,6 +748,31 @@ async fn one_target_goes_on_without_the_other() {
     for secret in [SECRET_ACCESS_KEY, "localhost", "backup-key", &password] {
         assert!(!log.contains(secret), "{log}");
     }
+}
+
+/// Without power at every trial, the Pi must not start one run after the other.
+#[tokio::test]
+#[ignore = "needs the image of the Backup: deploy/backup-test.sh"]
+async fn trial_that_always_breaks_off_does_not_repeat_the_run() {
+    let ada = SignedInAda::new(Value::Null).await;
+    ada.set_backup_password().await;
+    ada.test_database
+        .execute_as_admin(
+            "UPDATE core.backup_settings SET enabled = true, disk_enabled = true;
+             UPDATE core.backup_state SET run_started_at = now(), run_requested_at = now();
+             UPDATE core.backup_targets SET last_run_at = now(), trial_error = 'interrupted'",
+        )
+        .await;
+    let disk = Disk::new();
+    let service = start_service(&ada.test_database, &disk.mount());
+    retry("the service runs", async || {
+        service.log().contains("is running").then_some(())
+    })
+    .await;
+    // Longer than the service waits before it looks again
+    tokio::time::sleep(std::time::Duration::from_secs(7)).await;
+    assert!(!service.log().contains("a Backup starts"));
+    assert_eq!(ada.backup().await["disk"]["trial_error"], "interrupted");
 }
 
 /// The provider is the only target, and the Pi loses its power during the second upload.
@@ -873,14 +921,10 @@ async fn restore_replaces_users_only_after_a_confirmation() {
     let service = start_service(&ada.test_database, &disk.mount());
     ada.wait_for_disk().await;
     let earlier = ada.backup().await;
-    // The same day keeps only one Backup, so the older one gets a date in the past.
     let on = json!({"enabled": true, "disk_enabled": true});
     assert_eq!(ada.change_settings(on).await, done());
     assert_success(&ada.finished_run(&earlier).await["disk"]);
-    disk.restic(
-        &password,
-        "rewrite --forget --new-time '2026-01-15 01:00:00' latest",
-    );
+    disk.make_older(&password);
     let older = data(&ada.test_database).await;
     ada.add_conflict().await;
     let newer = data(&ada.test_database).await;
@@ -922,6 +966,14 @@ async fn restore_replaces_users_only_after_a_confirmation() {
             (backup["disk_configured"] == true && backup["is_running"] == false).then_some(())
         },
     )
+    .await;
+    // A run with the restored state keeps the newer Backup.
+    ada.test_database
+        .execute_as_admin("UPDATE core.backup_state SET run_requested_at = now()")
+        .await;
+    retry("the next Backup is there", async || {
+        (disk.snapshot_count(&password) == 3).then_some(())
+    })
     .await;
     drop(service);
 }
@@ -992,7 +1044,7 @@ async fn older_schema_is_migrated_and_a_newer_one_refused() {
              DELETE FROM _sqlx_migrations WHERE version = 3;",
         )
         .await;
-    let row_counts: Value = old
+    let mut row_counts: Value = old
         .test_database
         .fetch_as_admin(
             "SELECT jsonb_object_agg(format('%I.%I', schemaname, tablename),
@@ -1003,7 +1055,7 @@ async fn older_schema_is_migrated_and_a_newer_one_refused() {
         .await;
     let disk = Disk::new();
     disk.restic("password", "init");
-    let back_up = || {
+    let back_up = |row_counts: &Value| {
         disk.container.sh(
             "rm -rf /var/lib/private-cloud-backup/dump && mkdir /var/lib/private-cloud-backup/dump",
         );
@@ -1030,17 +1082,25 @@ async fn older_schema_is_migrated_and_a_newer_one_refused() {
             "backup --host private-cloud /var/lib/private-cloud-backup/dump",
         );
     };
-    back_up();
+    back_up(&row_counts);
     let empty = TestDatabase::migrated().await;
     let (is_restored, printed) = restore(&empty, &disk.mount(), &["1", "password", ""]);
     assert!(is_restored, "{printed}");
     assert_eq!(data(&empty).await, expected);
     data_state(&empty).await;
 
+    // A Backup in which a row is missing
+    row_counts["core.items"] = json!(2);
+    back_up(&row_counts);
+    let empty = TestDatabase::migrated().await;
+    let refused = restore(&empty, &disk.mount(), &["1", "password", ""]);
+    assert_refused(refused, "not_restorable");
+    row_counts["core.items"] = json!(1);
+
     old.test_database
         .execute_as_admin("UPDATE _sqlx_migrations SET version = 9999 WHERE version = 2")
         .await;
-    back_up();
+    back_up(&row_counts);
     let empty = TestDatabase::migrated().await;
     assert_refused(
         restore(&empty, &disk.mount(), &["1", "password", ""]),

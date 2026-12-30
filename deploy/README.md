@@ -245,7 +245,7 @@ A begun Setup or recovery lives only in the memory of the Core, for five minutes
 
 ## Backup
 
-The service `core_backup` backs up the whole database, encrypted with restic (ADR 0018). The Admin turns it on in the Superapp and sets the time, how long Backups are kept, and the targets there. The defaults: every night at 1 o'clock, kept for 7 days, 4 weeks and 6 months. The service makes up for a missed run as soon as it runs again. Once a week it restores the newest Backup from the disk for a trial, once a month the one from the provider.
+The service `core_backup` backs up the whole database, encrypted with restic (ADR 0018). The Admin turns it on in the Superapp and sets the time, how long Backups are kept, and the targets there. The defaults: every night at 1 o'clock UTC until the Admin sets another time zone, kept for 7 days, 4 weeks and 6 months. All Backups of the last 7 days stay, whatever the settings say. The service makes up for a missed run as soon as it runs again. Once a week it restores the newest Backup from the disk for a trial, once a month the one from the provider.
 
 **Keep the password of the Backup and the access to the provider in the password manager.** The Superapp shows the password only once. Without it nobody can read the Backups, and there is no way to reset it.
 
@@ -377,11 +377,11 @@ nginx writes `/opt/private-cloud/data/nginx-log/access.log` without the query; l
 | `dump_failed` | Backup: `pg_dump` failed, or its file is not readable. No target got a Backup | Check the free space of the system disk and `sudo docker logs private-cloud-db` |
 | `disk_missing` | Backup: the folder is not on a mounted disk | Connect the disk, check `ls <mount point>`, then run `deploy.sh` |
 | `target_failed` | Backup: the target does not answer, is full or refuses to write. The older Backups stay | Check the free space and the connection; check the provider in the Superapp |
-| `provider_not_checked` | Backup: the last check of the provider did not succeed, so nothing went there | Correct the access in the Superapp and check it again |
+| `provider_not_checked` | Backup: the last check of the provider did not succeed, so nothing went there | The service repeats the check before each run. If it fails again, correct the access in the Superapp |
 | `wrong_password` | Backup or `restore`: the target belongs to another password | Restore: check the password. Backup: another Core uses the folder; choose an empty one |
 | `cleanup_failed` | Backup: the new Backup is there, but old ones were not removed | Nothing at first: the next run tries again. If it stays, check the rights of the key |
 | `not_restorable` | The Trial Restore or `restore` failed: the Backup is damaged or incomplete, or the system disk is full | Restore an older Backup. If the disk is damaged, replace it |
-| `interrupted` | Backup: the last run broke off, for example without power. The service repeats it once | Nothing, if the next run succeeds |
+| `interrupted` | Backup or Trial Restore: the last run broke off, for example without power. The service repeats it once | Nothing, if the next run succeeds |
 | `provider_unreachable` | Check of the provider: wrong address or region, or no connection | Correct the access |
 | `provider_unknown_bucket` | Check of the provider: no such bucket | Correct the name of the bucket |
 | `provider_wrong_key` | Check of the provider: it does not know the key, or the secret key is wrong | Enter both parts of the key again |

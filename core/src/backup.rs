@@ -63,6 +63,11 @@ pub enum BackupInterval {
     Weekly,
 }
 
+const SELECT_SETTINGS: &str =
+    "SELECT enabled, run_interval AS interval, start_time, time_zone, keep_days, keep_weeks, keep_months,
+            disk_enabled, s3_enabled
+       FROM core.backup_settings";
+
 #[derive(Serialize, Deserialize, ToSchema, FromRow)]
 pub struct BackupSettings {
     enabled: bool,
@@ -73,7 +78,7 @@ pub struct BackupSettings {
     /// Name in the IANA time zone database.
     #[schema(example = "Europe/Berlin")]
     time_zone: String,
-    /// For this many days the last Backup of each day stays.
+    /// For this many days the last Backup of each day stays. All Backups of the last seven days stay in any case.
     #[schema(minimum = 1, maximum = 366)]
     keep_days: i32,
     #[schema(minimum = 0, maximum = 520)]
@@ -251,13 +256,9 @@ pub async fn begin_as_admin(
 pub async fn show(
     mut transaction: Transaction<'static, Postgres>,
 ) -> Result<Backup, BackupSettingsError> {
-    let settings = sqlx::query_as(
-        "SELECT enabled, run_interval AS interval, start_time, time_zone, keep_days, keep_weeks, keep_months,
-                disk_enabled, s3_enabled
-           FROM core.backup_settings",
-    )
-    .fetch_one(&mut *transaction)
-    .await?;
+    let settings = sqlx::query_as(SELECT_SETTINGS)
+        .fetch_one(&mut *transaction)
+        .await?;
     let password = sqlx::query_scalar("SELECT password_state FROM core.backup_secrets")
         .fetch_one(&mut *transaction)
         .await?;

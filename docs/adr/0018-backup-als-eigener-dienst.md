@@ -8,8 +8,9 @@ The Private Cloud backs itself up: every night, encrypted, to a USB disk and to 
 - **restic as a Building Block.** It encrypts, stores only what changed, removes old Backups by their age and speaks S3. The image pins its version by digest. Without the Private Cloud, restic alone can still read a Backup with the password.
 - **A dump, never the data directory.** The service writes a complete dump with `pg_dump`, reads it once and counts the rows of each table at the same moment. A copy of the files of a running Postgres can be damaged without a sign.
 - **Its own role in Postgres.** `core_backup` reads everything, because a Backup is everything. It writes only the state and the results of the Backup.
-- **Secrets that the Core can only write.** The Core sets the password of the Backup and the secret key of the provider, but Postgres refuses to let it read them. Whoever takes over the Core does not get to the Backups. The Core creates the password and shows it once. A Backup starts only after the Admin has confirmed that the password is stored elsewhere.
+- **Secrets that the Core can only write.** The Core sets the password of the Backup and the secret key of the provider, but Postgres refuses to let it read them. Whoever takes over the Core later cannot read the Backups or their password. The Core creates the password and shows it once, so a Core that was taken over before that knows it. A Backup starts only after the Admin has confirmed that the password is stored elsewhere.
 - **Every change needs the passkey again.** An unlocked phone in the wrong hands must not redirect the Backup.
+- **The last seven days always stay.** The service keeps every Backup of the last seven days, whatever the settings say. Otherwise a run after the restore of an older state, or short periods set by a Core that somebody took over, would remove the good Backups.
 - **Protection against deletion at the provider.** The bucket keeps deleted and overwritten files for 30 days. The key on the Pi may write and hide files, but not delete a version for good. The check of the provider tries exactly that and warns.
 - **A trial restore, weekly from the disk and monthly from the provider.** The service loads the newest Backup into a throw-away Postgres and compares the rows of each table. A Backup that nobody restored is a hope.
 - **The restore replaces the whole database.** It fills a second database and exchanges the two at the end, so an error leaves the current one as it is. Sessions and codes are gone afterwards. Otherwise a device that was signed out in the meantime would have access again.
@@ -24,7 +25,8 @@ The Private Cloud backs itself up: every night, encrypted, to a USB disk and to 
 
 ## Consequences
 
-- Whoever controls the service on the Pi can read the database and the Backups. The protection against deletion still holds.
+- Whoever controls the service on the Pi can read the database and the Backups, and can prepare a Backup that runs commands in the database container when the Admin restores it. The protection against deletion at the provider still holds.
+- Whoever controls the Core can switch the Backup off, choose another provider, shorten the periods after the first seven days, and falsify the results it shows. Another provider gets only encrypted data.
 - If the password is lost, nobody can read the Backups.
 - What a User deletes for good stays in the encrypted Backups for up to seven months with the default settings.
 - After a restore, passkeys that were deleted since the Backup are valid again. The command reminds the Admin of that.

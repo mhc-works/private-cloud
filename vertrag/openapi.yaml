@@ -873,7 +873,7 @@ components:
         keep_days:
           type: integer
           format: int32
-          description: For this many days the last Backup of each day stays.
+          description: For this many days the last Backup of each day stays. All Backups of the last seven days stay in any case.
           maximum: 366
           minimum: 1
         keep_months:

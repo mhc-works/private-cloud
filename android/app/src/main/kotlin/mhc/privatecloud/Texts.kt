@@ -65,9 +65,12 @@ private fun errorCodeText(code: ErrorCode): Int = when (code) {
     ErrorCode.NOT_SIGNED_IN -> R.string.error_not_signed_in
     ErrorCode.SIGN_IN_REJECTED -> R.string.error_sign_in_rejected
     ErrorCode.INVALID_CODE -> R.string.error_invalid_code
+    ErrorCode.ADMIN_ONLY -> R.string.error_admin_only
+    ErrorCode.CONFIRMATION_REJECTED -> R.string.error_confirmation_rejected
     ErrorCode.UNKNOWN_SESSION -> R.string.error_unknown_session
     ErrorCode.UNKNOWN_OPERATION -> R.string.error_unknown_operation
     ErrorCode.SETUP_COMPLETED -> R.string.error_setup_completed
+    ErrorCode.BACKUP_NOT_READY -> R.string.error_backup_not_ready
     ErrorCode.INTERNAL -> R.string.error_internal
     ErrorCode.UNAVAILABLE -> R.string.error_unavailable
 }

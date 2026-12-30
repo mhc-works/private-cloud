@@ -20,13 +20,19 @@ import okhttp3.Call
 import okhttp3.HttpUrl
 
 import mhc.privatecloud.api.models.AssetLink
+import mhc.privatecloud.api.models.Backup
 import mhc.privatecloud.api.models.BeginRecoveryRequest
 import mhc.privatecloud.api.models.BeginSetupRequest
+import mhc.privatecloud.api.models.ChangeBackupProviderRequest
+import mhc.privatecloud.api.models.ChangeBackupSettingsRequest
 import mhc.privatecloud.api.models.Changes
 import mhc.privatecloud.api.models.CompleteRegistrationRequest
 import mhc.privatecloud.api.models.CompleteSignInRequest
+import mhc.privatecloud.api.models.ConfirmBackupPasswordRequest
+import mhc.privatecloud.api.models.CreateBackupPasswordRequest
 import mhc.privatecloud.api.models.DeviceSession
 import mhc.privatecloud.api.models.ErrorResponse
+import mhc.privatecloud.api.models.NewBackupPassword
 import mhc.privatecloud.api.models.PasskeyRegistration
 import mhc.privatecloud.api.models.PasskeySignIn
 import mhc.privatecloud.api.models.PushRequest
@@ -58,6 +64,76 @@ class DefaultApi(basePath: kotlin.String = defaultBasePath, client: Call.Factory
         val defaultBasePath: String by lazy {
             System.getProperties().getProperty(ApiClient.baseUrlKey, "http://localhost")
         }
+    }
+
+    /**
+     * POST /confirmation/begin
+     * Begin the confirmation of a change with the passkey
+     * 
+     * @return PasskeySignIn
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     * @throws UnsupportedOperationException If the API returns an informational or redirection response
+     * @throws ClientException If the API returns a client error response
+     * @throws ServerException If the API returns a server error response
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
+    fun beginConfirmation() : PasskeySignIn {
+        val localVarResponse = beginConfirmationWithHttpInfo()
+
+        return when (localVarResponse.responseType) {
+            ResponseType.Success -> (localVarResponse as Success<*>).data as PasskeySignIn
+            ResponseType.Informational -> throw UnsupportedOperationException("Client does not support Informational responses.")
+            ResponseType.Redirection -> throw UnsupportedOperationException("Client does not support Redirection responses.")
+            ResponseType.ClientError -> {
+                val localVarError = localVarResponse as ClientError<*>
+                throw ClientException("Client error : ${localVarError.statusCode} ${localVarError.message.orEmpty()}", localVarError.statusCode, localVarResponse)
+            }
+            ResponseType.ServerError -> {
+                val localVarError = localVarResponse as ServerError<*>
+                throw ServerException("Server error : ${localVarError.statusCode} ${localVarError.message.orEmpty()} ${localVarError.body}", localVarError.statusCode, localVarResponse)
+            }
+        }
+    }
+
+    /**
+     * POST /confirmation/begin
+     * Begin the confirmation of a change with the passkey
+     * 
+     * @return ApiResponse<PasskeySignIn?>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class)
+    fun beginConfirmationWithHttpInfo() : ApiResponse<PasskeySignIn?> {
+        val localVariableConfig = beginConfirmationRequestConfig()
+
+        return request<Unit, PasskeySignIn>(
+            localVariableConfig
+        )
+    }
+
+    /**
+     * To obtain the request config of the operation beginConfirmation
+     *
+     * @return RequestConfig
+     */
+    fun beginConfirmationRequestConfig() : RequestConfig<Unit> {
+        val localVariableBody = null
+        val localVariableQuery: MultiValueMap = mutableMapOf()
+        val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        localVariableHeaders["Accept"] = "application/json"
+
+        return RequestConfig(
+            method = RequestMethod.POST,
+            path = "/confirmation/begin",
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = true,
+            body = localVariableBody
+        )
     }
 
     /**
@@ -271,6 +347,218 @@ class DefaultApi(basePath: kotlin.String = defaultBasePath, client: Call.Factory
         return RequestConfig(
             method = RequestMethod.POST,
             path = "/sign-in/begin",
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = true,
+            body = localVariableBody
+        )
+    }
+
+    /**
+     * PUT /backup/provider
+     * Set the S3 provider and its key
+     * The service checks it within a minute, as after &#x60;check_backup_provider&#x60;. A provider that is switched on stays so, but gets no Backup until the check passes.
+     * @param changeBackupProviderRequest 
+     * @return void
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     * @throws UnsupportedOperationException If the API returns an informational or redirection response
+     * @throws ClientException If the API returns a client error response
+     * @throws ServerException If the API returns a server error response
+     */
+    @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
+    fun changeBackupProvider(changeBackupProviderRequest: ChangeBackupProviderRequest) : Unit {
+        val localVarResponse = changeBackupProviderWithHttpInfo(changeBackupProviderRequest = changeBackupProviderRequest)
+
+        return when (localVarResponse.responseType) {
+            ResponseType.Success -> Unit
+            ResponseType.Informational -> throw UnsupportedOperationException("Client does not support Informational responses.")
+            ResponseType.Redirection -> throw UnsupportedOperationException("Client does not support Redirection responses.")
+            ResponseType.ClientError -> {
+                val localVarError = localVarResponse as ClientError<*>
+                throw ClientException("Client error : ${localVarError.statusCode} ${localVarError.message.orEmpty()}", localVarError.statusCode, localVarResponse)
+            }
+            ResponseType.ServerError -> {
+                val localVarError = localVarResponse as ServerError<*>
+                throw ServerException("Server error : ${localVarError.statusCode} ${localVarError.message.orEmpty()} ${localVarError.body}", localVarError.statusCode, localVarResponse)
+            }
+        }
+    }
+
+    /**
+     * PUT /backup/provider
+     * Set the S3 provider and its key
+     * The service checks it within a minute, as after &#x60;check_backup_provider&#x60;. A provider that is switched on stays so, but gets no Backup until the check passes.
+     * @param changeBackupProviderRequest 
+     * @return ApiResponse<Unit?>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     */
+    @Throws(IllegalStateException::class, IOException::class)
+    fun changeBackupProviderWithHttpInfo(changeBackupProviderRequest: ChangeBackupProviderRequest) : ApiResponse<Unit?> {
+        val localVariableConfig = changeBackupProviderRequestConfig(changeBackupProviderRequest = changeBackupProviderRequest)
+
+        return request<ChangeBackupProviderRequest, Unit>(
+            localVariableConfig
+        )
+    }
+
+    /**
+     * To obtain the request config of the operation changeBackupProvider
+     *
+     * @param changeBackupProviderRequest 
+     * @return RequestConfig
+     */
+    fun changeBackupProviderRequestConfig(changeBackupProviderRequest: ChangeBackupProviderRequest) : RequestConfig<ChangeBackupProviderRequest> {
+        val localVariableBody = changeBackupProviderRequest
+        val localVariableQuery: MultiValueMap = mutableMapOf()
+        val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        localVariableHeaders["Content-Type"] = "application/json"
+        localVariableHeaders["Accept"] = "application/json"
+
+        return RequestConfig(
+            method = RequestMethod.PUT,
+            path = "/backup/provider",
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = true,
+            body = localVariableBody
+        )
+    }
+
+    /**
+     * PUT /backup/settings
+     * Change the settings of the Backup
+     * They apply to the next run. After switching the Backup on, the first run starts within a minute.
+     * @param changeBackupSettingsRequest 
+     * @return void
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     * @throws UnsupportedOperationException If the API returns an informational or redirection response
+     * @throws ClientException If the API returns a client error response
+     * @throws ServerException If the API returns a server error response
+     */
+    @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
+    fun changeBackupSettings(changeBackupSettingsRequest: ChangeBackupSettingsRequest) : Unit {
+        val localVarResponse = changeBackupSettingsWithHttpInfo(changeBackupSettingsRequest = changeBackupSettingsRequest)
+
+        return when (localVarResponse.responseType) {
+            ResponseType.Success -> Unit
+            ResponseType.Informational -> throw UnsupportedOperationException("Client does not support Informational responses.")
+            ResponseType.Redirection -> throw UnsupportedOperationException("Client does not support Redirection responses.")
+            ResponseType.ClientError -> {
+                val localVarError = localVarResponse as ClientError<*>
+                throw ClientException("Client error : ${localVarError.statusCode} ${localVarError.message.orEmpty()}", localVarError.statusCode, localVarResponse)
+            }
+            ResponseType.ServerError -> {
+                val localVarError = localVarResponse as ServerError<*>
+                throw ServerException("Server error : ${localVarError.statusCode} ${localVarError.message.orEmpty()} ${localVarError.body}", localVarError.statusCode, localVarResponse)
+            }
+        }
+    }
+
+    /**
+     * PUT /backup/settings
+     * Change the settings of the Backup
+     * They apply to the next run. After switching the Backup on, the first run starts within a minute.
+     * @param changeBackupSettingsRequest 
+     * @return ApiResponse<Unit?>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     */
+    @Throws(IllegalStateException::class, IOException::class)
+    fun changeBackupSettingsWithHttpInfo(changeBackupSettingsRequest: ChangeBackupSettingsRequest) : ApiResponse<Unit?> {
+        val localVariableConfig = changeBackupSettingsRequestConfig(changeBackupSettingsRequest = changeBackupSettingsRequest)
+
+        return request<ChangeBackupSettingsRequest, Unit>(
+            localVariableConfig
+        )
+    }
+
+    /**
+     * To obtain the request config of the operation changeBackupSettings
+     *
+     * @param changeBackupSettingsRequest 
+     * @return RequestConfig
+     */
+    fun changeBackupSettingsRequestConfig(changeBackupSettingsRequest: ChangeBackupSettingsRequest) : RequestConfig<ChangeBackupSettingsRequest> {
+        val localVariableBody = changeBackupSettingsRequest
+        val localVariableQuery: MultiValueMap = mutableMapOf()
+        val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        localVariableHeaders["Content-Type"] = "application/json"
+        localVariableHeaders["Accept"] = "application/json"
+
+        return RequestConfig(
+            method = RequestMethod.PUT,
+            path = "/backup/settings",
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = true,
+            body = localVariableBody
+        )
+    }
+
+    /**
+     * POST /backup/provider/check
+     * Check the connection to the S3 provider
+     * The service writes, reads and deletes a test file and tries whether the key can delete it for good. &#x60;get_backup&#x60; shows the result in &#x60;provider_check&#x60;. During a run the check waits for its end.
+     * @return void
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     * @throws UnsupportedOperationException If the API returns an informational or redirection response
+     * @throws ClientException If the API returns a client error response
+     * @throws ServerException If the API returns a server error response
+     */
+    @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
+    fun checkBackupProvider() : Unit {
+        val localVarResponse = checkBackupProviderWithHttpInfo()
+
+        return when (localVarResponse.responseType) {
+            ResponseType.Success -> Unit
+            ResponseType.Informational -> throw UnsupportedOperationException("Client does not support Informational responses.")
+            ResponseType.Redirection -> throw UnsupportedOperationException("Client does not support Redirection responses.")
+            ResponseType.ClientError -> {
+                val localVarError = localVarResponse as ClientError<*>
+                throw ClientException("Client error : ${localVarError.statusCode} ${localVarError.message.orEmpty()}", localVarError.statusCode, localVarResponse)
+            }
+            ResponseType.ServerError -> {
+                val localVarError = localVarResponse as ServerError<*>
+                throw ServerException("Server error : ${localVarError.statusCode} ${localVarError.message.orEmpty()} ${localVarError.body}", localVarError.statusCode, localVarResponse)
+            }
+        }
+    }
+
+    /**
+     * POST /backup/provider/check
+     * Check the connection to the S3 provider
+     * The service writes, reads and deletes a test file and tries whether the key can delete it for good. &#x60;get_backup&#x60; shows the result in &#x60;provider_check&#x60;. During a run the check waits for its end.
+     * @return ApiResponse<Unit?>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     */
+    @Throws(IllegalStateException::class, IOException::class)
+    fun checkBackupProviderWithHttpInfo() : ApiResponse<Unit?> {
+        val localVariableConfig = checkBackupProviderRequestConfig()
+
+        return request<Unit, Unit>(
+            localVariableConfig
+        )
+    }
+
+    /**
+     * To obtain the request config of the operation checkBackupProvider
+     *
+     * @return RequestConfig
+     */
+    fun checkBackupProviderRequestConfig() : RequestConfig<Unit> {
+        val localVariableBody = null
+        val localVariableQuery: MultiValueMap = mutableMapOf()
+        val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        localVariableHeaders["Accept"] = "application/json"
+
+        return RequestConfig(
+            method = RequestMethod.POST,
+            path = "/backup/provider/check",
             query = localVariableQuery,
             headers = localVariableHeaders,
             requiresAuthentication = true,
@@ -501,6 +789,152 @@ class DefaultApi(basePath: kotlin.String = defaultBasePath, client: Call.Factory
     }
 
     /**
+     * POST /backup/password/confirm
+     * Confirm that the password of the Backup is stored
+     * 
+     * @param confirmBackupPasswordRequest 
+     * @return void
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     * @throws UnsupportedOperationException If the API returns an informational or redirection response
+     * @throws ClientException If the API returns a client error response
+     * @throws ServerException If the API returns a server error response
+     */
+    @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
+    fun confirmBackupPassword(confirmBackupPasswordRequest: ConfirmBackupPasswordRequest) : Unit {
+        val localVarResponse = confirmBackupPasswordWithHttpInfo(confirmBackupPasswordRequest = confirmBackupPasswordRequest)
+
+        return when (localVarResponse.responseType) {
+            ResponseType.Success -> Unit
+            ResponseType.Informational -> throw UnsupportedOperationException("Client does not support Informational responses.")
+            ResponseType.Redirection -> throw UnsupportedOperationException("Client does not support Redirection responses.")
+            ResponseType.ClientError -> {
+                val localVarError = localVarResponse as ClientError<*>
+                throw ClientException("Client error : ${localVarError.statusCode} ${localVarError.message.orEmpty()}", localVarError.statusCode, localVarResponse)
+            }
+            ResponseType.ServerError -> {
+                val localVarError = localVarResponse as ServerError<*>
+                throw ServerException("Server error : ${localVarError.statusCode} ${localVarError.message.orEmpty()} ${localVarError.body}", localVarError.statusCode, localVarResponse)
+            }
+        }
+    }
+
+    /**
+     * POST /backup/password/confirm
+     * Confirm that the password of the Backup is stored
+     * 
+     * @param confirmBackupPasswordRequest 
+     * @return ApiResponse<Unit?>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     */
+    @Throws(IllegalStateException::class, IOException::class)
+    fun confirmBackupPasswordWithHttpInfo(confirmBackupPasswordRequest: ConfirmBackupPasswordRequest) : ApiResponse<Unit?> {
+        val localVariableConfig = confirmBackupPasswordRequestConfig(confirmBackupPasswordRequest = confirmBackupPasswordRequest)
+
+        return request<ConfirmBackupPasswordRequest, Unit>(
+            localVariableConfig
+        )
+    }
+
+    /**
+     * To obtain the request config of the operation confirmBackupPassword
+     *
+     * @param confirmBackupPasswordRequest 
+     * @return RequestConfig
+     */
+    fun confirmBackupPasswordRequestConfig(confirmBackupPasswordRequest: ConfirmBackupPasswordRequest) : RequestConfig<ConfirmBackupPasswordRequest> {
+        val localVariableBody = confirmBackupPasswordRequest
+        val localVariableQuery: MultiValueMap = mutableMapOf()
+        val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        localVariableHeaders["Content-Type"] = "application/json"
+        localVariableHeaders["Accept"] = "application/json"
+
+        return RequestConfig(
+            method = RequestMethod.POST,
+            path = "/backup/password/confirm",
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = true,
+            body = localVariableBody
+        )
+    }
+
+    /**
+     * POST /backup/password
+     * Create the password of the Backup
+     * The answer is the only place that ever shows it. It does not count until the Admin has stored it and confirms that with &#x60;confirm_backup_password&#x60; within 15 minutes.
+     * @param createBackupPasswordRequest 
+     * @return NewBackupPassword
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     * @throws UnsupportedOperationException If the API returns an informational or redirection response
+     * @throws ClientException If the API returns a client error response
+     * @throws ServerException If the API returns a server error response
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
+    fun createBackupPassword(createBackupPasswordRequest: CreateBackupPasswordRequest) : NewBackupPassword {
+        val localVarResponse = createBackupPasswordWithHttpInfo(createBackupPasswordRequest = createBackupPasswordRequest)
+
+        return when (localVarResponse.responseType) {
+            ResponseType.Success -> (localVarResponse as Success<*>).data as NewBackupPassword
+            ResponseType.Informational -> throw UnsupportedOperationException("Client does not support Informational responses.")
+            ResponseType.Redirection -> throw UnsupportedOperationException("Client does not support Redirection responses.")
+            ResponseType.ClientError -> {
+                val localVarError = localVarResponse as ClientError<*>
+                throw ClientException("Client error : ${localVarError.statusCode} ${localVarError.message.orEmpty()}", localVarError.statusCode, localVarResponse)
+            }
+            ResponseType.ServerError -> {
+                val localVarError = localVarResponse as ServerError<*>
+                throw ServerException("Server error : ${localVarError.statusCode} ${localVarError.message.orEmpty()} ${localVarError.body}", localVarError.statusCode, localVarResponse)
+            }
+        }
+    }
+
+    /**
+     * POST /backup/password
+     * Create the password of the Backup
+     * The answer is the only place that ever shows it. It does not count until the Admin has stored it and confirms that with &#x60;confirm_backup_password&#x60; within 15 minutes.
+     * @param createBackupPasswordRequest 
+     * @return ApiResponse<NewBackupPassword?>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class)
+    fun createBackupPasswordWithHttpInfo(createBackupPasswordRequest: CreateBackupPasswordRequest) : ApiResponse<NewBackupPassword?> {
+        val localVariableConfig = createBackupPasswordRequestConfig(createBackupPasswordRequest = createBackupPasswordRequest)
+
+        return request<CreateBackupPasswordRequest, NewBackupPassword>(
+            localVariableConfig
+        )
+    }
+
+    /**
+     * To obtain the request config of the operation createBackupPassword
+     *
+     * @param createBackupPasswordRequest 
+     * @return RequestConfig
+     */
+    fun createBackupPasswordRequestConfig(createBackupPasswordRequest: CreateBackupPasswordRequest) : RequestConfig<CreateBackupPasswordRequest> {
+        val localVariableBody = createBackupPasswordRequest
+        val localVariableQuery: MultiValueMap = mutableMapOf()
+        val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        localVariableHeaders["Content-Type"] = "application/json"
+        localVariableHeaders["Accept"] = "application/json"
+
+        return RequestConfig(
+            method = RequestMethod.POST,
+            path = "/backup/password",
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = true,
+            body = localVariableBody
+        )
+    }
+
+    /**
      * DELETE /sessions/{id}
      * Sign out a device
      * 
@@ -634,6 +1068,76 @@ class DefaultApi(basePath: kotlin.String = defaultBasePath, client: Call.Factory
         return RequestConfig(
             method = RequestMethod.GET,
             path = "/.well-known/assetlinks.json",
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = true,
+            body = localVariableBody
+        )
+    }
+
+    /**
+     * GET /backup
+     * Settings and state of the Backup
+     * Never contains a secret.
+     * @return Backup
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     * @throws UnsupportedOperationException If the API returns an informational or redirection response
+     * @throws ClientException If the API returns a client error response
+     * @throws ServerException If the API returns a server error response
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
+    fun getBackup() : Backup {
+        val localVarResponse = getBackupWithHttpInfo()
+
+        return when (localVarResponse.responseType) {
+            ResponseType.Success -> (localVarResponse as Success<*>).data as Backup
+            ResponseType.Informational -> throw UnsupportedOperationException("Client does not support Informational responses.")
+            ResponseType.Redirection -> throw UnsupportedOperationException("Client does not support Redirection responses.")
+            ResponseType.ClientError -> {
+                val localVarError = localVarResponse as ClientError<*>
+                throw ClientException("Client error : ${localVarError.statusCode} ${localVarError.message.orEmpty()}", localVarError.statusCode, localVarResponse)
+            }
+            ResponseType.ServerError -> {
+                val localVarError = localVarResponse as ServerError<*>
+                throw ServerException("Server error : ${localVarError.statusCode} ${localVarError.message.orEmpty()} ${localVarError.body}", localVarError.statusCode, localVarResponse)
+            }
+        }
+    }
+
+    /**
+     * GET /backup
+     * Settings and state of the Backup
+     * Never contains a secret.
+     * @return ApiResponse<Backup?>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class)
+    fun getBackupWithHttpInfo() : ApiResponse<Backup?> {
+        val localVariableConfig = getBackupRequestConfig()
+
+        return request<Unit, Backup>(
+            localVariableConfig
+        )
+    }
+
+    /**
+     * To obtain the request config of the operation getBackup
+     *
+     * @return RequestConfig
+     */
+    fun getBackupRequestConfig() : RequestConfig<Unit> {
+        val localVariableBody = null
+        val localVariableQuery: MultiValueMap = mutableMapOf()
+        val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        localVariableHeaders["Accept"] = "application/json"
+
+        return RequestConfig(
+            method = RequestMethod.GET,
+            path = "/backup",
             query = localVariableQuery,
             headers = localVariableHeaders,
             requiresAuthentication = true,
@@ -996,6 +1500,74 @@ class DefaultApi(basePath: kotlin.String = defaultBasePath, client: Call.Factory
         return RequestConfig(
             method = RequestMethod.POST,
             path = "/sync/push",
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = true,
+            body = localVariableBody
+        )
+    }
+
+    /**
+     * POST /backup/run
+     * Back up now
+     * The run starts within a minute, or after the one that is going on. &#x60;get_backup&#x60; shows its result.
+     * @return void
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     * @throws UnsupportedOperationException If the API returns an informational or redirection response
+     * @throws ClientException If the API returns a client error response
+     * @throws ServerException If the API returns a server error response
+     */
+    @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
+    fun runBackup() : Unit {
+        val localVarResponse = runBackupWithHttpInfo()
+
+        return when (localVarResponse.responseType) {
+            ResponseType.Success -> Unit
+            ResponseType.Informational -> throw UnsupportedOperationException("Client does not support Informational responses.")
+            ResponseType.Redirection -> throw UnsupportedOperationException("Client does not support Redirection responses.")
+            ResponseType.ClientError -> {
+                val localVarError = localVarResponse as ClientError<*>
+                throw ClientException("Client error : ${localVarError.statusCode} ${localVarError.message.orEmpty()}", localVarError.statusCode, localVarResponse)
+            }
+            ResponseType.ServerError -> {
+                val localVarError = localVarResponse as ServerError<*>
+                throw ServerException("Server error : ${localVarError.statusCode} ${localVarError.message.orEmpty()} ${localVarError.body}", localVarError.statusCode, localVarResponse)
+            }
+        }
+    }
+
+    /**
+     * POST /backup/run
+     * Back up now
+     * The run starts within a minute, or after the one that is going on. &#x60;get_backup&#x60; shows its result.
+     * @return ApiResponse<Unit?>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     */
+    @Throws(IllegalStateException::class, IOException::class)
+    fun runBackupWithHttpInfo() : ApiResponse<Unit?> {
+        val localVariableConfig = runBackupRequestConfig()
+
+        return request<Unit, Unit>(
+            localVariableConfig
+        )
+    }
+
+    /**
+     * To obtain the request config of the operation runBackup
+     *
+     * @return RequestConfig
+     */
+    fun runBackupRequestConfig() : RequestConfig<Unit> {
+        val localVariableBody = null
+        val localVariableQuery: MultiValueMap = mutableMapOf()
+        val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        localVariableHeaders["Accept"] = "application/json"
+
+        return RequestConfig(
+            method = RequestMethod.POST,
+            path = "/backup/run",
             query = localVariableQuery,
             headers = localVariableHeaders,
             requiresAuthentication = true,

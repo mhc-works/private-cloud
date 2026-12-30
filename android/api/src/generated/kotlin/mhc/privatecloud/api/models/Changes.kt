@@ -24,6 +24,7 @@ import kotlinx.serialization.Contextual
 /**
  * 
  *
+ * @param dataState Names the state of the data in the Core. A restore of a Backup changes it. If it differs from the one that the device remembers, the device does the same as with `reload_required`.
  * @param hasMore More changes wait after `last_change`.
  * @param items Every Item once, in its current state.
  * @param lastChange The `since` of the next request.
@@ -32,6 +33,10 @@ import kotlinx.serialization.Contextual
 @Serializable
 
 data class Changes (
+
+    /* Names the state of the data in the Core. A restore of a Backup changes it. If it differs from the one that the device remembers, the device does the same as with `reload_required`. */
+    @Contextual @SerialName(value = "data_state")
+    val dataState: java.util.UUID,
 
     /* More changes wait after `last_change`. */
     @SerialName(value = "has_more")

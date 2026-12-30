@@ -59,9 +59,12 @@
     <string name="error_not_signed_in">Dieses Gerät ist nicht angemeldet. Bitte mit dem Passkey anmelden.</string>
     <string name="error_sign_in_rejected">Der Core hat den Passkey nicht angenommen. Gehört er zu einem User dieses Core, und stammt die App aus dem Release, dessen Fingerabdruck der Core kennt?</string>
     <string name="error_invalid_code">Der Code stimmt nicht, ist abgelaufen oder schon verbraucht. Auf dem Pi einen neuen ausgeben und erneut versuchen.</string>
+    <string name="error_admin_only">Das kann nur der Admin.</string>
+    <string name="error_confirmation_rejected">Die Bestätigung mit dem Passkey hat nicht geklappt. Nichts wurde geändert. Bitte erneut versuchen.</string>
     <string name="error_unknown_session">Dieses Gerät ist schon abgemeldet.</string>
     <string name="error_unknown_operation">Der Core kennt diese Anfrage nicht. Meist haben App und Core verschiedene Versionen, oder die Adresse stimmt nicht.</string>
     <string name="error_setup_completed">Dieser Core ist schon eingerichtet. Das Setup gibt es nur einmal.</string>
+    <string name="error_backup_not_ready">Das Backup ist dafür noch nicht bereit. Es braucht ein bestätigtes Passwort und ein Ziel, das funktioniert.</string>
     <string name="error_internal">Der Core hat einen internen Fehler. Bitte später erneut versuchen.</string>
     <string name="error_unavailable">Der Core ist nicht bereit: Seine Datenbank antwortet nicht, oder ihm fehlt der Fingerabdruck dieser App.</string>
 
