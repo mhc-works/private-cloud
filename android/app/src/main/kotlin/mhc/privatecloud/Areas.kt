@@ -72,7 +72,7 @@ fun Areas(app: AppActions, status: SyncStatus, waitingCount: Int, account: @Comp
                 when (page) {
                     Page.Today -> TodayScreen(checklists, syncIcon, open)
                     Page.Account -> Column {
-                        PagePath(Area.TODAY, stringResource(R.string.account_open)) { navigation = navigation.openArea(it) }
+                        PagePath(Area.TODAY, stringResource(R.string.account_title)) { navigation = navigation.openArea(it) }
                         account()
                     }
                     Page.AllChecklists -> ChecklistsScreen(app, checklists, syncIcon, open)
@@ -117,12 +117,12 @@ private fun PagePath(area: Area, title: String, onOpenArea: (Area) -> Unit) {
     }
 }
 
-/** The heading at the start of an area, with the state of the Sync at the edge. */
+/** The heading at the start of an area, with the state of the Sync at the edge, on Today also the way to the account. */
 @Composable
-fun AreaHeading(text: String, syncIcon: @Composable () -> Unit) {
+fun AreaHeading(text: String, icons: @Composable () -> Unit) {
     Row(Modifier.padding(bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.weight(1f)) { Heading(text) }
-        syncIcon()
+        icons()
     }
 }
 

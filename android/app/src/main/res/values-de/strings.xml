@@ -36,7 +36,6 @@
     <string name="recovery_start">Neuen Passkey anlegen</string>
     <string name="recovery_running">Passkey wird ersetzt …</string>
 
-    <string name="account_signed_in_as">Angemeldet als %1$s</string>
     <string name="account_loading">Lade Geräte …</string>
     <string name="devices_title">Deine Geräte</string>
     <string name="device_without_name">Gerät ohne Namen</string>
@@ -52,7 +51,7 @@
     <string name="save">Speichern</string>
     <string name="delete">Löschen</string>
     <string name="delete_and_continue">Löschen und fortfahren</string>
-    <string name="account_open">Geräte und Abmelden</string>
+    <string name="account_title">Konto</string>
     <string name="today_recent">Zuletzt bearbeitet</string>
     <string name="today_empty">Hier ist noch nichts. Lege unter „Checklisten“ deine erste Checkliste an.</string>
 

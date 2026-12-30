@@ -42,7 +42,6 @@
     <string name="recovery_start">Create new passkey</string>
     <string name="recovery_running">Replacing the passkey …</string>
 
-    <string name="account_signed_in_as">Signed in as %1$s</string>
     <string name="account_loading">Loading devices …</string>
     <string name="devices_title">Your devices</string>
     <string name="device_without_name">Device without a name</string>
@@ -59,7 +58,7 @@
     <string name="save">Save</string>
     <string name="delete">Delete</string>
     <string name="delete_and_continue">Delete and continue</string>
-    <string name="account_open">Devices and sign-out</string>
+    <string name="account_title">Account</string>
     <string name="today_recent">Edited last</string>
     <string name="today_empty">Nothing here yet. Create your first checklist under “Checklists”.</string>
 

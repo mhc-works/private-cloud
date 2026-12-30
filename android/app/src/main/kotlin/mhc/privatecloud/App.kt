@@ -90,7 +90,7 @@ fun App(app: AppActions) {
     }
     val areItemsOpen by remember { app.items.areOpenIn(app.sessions) }.collectAsState(initial = null)
     when (areItemsOpen) {
-        true -> Areas(app, status, waitingCount, account = { HomeScreen(viewState, app, waitingCount) })
+        true -> Areas(app, status, waitingCount, account = { AccountScreen(viewState, app, address, waitingCount) })
         false -> OwnerCheckScreen(app, view, status, onSignOut = { app.signOut(viewState, address) })
         null -> Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {} // some milliseconds
     }
