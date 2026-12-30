@@ -40,6 +40,8 @@ host ghcr.io
 host Dispatchers.IO
 host ErrorCode.INTERNAL
 host Locale.US
+host androidx.compose.foundation.layout.Box
+host mhc.privatecloud.logic.Page
 
 # Examples of private networks in the templates and tests of deploy/
 ip 192.168.0.0

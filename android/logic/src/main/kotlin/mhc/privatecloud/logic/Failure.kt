@@ -59,4 +59,10 @@ sealed interface Failure {
 
     /** Signed out, ended on another device, or expired. */
     data object SessionEnded : Failure
+
+    /** The Core did not take a change. It stays on this device and is sent again with the next Sync. */
+    data object ChangeRejected : Failure
+
+    /** The local database could not store something. */
+    data object StorageFailed : Failure
 }

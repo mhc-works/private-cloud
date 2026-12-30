@@ -14,20 +14,33 @@ import mhc.privatecloud.logic.PasskeyAccess
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val sessions = DeviceSessionStore(applicationContext)
-        val flow = HomeFlow(DeviceAddressStore(applicationContext), sessions, CoreAddress.parse(BuildConfig.CORE_DEFAULT_ADDRESS))
+        val application = application as PrivateCloudApplication
+        val sessions = application.sessions
+        val items = application.items
         // The dialog for the passkey needs the Activity, not the context of the application.
         val passkeys = DevicePasskeys(this)
         // The name in the device list: from the settings of the device, otherwise its model.
         val deviceName = Settings.Global.getString(contentResolver, Settings.Global.DEVICE_NAME) ?: Build.MODEL
-        val actions = HomeActions(
+        val actions = AppActions(
+            flow = HomeFlow(application.addresses, sessions, CoreAddress.parse(BuildConfig.CORE_DEFAULT_ADDRESS)),
+            sessions = sessions,
+            items = items,
+            sync = application.sync,
+            checklists = application.checklists,
+            scope = application.scope,
             passkeyAccess = { address -> PasskeyAccess(CoreConnection(address), passkeys, sessions, deviceName) },
-            account = { address -> Account(CoreConnection(address), sessions) },
+            account = { address -> Account(CoreConnection(address), sessions, items) },
         )
         setContent {
             PrivateCloudTheme {
-                HomeScreen(flow, actions)
+                App(actions)
             }
         }
+    }
+
+    /** Every time the User opens the App. */
+    override fun onStart() {
+        super.onStart()
+        (application as PrivateCloudApplication).sync.request()
     }
 }

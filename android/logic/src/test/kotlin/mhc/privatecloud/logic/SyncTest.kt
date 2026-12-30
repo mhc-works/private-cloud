@@ -1,0 +1,399 @@
+package mhc.privatecloud.logic
+
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import mhc.privatecloud.api.models.ErrorCode
+import okhttp3.mockwebserver.Dispatcher
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.mockwebserver.SocketPolicy
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/**
+ * The Sync against a real HTTP server with prepared answers, for what the real Core does not do on request: failures,
+ * rejections and another User. TwoDevicesTest runs against the real Core.
+ */
+class SyncTest {
+    private val server = MockWebServer().apply { start() }
+    private val sessions = MemorySessionStore("token")
+    private val addresses = MemoryAddressStore(address("core.example.org"))
+    private val database = memoryDatabase()
+    private val items = LocalItems(database)
+    private val checklists = Checklists(items, onChange = {})
+    private val sync = Sync(items, addresses, sessions) { server.connection() }
+
+    /** The Revisions of every push. */
+    private val pushes = mutableListOf<List<JsonObject>>()
+    private var userId = "u-1"
+    private val pushAnswers = ArrayDeque<(List<JsonObject>) -> MockResponse>()
+    private var changesCount = 0
+    private val changesAnswers = ArrayDeque<(RecordedRequest) -> MockResponse>()
+
+    init {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when (request.requestUrl!!.encodedPath) {
+                "/me" -> jsonResponse("""{"id":"$userId","name":"Alex","role":"admin"}""")
+                "/sync/push" -> {
+                    val revisions = Json.parseToJsonElement(request.body.readUtf8()).jsonObject.getValue("revisions").jsonArray
+                    pushes += revisions.map { it.jsonObject }
+                    (pushAnswers.removeFirstOrNull() ?: ::accepted)(pushes.last())
+                }
+                "/sync/changes" -> {
+                    changesCount++
+                    (changesAnswers.removeFirstOrNull() ?: { changes() })(request)
+                }
+                "/sign-out" -> MockResponse().setResponseCode(204)
+                else -> MockResponse().setResponseCode(500)
+            }
+        }
+    }
+
+    @AfterTest
+    fun stopServer() = server.shutdown()
+
+    private fun JsonObject.text(field: String) = getValue(field).jsonPrimitive.content
+
+    private fun answer(revisions: List<JsonObject>, rejection: String? = null): MockResponse {
+        val outcome = if (rejection == null) """"accepted","rejection":null""" else """"rejected","rejection":"$rejection""""
+        return jsonResponse("""{"results":[${revisions.joinToString { """{"revision_id":"${it.text("id")}","outcome":$outcome}""" }}]}""")
+    }
+
+    private fun accepted(revisions: List<JsonObject>) = answer(revisions)
+
+    private fun changes(items: String = "", lastChange: Int = 1, hasMore: Boolean = false, reload: Boolean = false) =
+        jsonResponse("""{"reload_required":$reload,"items":[$items],"last_change":$lastChange,"has_more":$hasMore,"new_field":1}""")
+
+    private fun item(id: String, title: String, module: String = "checklists", conflicts: String = "") =
+        """{"id":"$id","module":"$module","item_type":"checklist","conflicts":[$conflicts],"revision":{"id":"$REVISION_ID",
+           "parent_id":null,"merged_parent_id":null,"encoding":"json","content":"{\"title\":\"$title\",\"entries\":[]}",
+           "deleted":false,"created_at":"2026-12-01T10:00:00Z"}}"""
+
+    private val lost = MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST)
+
+    private suspend fun titles() = checklists.all.first().map { it.title }
+
+    private suspend fun waiting() = items.waitingCount.first()
+
+    private suspend fun signedIn() = assertEquals(SyncResult.Done, sync.run())
+
+    @Test
+    fun `several changes without a network become one Revision`() = runBlocking {
+        signedIn()
+        val id = checkNotNull(checklists.create("Trip"))
+        checklists.addEntry(id, "Passport")
+        checklists.rename(id, seen = "Trip", title = "Rome")
+        assertEquals(1, waiting())
+
+        assertEquals(SyncResult.Done, sync.run())
+
+        val revision = pushes.single().single()
+        assertEquals(id, revision.text("item_id"))
+        assertEquals(JsonNull, revision["parent_id"])
+        assertTrue("Rome" in revision.text("content") && "Passport" in revision.text("content"))
+        assertEquals(0, waiting())
+
+        checklists.delete(id)
+        sync.run()
+        assertEquals("true", pushes.last().single().text("deleted"))
+        assertEquals(revision["id"], pushes.last().single()["parent_id"])
+        assertEquals(2, pushes.size)
+    }
+
+    // The Core ignores another content with an ID that it has, so the Revision must not change after it was sent once.
+    @Test
+    fun `after a lost answer the same Revision goes out again, and later changes become the next one`() = runBlocking {
+        signedIn()
+        val id = checkNotNull(checklists.create("Trip"))
+        pushAnswers += { _ -> lost }
+        assertEquals(SyncResult.Failed(Failure.Unreachable(TEST_ADDRESS)), sync.run())
+        checklists.rename(id, seen = "Trip", title = "Rome")
+        checklists.addEntry(id, "Passport")
+        assertEquals(1, waiting(), "one Item waits, not two Revisions")
+
+        assertEquals(SyncResult.Done, sync.run())
+
+        val (first, second) = pushes.last()
+        assertEquals(pushes.first().single(), first)
+        assertEquals(first["id"], second["parent_id"])
+        assertTrue("Rome" in second.text("content"))
+        assertEquals(0, waiting())
+    }
+
+    @Test
+    fun `a change during the Sync is neither lost nor overwritten`() = runBlocking {
+        signedIn()
+        val id = checkNotNull(checklists.create("Trip"))
+        changesAnswers += { _ ->
+            runBlocking { checklists.rename(id, seen = "Trip", title = "Rome") }
+            changes(item(id, "Trip"))
+        }
+
+        assertEquals(SyncResult.Done, sync.run())
+        assertEquals(listOf("Rome"), titles())
+        assertEquals(1, waiting())
+
+        sync.run()
+        assertEquals(pushes.first().single()["id"], pushes.last().single()["parent_id"])
+        assertEquals(0, waiting())
+    }
+
+    @Test
+    fun `the device fetches page by page and remembers the last number`() = runBlocking {
+        val since = mutableListOf<String?>()
+        fun page(response: MockResponse): (RecordedRequest) -> MockResponse = {
+            since += it.requestUrl!!.queryParameter("since")
+            response
+        }
+        changesAnswers += page(changes(item(ITEM_ID, "Trip"), lastChange = 7, hasMore = true))
+        changesAnswers += page(changes(item(OTHER_ITEM_ID, "of another Module", module = "notes"), lastChange = 9))
+        changesAnswers += page(changes(lastChange = 9))
+        assertEquals(SyncResult.Done, sync.run())
+        assertEquals(SyncResult.Done, sync.run())
+
+        assertEquals(listOf<String?>("0", "7", "9"), since)
+        assertEquals(listOf("Trip"), titles())
+        assertEquals("notes", database.items().item(OTHER_ITEM_ID)?.module, "a later version of the App can show it")
+    }
+
+    @Test
+    fun `an open Conflict is marked`() = runBlocking {
+        val version = """{"id":"$OTHER_ITEM_ID","encoding":"json","content":"\"Rome\"","created_at":"2026-12-01T10:00:00Z"}"""
+        changesAnswers += { _ -> changes(item(ITEM_ID, "Trip", conflicts = """{"entry_id":null,"field":"title","versions":[$version]}""")) }
+        sync.run()
+        assertTrue(checklists.all.first().single().hasConflict)
+
+        changesAnswers += { _ -> changes(item(ITEM_ID, "Trip")) }
+        sync.run()
+        assertEquals(false, checklists.all.first().single().hasConflict)
+    }
+
+    // --- Session and User ---
+
+    @Test
+    fun `after an expired Session the same User sends what waits`() = runBlocking {
+        signedIn()
+        checklists.create("Trip")
+        pushAnswers += { _ -> errorResponse("not_signed_in", 401) }
+        assertEquals(SyncResult.NoSession, sync.run())
+        assertNull(sessions.token)
+        assertEquals(1, waiting())
+        assertEquals(SyncResult.NoSession, sync.run())
+
+        sessions.token = "new-token"
+        assertEquals(false, items.areOpenIn(sessions).first(), "nobody sees the Items before the Core named the User")
+        assertEquals(SyncResult.Done, sync.run())
+        assertEquals(true, items.areOpenIn(sessions).first())
+        assertEquals(listOf("Trip"), titles())
+        assertEquals(0, waiting())
+    }
+
+    @Test
+    fun `another User never gets or sends the Items of the previous one`() = runBlocking {
+        signedIn()
+        checklists.create("Trip")
+        sessions.token = "token-of-another-user"
+        userId = "u-2"
+
+        assertEquals(SyncResult.OtherUser, sync.run())
+        assertEquals(false, items.areOpenIn(sessions).first())
+        assertEquals(1, waiting())
+        assertEquals(emptyList(), pushes)
+
+        items.deleteAll() // the User agreed
+        assertEquals(SyncResult.Done, sync.run())
+        assertEquals(emptyList(), titles())
+        assertEquals(emptyList(), pushes)
+    }
+
+    @Test
+    fun `without waiting changes another User simply replaces the previous one`() = runBlocking {
+        changesAnswers += { _ -> changes(item(ITEM_ID, "Trip")) }
+        signedIn()
+        assertEquals(listOf("Trip"), titles())
+        sessions.token = "token-of-another-user"
+        userId = "u-2"
+
+        assertEquals(SyncResult.Done, sync.run())
+        assertEquals(emptyList(), titles())
+    }
+
+    @Test
+    fun `another address of the Core deletes the Items`() = runBlocking {
+        signedIn()
+        checklists.create("Trip")
+        items.deleteUnlessFrom(address("core.example.org"))
+        assertEquals(1, waiting())
+        items.deleteUnlessFrom(address("other.example.org"))
+        assertEquals(0, waiting())
+        assertEquals(emptyList(), titles())
+    }
+
+    @Test
+    fun `a sign-out during the Sync leaves nothing behind`() = runBlocking {
+        signedIn()
+        checklists.create("Trip")
+        changesAnswers += { _ ->
+            runBlocking { Account(server.connection(), sessions, items).signOut() }
+            changes(item(ITEM_ID, "Trip"))
+        }
+        assertEquals(SyncResult.NoSession, sync.run())
+        assertEquals(emptyList(), titles())
+        assertNull(database.items().owner())
+    }
+
+    @Test
+    fun `an ended Session hides the Items but keeps them for the next sign-in`() = runBlocking {
+        changesAnswers += { _ -> changes(item(ITEM_ID, "Trip")) }
+        signedIn()
+        assertEquals(listOf("Trip"), titles())
+        changesAnswers += { _ -> errorResponse("not_signed_in", 401) }
+        assertEquals(SyncResult.NoSession, sync.run())
+        sessions.token = "new-token"
+        assertEquals(false, items.areOpenIn(sessions).first())
+        assertEquals(listOf("Trip"), titles())
+    }
+
+    @Test
+    fun `a late 401 does not end a new Session`() = runBlocking {
+        changesAnswers += { _ ->
+            sessions.token = "new-token"
+            errorResponse("not_signed_in", 401)
+        }
+        assertEquals(SyncResult.NoSession, sync.run())
+        assertEquals("new-token", sessions.token)
+    }
+
+    // --- Rejections and a restored Core ---
+
+    @Test
+    fun `a rejected change stays and takes up later ones`() = runBlocking {
+        signedIn()
+        val id = checkNotNull(checklists.create("Trip"))
+        pushAnswers += { answer(it, "too_many_conflicts") }
+        assertEquals(SyncResult.Failed(Failure.ChangeRejected), sync.run())
+        checklists.rename(id, seen = "Trip", title = "Rome")
+        assertEquals(1, waiting())
+
+        assertEquals(SyncResult.Done, sync.run())
+        assertEquals(2, pushes.size)
+        assertTrue("Rome" in pushes.last().single().text("content"))
+        assertEquals(0, waiting())
+    }
+
+    @Test
+    fun `a Core that lost a Revision gets everything again`() = runBlocking {
+        signedIn()
+        val lostId = checkNotNull(checklists.create("Trip"))
+        val otherId = checkNotNull(checklists.create("Rome"))
+        sync.run()
+        val lostRevision = pushes.last().single { it.text("item_id") == lostId }
+        val otherRevision = pushes.last().single { it.text("item_id") == otherId }
+        checklists.addEntry(lostId, "Passport")
+        pushAnswers += { answer(it, "unknown_parent") }
+
+        assertEquals(SyncResult.Done, sync.run())
+
+        val again = pushes.last().associateBy { it.text("item_id") }
+        assertEquals(setOf(lostId, otherId), again.keys)
+        assertTrue("Passport" in again.getValue(lostId).text("content"))
+        assertEquals(otherRevision, again.getValue(otherId), "the Core ignores it if it has it")
+        assertTrue(again.values.all { it["parent_id"] == JsonNull })
+        assertTrue(again.getValue(lostId)["id"] != lostRevision["id"])
+        assertEquals(0, waiting())
+    }
+
+    @Test
+    fun `the device reloads if the Core asks for it, but not without end`() = runBlocking {
+        changesAnswers += { _ -> changes(item(ITEM_ID, "Trip"), lastChange = 50) }
+        signedIn()
+        changesAnswers += { _ -> changes(reload = true, lastChange = 0) }
+        // The Core made this Revision itself and still has it.
+        pushAnswers += { answer(it, "id_taken") }
+        changesAnswers += { _ -> changes(item(ITEM_ID, "newer"), lastChange = 3) }
+        assertEquals(SyncResult.Done, sync.run())
+        assertEquals(REVISION_ID, pushes.single().single().text("id"))
+        assertEquals(listOf("newer"), titles())
+        assertEquals(0, waiting())
+
+        repeat(2) { changesAnswers += { _ -> changes(reload = true, lastChange = 0) } }
+        assertEquals(SyncResult.Failed(Failure.UnexpectedAnswer("core.example.org")), sync.run())
+    }
+
+    @Test
+    fun `a change between a reload and its sending gets its own Revision`() = runBlocking {
+        signedIn()
+        changesAnswers += { _ -> changes(item(ITEM_ID, "old")) }
+        sync.run()
+
+        items.reload(fingerprint("token"))
+        checklists.rename(ITEM_ID, seen = "old", title = "new")
+        assertEquals(SyncResult.Done, sync.run())
+
+        val (known, changed) = pushes.flatten()
+        assertEquals(REVISION_ID, known.text("id"))
+        assertTrue("old" in known.text("content"))
+        assertEquals(REVISION_ID, changed.text("parent_id"))
+        assertTrue("new" in changed.text("content"))
+    }
+
+    @Test
+    fun `a Core without progress does not keep the App busy`() = runBlocking {
+        signedIn()
+        changesAnswers += { _ -> changes(lastChange = 1, hasMore = true) }
+        assertEquals(SyncResult.Failed(Failure.UnexpectedAnswer("core.example.org")), sync.run())
+    }
+
+    @Test
+    fun `large changes go out in several requests`() = runBlocking {
+        signedIn()
+        repeat(3) { checklists.addEntry(checkNotNull(checklists.create("Trip")), "x".repeat(200 * 1024)) }
+        repeat(150) { checklists.create("small") }
+
+        assertEquals(SyncResult.Done, sync.run())
+
+        assertEquals(153, pushes.flatten().size)
+        assertTrue(pushes.all { push -> push.size <= 100 && push.sumOf { it.text("content").length } <= 256 * 1024 })
+        assertEquals(0, waiting())
+    }
+
+    @Test
+    fun `the status names the last result`() = runBlocking {
+        assertEquals(SyncStatus(), sync.status.value)
+        changesAnswers += { _ ->
+            assertTrue(sync.status.value.isRunning)
+            errorResponse("unavailable", 503)
+        }
+        sync.run()
+        val expected = SyncStatus(result = SyncResult.Failed(Failure.Rejected(ErrorCode.UNAVAILABLE)))
+        assertEquals(expected, sync.status.value)
+    }
+
+    @Test
+    fun `quick requests become one Sync`() = runBlocking {
+        val syncs = launch { sync.runRequests() }
+        repeat(3) { sync.request() }
+        sync.status.first { it.result != null }
+        delay(700) // a second Sync would start after 500 ms
+        syncs.cancel()
+        assertEquals(1, changesCount)
+    }
+
+    private companion object {
+        const val ITEM_ID = "00000000-0000-4000-8000-000000000001"
+        const val OTHER_ITEM_ID = "00000000-0000-4000-8000-000000000002"
+        const val REVISION_ID = "00000000-0000-4000-8000-0000000000ff"
+    }
+}
