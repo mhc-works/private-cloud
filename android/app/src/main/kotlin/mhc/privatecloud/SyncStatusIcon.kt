@@ -42,7 +42,7 @@ fun SyncStatusIcon(status: SyncStatus, waitingCount: Int, onSync: () -> Unit) {
     }
     val summaryText = when (summary) {
         SyncSummary.DONE -> stringResource(R.string.sync_done)
-        SyncSummary.WAITING -> stringResource(R.string.sync_running)
+        SyncSummary.WAITING -> stringResource(if (status.isRunning) R.string.sync_running else R.string.checklist_waiting)
         SyncSummary.OFFLINE -> stringResource(R.string.sync_offline)
         SyncSummary.PROBLEM -> stringResource(R.string.sync_problem)
     }
@@ -62,7 +62,7 @@ fun SyncStatusIcon(status: SyncStatus, waitingCount: Int, onSync: () -> Unit) {
                     }
                     (status.result as? SyncResult.Failed)?.let {
                         // Without a connection the App works as usual, so this is no error.
-                        val textColor = if (summary == SyncSummary.OFFLINE) LocalContentColor.current else MaterialTheme.colorScheme.error
+                        val textColor = if (summary == SyncSummary.PROBLEM) MaterialTheme.colorScheme.error else LocalContentColor.current
                         FailureText(it.failure, textColor)
                     }
                     Text(stringResource(R.string.sync_automatic), style = MaterialTheme.typography.bodyMedium)
@@ -70,7 +70,9 @@ fun SyncStatusIcon(status: SyncStatus, waitingCount: Int, onSync: () -> Unit) {
             },
             confirmButton = { TextButton(onClick = { isExplaining = false }) { Text(stringResource(R.string.close)) } },
             dismissButton = {
-                TextButton(onClick = onSync, enabled = !status.isRunning) { Text(stringResource(R.string.sync_now)) }
+                TextButton(onClick = onSync, enabled = !status.isRunning) {
+                    Text(stringResource(if (status.isRunning) R.string.sync_running else R.string.sync_now))
+                }
             },
         )
     }

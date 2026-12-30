@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import mhc.privatecloud.api.apis.DefaultApi
+import mhc.privatecloud.api.models.ErrorCode
 import mhc.privatecloud.api.models.PushRequest
 import mhc.privatecloud.api.models.Rejection
 import java.security.MessageDigest
@@ -27,19 +28,31 @@ sealed interface SyncResult {
 
     /** Nobody is signed in any more. */
     data object NoSession : SyncResult
+
+    /** Whether the same Sync can succeed later without the User. */
+    val isWorthRepeating get() = this is Failed && failure != Failure.ChangeRejected
 }
 
 /** `result` is that of the last Sync, or `null` before the first. */
 data class SyncStatus(val isRunning: Boolean = false, val result: SyncResult? = null) {
     /** The state in one word. A running Sync does not change it, so that it does not flicker each time the App opens. */
-    fun summary(waitingCount: Int): SyncSummary {
-        val failure = (result as? SyncResult.Failed)?.failure
-        return when {
-            failure is Failure.Unreachable || failure is Failure.TimedOut -> SyncSummary.OFFLINE
-            failure != null -> SyncSummary.PROBLEM
-            waitingCount == 0 && result == SyncResult.Done -> SyncSummary.DONE
-            else -> SyncSummary.WAITING
+    fun summary(waitingCount: Int): SyncSummary = when (result) {
+        is SyncResult.Failed -> when {
+            result.failure is Failure.Unreachable || result.failure is Failure.TimedOut -> SyncSummary.OFFLINE
+            result.failure.isTemporary -> SyncSummary.WAITING
+            else -> SyncSummary.PROBLEM
         }
+        SyncResult.Done -> if (waitingCount == 0) SyncSummary.DONE else SyncSummary.WAITING
+        SyncResult.OtherUser, SyncResult.NoSession, null -> SyncSummary.WAITING
+    }
+
+    /** For example while the Core restarts behind its proxy. */
+    private val Failure.isTemporary
+        get() = this == Failure.TooManyRequests || this == Failure.Rejected(ErrorCode.UNAVAILABLE) ||
+            (this is Failure.HttpError && status >= HTTP_SERVER_ERROR)
+
+    private companion object {
+        const val HTTP_SERVER_ERROR = 500
     }
 }
 
@@ -47,7 +60,7 @@ enum class SyncSummary {
     /** Core and device have the same state. */
     DONE,
 
-    /** The next Sync brings the changes to the Core. */
+    /** The next Sync probably brings Core and device to the same state. */
     WAITING,
 
     /** The App works without the Core and syncs by itself when it is back. */
@@ -86,8 +99,7 @@ class Sync(
     /** For the closed App: a Sync if changes wait. Returns whether trying again later can still help them. */
     suspend fun runForWaiting(): Boolean {
         if (items.waitingCount.first() == 0) return false
-        val result = run()
-        return result is SyncResult.Failed && result.failure != Failure.ChangeRejected
+        return run().isWorthRepeating
     }
 
     suspend fun run(): SyncResult = oneAtATime.withLock {

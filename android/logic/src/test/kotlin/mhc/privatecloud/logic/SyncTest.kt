@@ -420,6 +420,8 @@ class SyncTest {
         assertEquals(SyncSummary.DONE, SyncStatus(isRunning = true, result = SyncResult.Done).summary(waitingCount = 0))
         assertEquals(SyncSummary.WAITING, SyncStatus(result = SyncResult.Done).summary(waitingCount = 1))
         assertEquals(SyncSummary.OFFLINE, failed(Failure.Unreachable("core.example.org")).summary(waitingCount = 1))
+        assertEquals(SyncSummary.WAITING, failed(Failure.HttpError("core.example.org", 502)).summary(waitingCount = 1))
+        assertEquals(SyncSummary.PROBLEM, failed(Failure.HttpError("core.example.org", 404)).summary(waitingCount = 0))
         assertEquals(SyncSummary.PROBLEM, failed(Failure.ChangeRejected).summary(waitingCount = 1))
     }
 
