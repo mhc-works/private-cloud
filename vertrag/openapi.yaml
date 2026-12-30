@@ -811,6 +811,7 @@ components:
       - provider_not_checked
       - wrong_password
       - cleanup_failed
+      - not_restorable
       - interrupted
     BackupInterval:
       type: string
@@ -902,6 +903,9 @@ components:
       - last_run_at
       - last_success_at
       - error
+      - last_trial_at
+      - last_trial_success_at
+      - trial_error
       properties:
         error:
           oneOf:
@@ -920,6 +924,24 @@ components:
           - 'null'
           format: date-time
           description: Start of the last run that succeeded.
+        last_trial_at:
+          type:
+          - string
+          - 'null'
+          format: date-time
+          description: |-
+            The last trial restore: the service restores the newest Backup into a throw-away database, every week from the
+            disk and every month from the provider.
+        last_trial_success_at:
+          type:
+          - string
+          - 'null'
+          format: date-time
+        trial_error:
+          oneOf:
+          - $ref: '#/components/schemas/BackupError'
+            description: '`null` if the last trial restore succeeded.'
+          - type: 'null'
     BeginRecoveryRequest:
       type: object
       required:

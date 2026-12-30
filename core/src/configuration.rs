@@ -6,8 +6,8 @@ use std::path::PathBuf;
 use std::str::FromStr;
 
 use sqlx::postgres::PgConnectOptions;
-use url::Url;
 
+use crate::backup::dump::PostgresServer;
 use crate::backup::repository::DiskFolder;
 use crate::passkey::Passkeys;
 
@@ -34,8 +34,13 @@ pub fn owner_database_options() -> Result<PgConnectOptions, ConfigurationError> 
 }
 
 /// Role that reads everything, for `backup`.
-pub fn backup_database_url() -> Result<Url, ConfigurationError> {
+pub fn backup_database() -> Result<PostgresServer, ConfigurationError> {
     required("CORE_BACKUP_DATABASE_URL")
+}
+
+/// The database that `restore` replaces.
+pub fn restored_database() -> Result<PostgresServer, ConfigurationError> {
+    required(OWNER_DATABASE_VARIABLE)
 }
 
 /// `CORE_BACKUP_FOLDER` is the folder on the USB disk; empty without one. `CORE_BACKUP_MOUNTS` is the directory above the

@@ -167,6 +167,35 @@ impl TestDatabase {
         }
     }
 
+    /// Deletes the database with all data and sets up an empty Core in its place.
+    pub async fn replace_with_empty_core(&self) {
+        let options: PgConnectOptions = self.admin_url().parse().unwrap();
+        let mut admin = options.database(ADMIN_ROLE).connect().await.unwrap();
+        let name = &self.name;
+        execute(&mut admin, &format!("DROP DATABASE {name} WITH (FORCE)")).await;
+        execute(
+            &mut admin,
+            &format!("CREATE DATABASE {name} TEMPLATE {MIGRATED_TEMPLATE}"),
+        )
+        .await;
+    }
+
+    /// New connections fail from now on.
+    pub async fn close(&self) {
+        let options: PgConnectOptions = self.admin_url().parse().unwrap();
+        let mut admin = options.database(ADMIN_ROLE).connect().await.unwrap();
+        execute(
+            &mut admin,
+            &format!("ALTER DATABASE {} ALLOW_CONNECTIONS false", self.name),
+        )
+        .await;
+    }
+
+    pub async fn database_names(&self) -> Vec<String> {
+        self.fetch_as_admin("SELECT array_agg(datname::text) FROM pg_database")
+            .await
+    }
+
     fn url(&self, role: &str, password: &str) -> String {
         format!(
             "postgres://{role}:{password}@{}:{}/{}",

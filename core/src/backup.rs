@@ -2,11 +2,13 @@
 //! secrets without ever reading them, and shows the results. The work is in the submodules, for the commands
 //! `backup` and `restore`, which run in containers of their own.
 
-mod dump;
+pub mod dump;
 mod program;
 pub mod repository;
+pub mod restore;
 mod s3;
 pub mod service;
+mod trial;
 
 use serde::{Deserialize, Serialize};
 use sqlx::types::Uuid;
@@ -119,6 +121,9 @@ pub enum BackupError {
     /// The Backup succeeded, but the old ones could not be removed.
     #[error("the old Backups could not be removed")]
     CleanupFailed,
+    /// The newest Backup of the target cannot be restored completely: it is damaged, or the target failed.
+    #[error("the Backup cannot be restored completely")]
+    NotRestorable,
     /// The Pi or the service stopped during the run.
     #[error("the last run was interrupted")]
     Interrupted,
@@ -134,6 +139,7 @@ impl BackupError {
             Self::ProviderNotChecked => "provider_not_checked",
             Self::WrongPassword => "wrong_password",
             Self::CleanupFailed => "cleanup_failed",
+            Self::NotRestorable => "not_restorable",
             Self::Interrupted => "interrupted",
         }
     }
@@ -150,6 +156,15 @@ struct BackupTargetStatus {
     /// `null` if the last run succeeded.
     #[schema(required)]
     error: Option<BackupError>,
+    /// The last trial restore: the service restores the newest Backup into a throw-away database, every week from the
+    /// disk and every month from the provider.
+    #[schema(required, format = DateTime)]
+    last_trial_at: Option<String>,
+    #[schema(required, format = DateTime)]
+    last_trial_success_at: Option<String>,
+    /// `null` if the last trial restore succeeded.
+    #[schema(required)]
+    trial_error: Option<BackupError>,
 }
 
 /// Where the Backup leaves the house to. The folder belongs to the Backup alone.
@@ -291,7 +306,9 @@ async fn target_status(
 ) -> Result<BackupTargetStatus, BackupSettingsError> {
     Ok(sqlx::query_as(
         "SELECT to_char(last_run_at AT TIME ZONE 'UTC', $2) AS last_run_at,
-                to_char(last_success_at AT TIME ZONE 'UTC', $2) AS last_success_at, error
+                to_char(last_success_at AT TIME ZONE 'UTC', $2) AS last_success_at, error,
+                to_char(last_trial_at AT TIME ZONE 'UTC', $2) AS last_trial_at,
+                to_char(last_trial_success_at AT TIME ZONE 'UTC', $2) AS last_trial_success_at, trial_error
            FROM core.backup_targets WHERE target = $1",
     )
     .bind(target)
@@ -395,7 +412,9 @@ pub async fn change_provider(
 ) -> Result<(), BackupSettingsError> {
     // The results of another place say nothing about this one.
     sqlx::query(
-        "UPDATE core.backup_targets SET last_run_at = NULL, last_success_at = NULL, error = NULL
+        "UPDATE core.backup_targets
+            SET last_run_at = NULL, last_success_at = NULL, error = NULL, last_trial_at = NULL,
+                last_trial_success_at = NULL, trial_error = NULL
            FROM core.backup_settings
           WHERE target = 's3' AND (s3_endpoint, s3_bucket, s3_folder) IS DISTINCT FROM ($1::text, $2::text, $3::text)",
     )

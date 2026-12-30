@@ -144,6 +144,32 @@ async fn core_can_change_only_the_needed_columns() {
     assert_eq!(
         changeable,
         [
+            "backup_secrets.pending_password",
+            "backup_secrets.pending_password_id",
+            "backup_secrets.pending_since",
+            "backup_secrets.s3_secret_access_key",
+            "backup_settings.enabled",
+            "backup_settings.run_interval",
+            "backup_settings.start_time",
+            "backup_settings.time_zone",
+            "backup_settings.keep_days",
+            "backup_settings.keep_weeks",
+            "backup_settings.keep_months",
+            "backup_settings.disk_enabled",
+            "backup_settings.s3_enabled",
+            "backup_settings.s3_endpoint",
+            "backup_settings.s3_region",
+            "backup_settings.s3_bucket",
+            "backup_settings.s3_folder",
+            "backup_settings.s3_access_key_id",
+            "backup_state.run_requested_at",
+            "backup_state.s3_check_requested_at",
+            "backup_targets.last_run_at",
+            "backup_targets.last_success_at",
+            "backup_targets.error",
+            "backup_targets.last_trial_at",
+            "backup_targets.last_trial_success_at",
+            "backup_targets.trial_error",
             "change_counters.last_change",
             "conflict_versions.revision_id",
             "conflict_versions.resolved_by_revision_id",
@@ -215,11 +241,12 @@ async fn privileged_functions_fix_their_search_path_and_are_closed_to_other_role
     let fixed_search_path = Some(vec!["search_path=pg_catalog, pg_temp".to_owned()]);
     assert_eq!(
         functions,
-        ["delete_expired_sessions", "find_recovery", "use_session"].map(|name| (
-            name.to_owned(),
-            fixed_search_path.clone(),
-            true,
-            false
-        ))
+        [
+            "confirm_backup_password",
+            "delete_expired_sessions",
+            "find_recovery",
+            "use_session"
+        ]
+        .map(|name| (name.to_owned(), fixed_search_path.clone(), true, false))
     );
 }

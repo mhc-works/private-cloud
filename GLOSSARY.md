@@ -98,6 +98,14 @@ _Avoid_: Setup Token, PIN, One-Time Password
 A code that the Core issues only on the Pi for a named User, and with which this User registers a new passkey after losing the old one. It is valid for a short time and for one use. Using it ends all previous passkeys and Sessions of the User.
 _Avoid_: Reset Token, Reset Code, Backup Code
 
+**Backup**:
+An encrypted copy of everything the Core stores, made at one point in time and kept on a USB disk or at an S3 provider. The Core makes it by itself, and the Admin restores it on the Pi. External Services are not part of it.
+_Avoid_: Dump, Snapshot, Archive
+
+**Trial Restore**:
+The regular test in which the Pi loads the newest Backup into a throw-away database and compares it with what was backed up. The real data stays untouched.
+_Avoid_: Restore Test, Dry Run
+
 ### People and Product
 
 **Admin**:

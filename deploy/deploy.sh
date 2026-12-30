@@ -125,8 +125,8 @@ check_format() { # variable, regular expression for the whole value, expectation
 for variable in "${database_password_variables[@]}"; do
   check_format "$variable" '[A-Za-z0-9]+' "only letters and digits, for example from: openssl rand -hex 32"
 done
-[ "$(configured CORE_DB_ADMIN_PASSWORD)" != "$(configured CORE_DB_PASSWORD)" ] \
-  || fail "CORE_DB_ADMIN_PASSWORD and CORE_DB_PASSWORD must differ"
+[ -z "$(for variable in "${database_password_variables[@]}"; do configured "$variable"; done | sort | uniq -d)" ] \
+  || fail "the passwords ${database_password_variables[*]} must differ"
 check_format CORE_DOMAIN "$domain_regex" \
   "a domain in lower case, such as app.example.org"
 check_format CORE_PROXY_ADDRESS "$address_regex" \
@@ -198,12 +198,12 @@ printf '%s\n' "$home_network" > "$deploy_directory/nginx/generated/home-network.
 if [ -n "$backup_folder" ]; then
   backup_disk=$(dirname "$backup_folder")
   sudo ls "$backup_disk" >/dev/null 2>&1 || true
-  if ! mountpoint -q "$backup_disk"; then
-    note "WARNING: no disk is mounted at $backup_disk: the Backup to the disk fails until it is (deploy/README.md, Backup)"
-  elif sudo install -d -m 700 -o "$BACKUP_USER_ID" -g "$BACKUP_USER_ID" "$backup_folder"; then
+  # A mount point that waits for a missing disk refuses the folder. That must not stop an update of the Core.
+  if mountpoint -q "$backup_disk" \
+    && sudo install -d -m 700 -o "$BACKUP_USER_ID" -g "$BACKUP_USER_ID" "$backup_folder" 2>/dev/null; then
     note "folder for the Backup: $backup_folder"
   else
-    fail "cannot create $backup_folder for the user $BACKUP_USER_ID (deploy/README.md, Backup)"
+    note "WARNING: no writable disk is mounted at $backup_disk: the Backup to the disk fails until it is (deploy/README.md, Backup)"
   fi
 fi
 

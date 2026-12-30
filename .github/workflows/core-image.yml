@@ -1,6 +1,7 @@
 name: Core image
-# Tests the image of the Core with Postgres and nginx. If the Core changed, builds it for arm64 (Raspberry Pi) and
-# publishes it with a version. Docker layers come from the cache of GitHub, so an unchanged Core is not compiled again.
+# Tests the images of the Core and the Backup with Postgres and nginx. If the Core changed, builds them for arm64
+# (Raspberry Pi) and publishes both with the same version. Docker layers come from the cache of GitHub, so an unchanged
+# Core is not compiled again.
 on:
   pull_request: # without `paths:`, see tools/pull_request_changes.sh
   push:
@@ -30,7 +31,7 @@ jobs:
     # Also runs if the comparison failed: a skipped job counts as passed.
     if: ${{ !cancelled() && needs.changes.outputs.relevant != 'false' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     outputs:
       core_changed: ${{ steps.changes.outputs.core_changed }}
     steps:
@@ -55,12 +56,31 @@ jobs:
           tags: core-smoke:test
           cache-from: type=gha,scope=core-amd64
           cache-to: type=gha,scope=core-amd64,mode=max
-      - run: deploy/smoke-test.sh core-smoke:test
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: core
+          target: backup
+          load: true
+          tags: core-smoke-backup:test
+      - run: deploy/smoke-test.sh core-smoke:test core-smoke-backup:test
+      # The tests of the Backup need Cargo. This cache comes from core.yml.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/bin/cargo-deny
+            ~/.cargo/registry
+            core/target
+          key: core-${{ runner.os }}-none
+          restore-keys: core-${{ runner.os }}-
+      - run: rustup toolchain install
+        working-directory: core
+      - run: deploy/backup-test.sh core-smoke-backup:test
   publish:
     needs: smoke-test
     # A version tag always gets its image.
     if: needs.smoke-test.outputs.core_changed == 'true' || startsWith(github.ref, 'refs/tags/')
-    runs-on: ubuntu-latest
+    # The same architecture as the Raspberry Pi: the image of the Backup runs programs of its base while it builds.
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
     permissions:
       contents: read
@@ -77,7 +97,14 @@ jobs:
           tags: |
             type=semver,pattern={{version}}
             type=sha
-      # A pull request only builds the arm64 image, so an error in the build shows up; main and tags publish it.
+      - id: backup_meta
+        uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5
+        with:
+          images: ghcr.io/${{ github.repository_owner }}/private-cloud-backup
+          tags: |
+            type=semver,pattern={{version}}
+            type=sha
+      # A pull request only builds the arm64 images, so an error in the build shows up; main and tags publish it.
       - if: github.event_name != 'pull_request'
         uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
         with:
@@ -93,3 +120,11 @@ jobs:
           push: ${{ github.event_name != 'pull_request' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: core
+          target: backup
+          platforms: linux/arm64
+          push: ${{ github.event_name != 'pull_request' }}
+          tags: ${{ steps.backup_meta.outputs.tags }}
+          labels: ${{ steps.backup_meta.outputs.labels }}

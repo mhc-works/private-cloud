@@ -2,6 +2,7 @@
 //! disk. `deploy/backup-test.sh` builds the image and runs these tests; `cargo test` alone leaves them out.
 
 use std::fs::Permissions;
+use std::io::Write;
 use std::net::TcpListener;
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
@@ -11,7 +12,8 @@ use serde_json::{Value, json};
 
 use crate::backup::{SECRET_ACCESS_KEY, done, provider};
 use crate::postgres::{TestDatabase, next_number, retry};
-use crate::sign_in::SignedInAda;
+use crate::sign_in::{SignedInAda, token};
+use crate::sync::{new_id, revision};
 
 const MOUNTS: &str = "/mounts";
 const DISK: &str = "/mounts/disk";
@@ -119,7 +121,7 @@ impl Disk {
 
     fn snapshot_count(&self, password: &str) -> usize {
         let snapshots: Value =
-            serde_json::from_str(&self.restic(password, "snapshots --json")).unwrap();
+            serde_json::from_str(&self.restic(password, "snapshots --no-lock --json")).unwrap();
         snapshots.as_array().unwrap().len()
     }
 }
@@ -328,7 +330,115 @@ fn start_service(test_database: &TestDatabase, additions: &[String]) -> Containe
     Container::start(&arguments)
 }
 
+/// The command of the Admin, who types `input`. Returns whether it succeeded and what it printed.
+fn restore(test_database: &TestDatabase, additions: &[String], input: &[&str]) -> (bool, String) {
+    let database_url = format!("CORE_MIGRATION_DATABASE_URL={}", test_database.admin_url());
+    let folder = format!("CORE_BACKUP_FOLDER={FOLDER}");
+    let mounts = format!("CORE_BACKUP_MOUNTS={MOUNTS}");
+    let mut command = Command::new("docker")
+        .args([
+            "run",
+            "--rm",
+            "--interactive",
+            "--network",
+            "host",
+            "--read-only",
+            "--cap-drop",
+            "ALL",
+        ])
+        .args([
+            "--tmpfs",
+            "/tmp",
+            "--env",
+            &database_url,
+            "--env",
+            &folder,
+            "--env",
+            &mounts,
+        ])
+        .args(additions)
+        .args([&image(), "restore"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stdin = command.stdin.take().unwrap();
+    stdin
+        .write_all((input.join("\n") + "\n").as_bytes())
+        .unwrap();
+    drop(stdin);
+    let output = command.wait_with_output().unwrap();
+    let printed = String::from_utf8([output.stdout, output.stderr].concat()).unwrap();
+    for secret in [SECRET_ACCESS_KEY, "only-for-tests", "postgres://"] {
+        assert!(!printed.contains(secret), "{printed}");
+    }
+    (output.status.success(), printed)
+}
+
+fn assert_refused((is_restored, printed): (bool, String), error_kind: &str) {
+    assert!(!is_restored, "{printed}");
+    // After a question without a line break
+    let last_line = printed.lines().last().unwrap();
+    let last_event = &last_line[last_line.find('{').unwrap()..];
+    let last_event: Value = serde_json::from_str(last_event).unwrap();
+    assert_eq!(last_event["error_kind"], error_kind, "{printed}");
+}
+
+/// Everything that a restore must bring back.
+async fn data(test_database: &TestDatabase) -> Vec<Value> {
+    let mut data = Vec::new();
+    for table in [
+        "users",
+        "setup",
+        "passkeys",
+        "change_counters",
+        "items",
+        "revisions",
+        "conflict_versions",
+    ] {
+        let rows: Value = test_database
+            .fetch_as_admin(&format!(
+                "SELECT coalesce(jsonb_agg(t ORDER BY t::text), '[]') FROM core.{table} t"
+            ))
+            .await;
+        assert_ne!(
+            rows,
+            json!([]),
+            "{table} is empty, so the test shows nothing"
+        );
+        data.push(rows);
+    }
+    data
+}
+
+async fn data_state(test_database: &TestDatabase) -> String {
+    test_database
+        .fetch_as_admin("SELECT id::text FROM core.data_state")
+        .await
+}
+
 impl SignedInAda {
+    /// A Checklist with an open Conflict: two devices changed its title.
+    async fn add_conflict(&self) {
+        let item_id = new_id();
+        let first = revision(&item_id, None, r#"{"title": "Trip", "entries": []}"#);
+        let revisions = json!({"revisions": [
+            &first,
+            revision(&item_id, Some(&first), r#"{"title": "Trip to Rome", "entries": []}"#),
+            revision(&item_id, Some(&first), r#"{"title": "Trip to Oslo", "entries": []}"#),
+        ]});
+        let (_, answer) = crate::http::send_json_with_token(
+            &self.core,
+            "POST",
+            "/sync/push",
+            &self.token,
+            &revisions,
+        )
+        .await;
+        assert_eq!(answer["results"][2]["outcome"], "conflict", "{answer}");
+    }
+
     async fn wait_for_disk(&self) {
         retry("the service reports the disk", async || {
             (self.backup().await["disk_configured"] == true).then_some(())
@@ -673,4 +783,271 @@ async fn broken_off_upload_leaves_the_older_backup_readable() {
         backup["s3"]["last_success_at"],
         earlier["s3"]["last_success_at"]
     );
+}
+
+#[tokio::test]
+#[ignore = "needs the image of the Backup: deploy/backup-test.sh"]
+async fn core_comes_back_from_the_disk_and_from_the_provider() {
+    let ada = SignedInAda::new(Value::Null).await;
+    ada.add_conflict().await;
+    crate::command_line::issue_recovery_code(&ada.test_database, "Ada").await;
+    let password = ada.set_backup_password().await;
+    let disk = Disk::new();
+    let provider = Provider::start().await;
+    let additions = [&disk.mount()[..], &provider.trust()].concat();
+    let service = start_service(&ada.test_database, &additions);
+    ada.wait_for_disk().await;
+    ada.checked_provider(&provider.settings(json!({})), SECRET_ACCESS_KEY)
+        .await;
+    let earlier = ada.backup().await;
+    let on = json!({"enabled": true, "disk_enabled": true, "s3_enabled": true});
+    assert_eq!(ada.change_settings(on.clone()).await, done());
+    let backup = ada.finished_run(&earlier).await;
+    for target in ["disk", "s3"] {
+        assert_success(&backup[target]);
+        assert_eq!(backup[target]["trial_error"], Value::Null);
+        assert_ne!(backup[target]["last_trial_success_at"], Value::Null);
+    }
+    let backed_up = data(&ada.test_database).await;
+    let mut data_states = vec![data_state(&ada.test_database).await];
+    drop(service);
+
+    let endpoint = format!("https://localhost:{}", provider.port);
+    let from_disk = ["1", &password, ""];
+    let from_provider = [
+        "2",
+        &endpoint,
+        "us-east-1",
+        BUCKET,
+        "private-cloud",
+        "backup-key",
+        SECRET_ACCESS_KEY,
+        &password,
+        "1",
+    ];
+    for input in [&from_disk[..], &from_provider] {
+        ada.test_database.replace_with_empty_core().await;
+        let (is_restored, printed) = restore(&ada.test_database, &additions, input);
+        assert!(is_restored, "{printed}");
+        assert!(!printed.contains(&password), "{printed}");
+        assert_eq!(data(&ada.test_database).await, backed_up);
+
+        let data_state = data_state(&ada.test_database).await;
+        assert!(!data_states.contains(&data_state));
+        data_states.push(data_state.clone());
+        let old_session = crate::http::send_with_token(&ada.core, "GET", "/me", &ada.token).await;
+        assert_eq!(old_session, crate::http::error(401, "not_signed_in"));
+        let access: i64 = ada
+            .test_database
+            .fetch_as_admin("SELECT (SELECT count(*) FROM core.sessions) + (SELECT count(*) FROM core.recovery_codes)")
+            .await;
+        assert_eq!(access, 0);
+
+        let (status, signed_in) = ada.sign_in(Value::Null).await;
+        assert_eq!(status, axum::http::StatusCode::OK, "{signed_in}");
+        let new_token = token(&signed_in);
+        let (_, changes) =
+            crate::http::send_with_token(&ada.core, "GET", "/sync/changes?since=0", &new_token)
+                .await;
+        assert_eq!(changes["data_state"], data_state.as_str());
+        assert_eq!(
+            changes["items"][0]["conflicts"].as_array().unwrap().len(),
+            1
+        );
+        // The Backup goes on as before.
+        let (_, backup) =
+            crate::http::send_with_token(&ada.core, "GET", "/backup", &new_token).await;
+        assert_eq!(backup["settings"], crate::backup::settings(on.clone()));
+        assert_eq!(backup["password"], "in_use");
+        assert_eq!(backup["is_running"], false);
+    }
+}
+
+#[tokio::test]
+#[ignore = "needs the image of the Backup: deploy/backup-test.sh"]
+async fn restore_replaces_users_only_after_a_confirmation() {
+    let ada = SignedInAda::new(Value::Null).await;
+    ada.add_conflict().await;
+    let password = ada.set_backup_password().await;
+    let disk = Disk::new();
+    let service = start_service(&ada.test_database, &disk.mount());
+    ada.wait_for_disk().await;
+    let earlier = ada.backup().await;
+    // The same day keeps only one Backup, so the older one gets a date in the past.
+    let on = json!({"enabled": true, "disk_enabled": true});
+    assert_eq!(ada.change_settings(on).await, done());
+    assert_success(&ada.finished_run(&earlier).await["disk"]);
+    disk.restic(
+        &password,
+        "rewrite --forget --new-time '2026-01-15 01:00:00' latest",
+    );
+    let older = data(&ada.test_database).await;
+    ada.add_conflict().await;
+    let newer = data(&ada.test_database).await;
+    assert_success(&ada.back_up_now().await["disk"]);
+    assert_eq!(disk.snapshot_count(&password), 2);
+
+    let names_before = ada.test_database.database_names().await.len();
+    let mount = disk.mount();
+    let restore = |input: &[&str]| restore(&ada.test_database, &mount, input);
+    assert_refused(restore(&["1", &password, "2", "yes"]), "users_exist");
+    assert_refused(restore(&["1", &password, "2"]), "restore_input");
+    assert_refused(restore(&["1", &password, "3", "REPLACE"]), "restore_input");
+    assert_refused(restore(&["1", "wrong", "1", "REPLACE"]), "wrong_password");
+    let no_disk: [String; 0] = [];
+    assert_refused(
+        self::restore(
+            &ada.test_database,
+            &no_disk,
+            &["1", &password, "", "REPLACE"],
+        ),
+        "disk_missing",
+    );
+    assert_eq!(data(&ada.test_database).await, newer);
+    ada.backup().await; // the Session still exists
+
+    // The service and the Core stay connected during the restore. An attempt that broke off left the database closed.
+    ada.test_database.close().await;
+    let (is_restored, printed) = restore(&["1", &password, "2", "REPLACE"]);
+    assert!(is_restored, "{printed}");
+    assert!(printed.contains("2026-01-15 01:00 UTC"), "{printed}");
+    assert_eq!(data(&ada.test_database).await, older);
+    assert!(ada.test_database.database_names().await.len() <= names_before);
+    let new_token = token(&ada.sign_in(Value::Null).await.1);
+    retry(
+        "the service goes on with the restored database",
+        async || {
+            let (_, backup) =
+                crate::http::send_with_token(&ada.core, "GET", "/backup", &new_token).await;
+            (backup["disk_configured"] == true && backup["is_running"] == false).then_some(())
+        },
+    )
+    .await;
+    drop(service);
+}
+
+#[tokio::test]
+#[ignore = "needs the image of the Backup: deploy/backup-test.sh"]
+async fn damaged_backup_fails_the_trial_and_restores_nothing() {
+    let ada = SignedInAda::new(Value::Null).await;
+    ada.add_conflict().await;
+    let password = ada.set_backup_password().await;
+    let disk = Disk::new();
+    let _service = start_service(&ada.test_database, &disk.mount());
+    ada.wait_for_disk().await;
+    let earlier = ada.backup().await;
+    assert_eq!(
+        ada.change_settings(json!({"enabled": true, "disk_enabled": true}))
+            .await,
+        done()
+    );
+    let backup = ada.finished_run(&earlier).await;
+    assert_eq!(backup["disk"]["trial_error"], Value::Null);
+    let last_trial = backup["disk"]["last_trial_at"].clone();
+    // Not every run is followed by a trial.
+    assert_eq!(ada.back_up_now().await["disk"]["last_trial_at"], last_trial);
+
+    // The same size, but other bytes, as a failing disk leaves them
+    disk.container.sh(&format!(
+        "for file in $(find {FOLDER}/data -type f); do
+           chmod 600 $file; dd if=/dev/urandom of=$file bs=1 seek=100 count=64 conv=notrunc 2>/dev/null
+         done"
+    ));
+    ada.test_database
+        .execute_as_admin(
+            "UPDATE core.backup_targets SET last_trial_at = last_trial_at - interval '7 days'",
+        )
+        .await;
+    let backup = ada.back_up_now().await;
+    assert_eq!(backup["disk"]["trial_error"], "not_restorable");
+    assert_ne!(
+        backup["disk"]["last_trial_success_at"],
+        backup["disk"]["last_trial_at"]
+    );
+
+    // The newest Backup has only new content. The older one is damaged.
+    let before = data(&ada.test_database).await;
+    let names_before = ada.test_database.database_names().await.len();
+    let refused = restore(
+        &ada.test_database,
+        &disk.mount(),
+        &["1", &password, "2", "REPLACE"],
+    );
+    assert_refused(refused, "not_restorable");
+    assert_eq!(data(&ada.test_database).await, before);
+    assert!(ada.test_database.database_names().await.len() <= names_before);
+}
+
+/// The schema before the Backup existed stands for an older version, and an unknown migration for a newer one.
+#[tokio::test]
+#[ignore = "needs the image of the Backup: deploy/backup-test.sh"]
+async fn older_schema_is_migrated_and_a_newer_one_refused() {
+    let old = SignedInAda::new(Value::Null).await;
+    old.add_conflict().await;
+    let expected = data(&old.test_database).await;
+    old.test_database
+        .execute_as_admin(
+            "DROP TABLE core.backup_settings, core.backup_secrets, core.backup_state, core.backup_targets, core.data_state;
+             DROP FUNCTION core.confirm_backup_password, core.last_planned_backup, core.is_admin;
+             DELETE FROM _sqlx_migrations WHERE version = 3;",
+        )
+        .await;
+    let row_counts: Value = old
+        .test_database
+        .fetch_as_admin(
+            "SELECT jsonb_object_agg(format('%I.%I', schemaname, tablename),
+                      (xpath('/row/count/text()', query_to_xml(format('SELECT count(*) FROM %I.%I', schemaname, tablename),
+                                                               false, true, '')))[1]::text::bigint)
+               FROM pg_tables WHERE schemaname IN ('core', 'public')",
+        )
+        .await;
+    let disk = Disk::new();
+    disk.restic("password", "init");
+    let back_up = || {
+        disk.container.sh(
+            "rm -rf /var/lib/private-cloud-backup/dump && mkdir /var/lib/private-cloud-backup/dump",
+        );
+        let dump = docker(&[
+            "run",
+            "--rm",
+            "--network",
+            "host",
+            "--volumes-from",
+            &disk.container.0,
+            "--entrypoint",
+            "pg_dump",
+            &image(),
+            "--format=custom",
+            "--file=/var/lib/private-cloud-backup/dump/core.dump",
+            &old.test_database.admin_url(),
+        ]);
+        assert!(dump.status.success());
+        disk.container.sh(&format!(
+            "echo '{row_counts}' > /var/lib/private-cloud-backup/dump/row-counts.json"
+        ));
+        disk.restic(
+            "password",
+            "backup --host private-cloud /var/lib/private-cloud-backup/dump",
+        );
+    };
+    back_up();
+    let empty = TestDatabase::migrated().await;
+    let (is_restored, printed) = restore(&empty, &disk.mount(), &["1", "password", ""]);
+    assert!(is_restored, "{printed}");
+    assert_eq!(data(&empty).await, expected);
+    data_state(&empty).await;
+
+    old.test_database
+        .execute_as_admin("UPDATE _sqlx_migrations SET version = 9999 WHERE version = 2")
+        .await;
+    back_up();
+    let empty = TestDatabase::migrated().await;
+    assert_refused(
+        restore(&empty, &disk.mount(), &["1", "password", ""]),
+        "backup_too_new",
+    );
+    let users: i64 = empty
+        .fetch_as_admin("SELECT count(*) FROM core.users")
+        .await;
+    assert_eq!(users, 0);
 }

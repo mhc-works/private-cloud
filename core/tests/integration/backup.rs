@@ -122,7 +122,10 @@ async fn report_disk(test_database: &TestDatabase) {
 #[tokio::test]
 async fn backup_is_off_with_the_defaults() {
     let ada = SignedInAda::new(Value::Null).await;
-    let never = json!({"last_run_at": null, "last_success_at": null, "error": null});
+    let never = json!({
+        "last_run_at": null, "last_success_at": null, "error": null, "last_trial_at": null,
+        "last_trial_success_at": null, "trial_error": null,
+    });
     assert_eq!(
         ada.backup().await,
         json!({

@@ -3,9 +3,12 @@
 
 use std::time::Duration;
 
+use sqlx::migrate::Migrator;
 use sqlx::postgres::{PgConnectOptions, PgConnection, PgPoolOptions};
 use sqlx::types::Uuid;
 use sqlx::{ConnectOptions, PgPool, Postgres, Transaction};
+
+static MIGRATOR: Migrator = sqlx::migrate!();
 
 const RESTRICTED_ROLE: &str = "core_user";
 /// 16.0 in the format of `server_version_num`.
@@ -166,10 +169,19 @@ pub async fn log_issued_code(owner: &mut PgConnection) -> Result<(), DatabaseErr
     Ok(())
 }
 
+/// The version of the schema that this Core has after `migrate`.
+pub fn newest_migration() -> i64 {
+    MIGRATOR
+        .iter()
+        .map(|migration| migration.version)
+        .max()
+        .unwrap_or_default()
+}
+
 /// Applies the open migrations with the role that owns the tables.
 pub async fn migrate(options: &PgConnectOptions) -> Result<(), DatabaseError> {
     let mut connection = connect_as_owner(options).await?;
-    sqlx::migrate!()
+    MIGRATOR
         .run(&mut connection)
         .await
         .map_err(|_| DatabaseError::Migration)

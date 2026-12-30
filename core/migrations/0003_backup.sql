@@ -40,7 +40,8 @@ CREATE TABLE core.backup_settings (
 );
 ALTER TABLE core.backup_settings ENABLE ROW LEVEL SECURITY;
 CREATE POLICY backup_settings_admin ON core.backup_settings FOR ALL TO core_user USING (core.is_admin());
-GRANT SELECT, UPDATE ON core.backup_settings TO core_user;
+GRANT SELECT, UPDATE (enabled, run_interval, start_time, time_zone, keep_days, keep_weeks, keep_months, disk_enabled,
+  s3_enabled, s3_endpoint, s3_region, s3_bucket, s3_folder, s3_access_key_id) ON core.backup_settings TO core_user;
 INSERT INTO core.backup_settings DEFAULT VALUES;
 
 -- The Core can set a secret but never read one again: it is reachable from the internet. The service reads them.
@@ -117,7 +118,8 @@ CREATE TABLE core.backup_targets (
 ALTER TABLE core.backup_targets ENABLE ROW LEVEL SECURITY;
 CREATE POLICY backup_targets_admin ON core.backup_targets FOR ALL TO core_user USING (core.is_admin());
 -- The Core empties the row of a provider that the Admin replaced.
-GRANT SELECT, UPDATE ON core.backup_targets TO core_user;
+GRANT SELECT, UPDATE (last_run_at, last_success_at, error, last_trial_at, last_trial_success_at, trial_error)
+  ON core.backup_targets TO core_user;
 GRANT UPDATE ON core.backup_targets TO core_backup;
 INSERT INTO core.backup_targets (target) VALUES ('disk'), ('s3');
 

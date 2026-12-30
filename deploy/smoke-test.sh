@@ -1,14 +1,17 @@
 #!/usr/bin/env bash
 # Starts the stack of docker-compose.yml in a separate Compose project and checks it through nginx. A container plays
 # the Nginx Proxy Manager (NPM). Nothing publishes a port, and everything is removed at the end, also after a failure.
-# Usage: deploy/smoke-test.sh [image:tag]    Without an argument it builds the image. Needs Docker with Compose.
+# Usage: deploy/smoke-test.sh [<image:tag of the Core> <image:tag of the Backup>]    Without arguments it builds both.
+# Needs Docker with Compose. deploy/backup-test.sh tests the Backup itself.
 # The last line is "OK" or "ERROR: ...".
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 run="core-smoke-$$"
 built_image="$run:test"
+built_backup_image="$run-backup:test"
 image="${1:-$built_image}"
+backup_image="${2:-$built_backup_image}"
 domain="app.example.org"
 home_ranges="192.168.1.0/24,fd00:1234::/64"
 home_client="192.168.1.20"
@@ -17,6 +20,7 @@ outside_client="203.0.113.7"
 # Invented fingerprint of a certificate; such a value is public.
 fingerprint="00:01:02:03:04:05:06:07:08:09:0A:0B:0C:0D:0E:0F:10:11:12:13:14:15:16:17:18:19:1A:1B:1C:1D:1E:1F"
 admin_password="onlyForTheSmokeTestAdmin"
+backup_password="onlyForTheSmokeTestBackup"
 wrong_code="AAAA-AAAA-AAAA"
 code_regex='[0-9A-Z]{4}-[0-9A-Z]{4}-[0-9A-Z]{4}'
 fail2ban_base_image="alpine:3.23"
@@ -36,21 +40,25 @@ clean_up() {
   "${compose[@]}" down --volumes --timeout 1 >/dev/null 2>&1 || true
   docker rm -f "$run-proxy" >/dev/null 2>&1 || true
   docker network rm "$run-proxy" >/dev/null 2>&1 || true
-  [ "$image" != "$built_image" ] || docker image rm "$image" >/dev/null 2>&1 || true
+  docker image rm "$built_image" "$built_backup_image" >/dev/null 2>&1 || true
   rm -rf "$work_directory"
 }
 trap clean_up EXIT
+# The stack has one version for both images.
+[ "${image##*:}" = "${backup_image##*:}" ] || fail "the two images need the same tag"
 
 # --- Configuration --------------------------------------------------------------------------------------------------
 write_environment_file() { # address of the proxy
   cat > "$environment_file" <<ENVIRONMENT
 CORE_IMAGE=${image%:*}
+CORE_BACKUP_IMAGE=${backup_image%:*}
 CORE_VERSION=${image##*:}
 CORE_DOMAIN=$domain
 CORE_PROXY_ADDRESS=$1
 CORE_PROXY_NETWORK=$run-proxy
 CORE_DB_ADMIN_PASSWORD=$admin_password
 CORE_DB_PASSWORD=onlyForTheSmokeTestCore
+CORE_DB_BACKUP_PASSWORD=$backup_password
 CORE_ANDROID_CERTIFICATE_FINGERPRINTS=$fingerprint
 CORE_HOME_NETWORK=$home_ranges
 ENVIRONMENT
@@ -66,6 +74,11 @@ services:
     volumes: [{type: tmpfs, target: /var/lib/postgresql/data}]
     healthcheck: {start_period: 30s, start_interval: 1s}
   core: {container_name: !reset null}
+  core_backup:
+    container_name: !reset null
+    volumes: !override [core_backup_work:/var/lib/private-cloud-backup]
+  core_restore:
+    volumes: !override [core_backup_work:/var/lib/private-cloud-backup]
   core_nginx:
     container_name: !reset null
     volumes:
@@ -102,7 +115,7 @@ expect "deploy.sh with an invalid domain" "$(check_configuration)" "*ERROR: CORE
   cat > "$work_directory/bin/sudo" <<STAND_IN
 #!/usr/bin/env bash
 case "\$*" in
-  *"CORE_VERSION=$published_version "*" pull "*) exit 0 ;;
+  *"CORE_VERSION=$published_version "*" pull --quiet core core_backup") exit 0 ;;
   *" pull "*) echo "manifest unknown"; exit 1 ;;
   "docker ps "*) printf '%s\n' "database example/nginx-proxy-manager-db:1" "npm example/nginx-proxy-manager:2" ;;
   "docker inspect "*" npm") echo 192.0.2.7 ;;
@@ -131,6 +144,14 @@ STAND_IN
   [ "$(value_of CORE_DB_ADMIN_PASSWORD)" = "$generated_password" ] || fail "deploy.sh replaces an existing password"
   grep -Eqx '[0-9a-f]{64}' <<< "$(value_of CORE_DB_PASSWORD)" || fail "deploy.sh does not add the missing password"
 
+  grep -Eqx '[0-9a-f]{64}' <<< "$(value_of CORE_DB_BACKUP_PASSWORD)" || fail "deploy.sh generates no password for the Backup"
+
+  echo "CORE_BACKUP_FOLDER=/mnt/disk" >> "$deploy_environment"
+  expect "deploy.sh with a folder beside the disk" "$(run_deploy)" "*ERROR: CORE_BACKUP_FOLDER *"
+  sed -i 's|^CORE_BACKUP_FOLDER=.*|CORE_BACKUP_FOLDER=/mnt/backup/disk/private-cloud|' "$deploy_environment"
+  expect "deploy.sh without the disk" "$(run_deploy)" "*WARNING: no writable disk is mounted at /mnt/backup/disk*"
+  expect "directory above the mount point" "$(value_of CORE_BACKUP_MOUNTS)" /mnt/backup
+
   expect "deploy.sh with an unknown version" "$(run_deploy sha-0000000)" "*ERROR: there is no Core image*"
   expect "version after a failed pull" "$(value_of CORE_VERSION)" "$published_version"
   chmod 644 "$deploy_environment" && sed -i 's/^CORE_DB_PASSWORD=.*/CORE_DB_PASSWORD=/' "$deploy_environment"
@@ -140,7 +161,10 @@ STAND_IN
 
 # --- Start ----------------------------------------------------------------------------------------------------------
 if [ "$image" = "$built_image" ]; then
-  docker build --quiet --tag "$image" core >/dev/null || fail "the image does not build"
+  docker build --quiet --tag "$image" core >/dev/null || fail "the image of the Core does not build"
+fi
+if [ "$backup_image" = "$built_backup_image" ]; then
+  docker build --quiet --tag "$backup_image" --target backup core >/dev/null || fail "the image of the Backup does not build"
 fi
 write_environment_file 192.0.2.1
 home_network "$home_ranges" > "$work_directory/generated/home-network.geo"
@@ -168,7 +192,7 @@ count_statuses() { # like request, for a URL with a range such as [1-20] -> numb
 }
 
 # deploy.sh, logrotate and the README call the containers by name; the test stack itself runs without fixed names.
-for container in private-cloud-core private-cloud-db private-cloud-nginx; do
+for container in private-cloud-core private-cloud-db private-cloud-nginx private-cloud-backup; do
   grep -qx "    container_name: $container" deploy/docker-compose.yml || fail "no container is called $container"
 done
 
@@ -191,7 +215,25 @@ core_environment=$(docker inspect -f '{{json .Config.Env}}' "$core_container")
 for forbidden in CORE_MIGRATION_DATABASE_URL "$admin_password"; do
   if grep -qF "$forbidden" <<< "$core_environment"; then fail "the environment of the Core contains $forbidden"; fi
 done
-for service in core core_db core_nginx; do
+backup_container=$(container_id core_backup)
+expect "restrictions of the Backup (user, read-only, capabilities, memory limit)" \
+  "$(docker inspect -f '{{.Config.User}} {{.HostConfig.ReadonlyRootfs}} {{.HostConfig.CapDrop}} {{.HostConfig.Memory}}' \
+    "$backup_container")" "postgres true ?ALL? 536870912"
+if grep -qF "$admin_password" <<< "$(docker inspect -f '{{json .Config.Env}}' "$backup_container")"; then
+  fail "the environment of the Backup contains the admin password"
+fi
+if grep -qF "$backup_password" <<< "$core_environment"; then fail "the environment of the Core contains the access of the Backup"; fi
+for _ in $(seq 20); do
+  backup_log=$(docker logs "$backup_container" 2>&1)
+  if grep -qF "the Backup service is running" <<< "$backup_log"; then break; fi
+  sleep 0.5
+done
+expect "log of the Backup" "$backup_log" "*the Backup service is running*"
+expect "services that start" "$("${compose[@]}" config --services | sort | paste -sd ' ')" \
+  "core core_backup core_db core_migrate core_nginx core_role"
+restore_output=$("${compose[@]}" run --rm -T core_restore <<< 1 2>&1) && fail "a restore without a disk succeeds"
+expect "restore without a disk" "$restore_output" '*Restore from:*"error_kind":"disk_missing"*'
+for service in core core_db core_nginx core_backup; do
   expect "published ports of $service" "$(docker port "$(container_id "$service")")" ""
 done
 
