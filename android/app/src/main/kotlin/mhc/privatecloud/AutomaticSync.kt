@@ -21,11 +21,18 @@ import kotlin.time.Duration.Companion.minutes
  * has found the internet in it. A network without internet counts too, because the Core can be in the home network.
  */
 class NetworkReturn(private val onReturn: () -> Unit) : ConnectivityManager.NetworkCallback() {
-    private var lastState: Pair<Network, Boolean>? = null
+    private var lastState: List<Any>? = null
 
     /** Android calls it directly after `onAvailable`, and for every change, for example of the signal strength. */
     override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
-        val state = network to networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        val state = listOf(
+            network,
+            networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED),
+            networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_SUSPENDED),
+            // A VPN that is always on stays the same network. Only what it runs over comes back.
+            networkCapabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI),
+            networkCapabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR),
+        )
         if (state == lastState) return
         lastState = state
         onReturn()
