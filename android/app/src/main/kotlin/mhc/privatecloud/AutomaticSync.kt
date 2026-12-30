@@ -26,22 +26,32 @@ class NetworkWatch(private val onReturn: () -> Unit, private val onNoNetwork: ()
 
     /** Android calls it directly after `onAvailable`, and for every change, for example of the signal strength. */
     override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
+        val transports = PHYSICAL_TRANSPORTS.filter(networkCapabilities::hasTransport)
         val state = listOf(
             network,
             networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED),
             networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_SUSPENDED),
             // A VPN that is always on stays the same network. Only what it runs over comes back.
-            networkCapabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI),
-            networkCapabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR),
+            transports,
         )
         if (state == lastState) return
         lastState = state
-        onReturn()
+        val isVpnOverNothing = networkCapabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN) && transports.isEmpty()
+        if (isVpnOverNothing) onNoNetwork() else onReturn()
     }
 
     override fun onLost(network: Network) {
         lastState = null
         onNoNetwork()
+    }
+
+    private companion object {
+        val PHYSICAL_TRANSPORTS = listOf(
+            NetworkCapabilities.TRANSPORT_WIFI,
+            NetworkCapabilities.TRANSPORT_CELLULAR,
+            NetworkCapabilities.TRANSPORT_ETHERNET,
+            NetworkCapabilities.TRANSPORT_BLUETOOTH,
+        )
     }
 }
 

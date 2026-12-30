@@ -91,8 +91,9 @@ fun ChecklistScreen(
                     Box(Modifier.weight(1f)) { Heading(checklist.title) }
                     if (checklist.conflictAt(entryId = null) != null) {
                         IconButton(onClick = { decideOn(null) }) { ConflictIcon(stringResource(R.string.item_conflict)) }
+                    } else {
+                        ItemStateIcon(checklist.isWaiting)
                     }
-                    ItemStateIcon(checklist.isWaiting)
                     if (isReordering) {
                         Button(onClick = { isReordering = false }) { Text(stringResource(R.string.checklist_reorder_done)) }
                     } else {

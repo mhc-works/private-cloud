@@ -121,7 +121,8 @@ class Sync(
         } catch (e: RuntimeException) { // for example, the storage is full; SQLite has another exception on the JVM than on Android
             SyncResult.Failed(Failure.StorageFailed)
         }
-        mutableStatus.update { it.copy(isRunning = false, result = result) }
+        // After a success there is a network, also if the device has not reported it yet.
+        mutableStatus.update { SyncStatus(result = result, hasNetwork = it.hasNetwork || result == SyncResult.Done) }
         result
     }
 

@@ -452,13 +452,14 @@ class SyncTest {
     }
 
     @Test
-    fun `without a network the summary says so at once, and a Sync does not forget it`() = runBlocking {
+    fun `without a network the summary says so at once, until a Sync succeeds`() = runBlocking {
         signedIn()
         sync.networkChanged(isAvailable = false)
         assertEquals(SyncSummary.OFFLINE, sync.status.value.summary(waitingCount = 0))
+        changesAnswers += { _ -> errorResponse("unavailable", 503) }
         sync.run()
         assertEquals(SyncSummary.OFFLINE, sync.status.value.summary(waitingCount = 0))
-        sync.networkChanged(isAvailable = true)
+        sync.run()
         assertEquals(SyncSummary.DONE, sync.status.value.summary(waitingCount = 0))
 
         val rejected = SyncStatus(result = SyncResult.Failed(Failure.ChangeRejected), hasNetwork = false)
