@@ -10,7 +10,7 @@ axum = { version = "0.8.9", features = ["macros"] }
 base64 = "0.22"
 rand = "0.10"
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+serde_json = { version = "1", features = ["float_roundtrip"] } # a merge must not change the numbers in a content
 sha2 = "0.11"
 sqlx = { version = "0.9.1", default-features = false, features = ["json", "macros", "migrate", "postgres", "runtime-tokio", "uuid"] }
 thiserror = "2"

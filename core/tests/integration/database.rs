@@ -146,9 +146,11 @@ async fn core_can_change_only_the_needed_columns() {
         [
             "change_counters.last_change",
             "conflict_versions.revision_id",
+            "conflict_versions.resolved_by_revision_id",
             "items.current_revision_id",
             "items.change_number",
             "passkeys.credential",
+            "revisions.merged",
         ]
     );
 }

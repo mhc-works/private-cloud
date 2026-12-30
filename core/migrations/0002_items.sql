@@ -29,18 +29,26 @@ CREATE POLICY items_own ON core.items FOR ALL TO core_user USING (owner_id = cor
 GRANT SELECT, INSERT ON core.items TO core_user;
 GRANT UPDATE (current_revision_id, change_number) ON core.items TO core_user;
 
--- A complete state of an Item. The device chooses the ID. No right to change or delete one.
+-- A complete state of an Item. The device chooses the ID, except for a Revision that the Core made. No right to
+-- delete one or to change its content.
 CREATE TABLE core.revisions (
-  id         uuid PRIMARY KEY,
-  item_id    uuid NOT NULL REFERENCES core.items (id) ON DELETE CASCADE,
-  parent_id  uuid,
-  encoding   text NOT NULL,
-  content    text NOT NULL,
-  deleted    boolean NOT NULL,
-  author_id  uuid NOT NULL REFERENCES core.users (id) ON DELETE CASCADE,
-  created_at timestamptz NOT NULL DEFAULT now(),
+  id               uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  item_id          uuid NOT NULL REFERENCES core.items (id) ON DELETE CASCADE,
+  parent_id        uuid,
+  -- Only after a merge by the Core: the Revision that a device sent.
+  merged_parent_id uuid,
+  encoding         text NOT NULL,
+  content          text NOT NULL,
+  deleted          boolean NOT NULL,
+  -- What the Core answered to the device; NULL for a Revision that the Core made.
+  outcome          text,
+  -- Whether the state of the Item has what this Revision changed. Only then can it be the common ancestor of a merge.
+  merged           boolean NOT NULL,
+  author_id        uuid NOT NULL REFERENCES core.users (id) ON DELETE CASCADE,
+  created_at       timestamptz NOT NULL DEFAULT now(),
   UNIQUE (item_id, id),
-  FOREIGN KEY (item_id, parent_id) REFERENCES core.revisions (item_id, id)
+  FOREIGN KEY (item_id, parent_id) REFERENCES core.revisions (item_id, id),
+  FOREIGN KEY (item_id, merged_parent_id) REFERENCES core.revisions (item_id, id)
 );
 ALTER TABLE core.revisions ENABLE ROW LEVEL SECURITY;
 -- The policy of core.items limits the subquery to the Items of the User.
@@ -48,28 +56,34 @@ CREATE POLICY revisions_own ON core.revisions FOR ALL TO core_user
   USING (item_id IN (SELECT id FROM core.items))
   WITH CHECK (item_id IN (SELECT id FROM core.items) AND author_id = core.current_user_id());
 GRANT SELECT, INSERT ON core.revisions TO core_user;
+GRANT UPDATE (merged) ON core.revisions TO core_user;
 
 -- The Item is written before its first Revision, hence the deferred reference.
 ALTER TABLE core.items ADD FOREIGN KEY (id, current_revision_id) REFERENCES core.revisions (item_id, id)
   DEFERRABLE INITIALLY DEFERRED;
 
--- An open Conflict. Its versions are Revisions, in the order in which the Core received them.
-CREATE TABLE core.conflicts (
-  id      uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  item_id uuid NOT NULL UNIQUE REFERENCES core.items (id) ON DELETE CASCADE
-);
-ALTER TABLE core.conflicts ENABLE ROW LEVEL SECURITY;
-CREATE POLICY conflicts_own ON core.conflicts FOR ALL TO core_user USING (item_id IN (SELECT id FROM core.items));
-GRANT SELECT, INSERT ON core.conflicts TO core_user;
-
+-- What the current Revision of an Item does not show although a device sent it. The open versions of one place and what the
+-- current Revision shows there are a Conflict. No index on the texts: a long one would not fit into it.
 CREATE TABLE core.conflict_versions (
-  conflict_id uuid NOT NULL REFERENCES core.conflicts (id) ON DELETE CASCADE,
-  position    bigint GENERATED ALWAYS AS IDENTITY,
-  revision_id uuid NOT NULL UNIQUE REFERENCES core.revisions (id) ON DELETE CASCADE,
-  PRIMARY KEY (conflict_id, position)
+  id                      uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  item_id                 uuid NOT NULL REFERENCES core.items (id) ON DELETE CASCADE,
+  -- The order in which the Core received them.
+  position                bigint GENERATED ALWAYS AS IDENTITY,
+  -- The place: a field of an entry, the entry, a field of the Item, or without both the whole Item.
+  entry_id                text,
+  field                   text,
+  -- What the version has at the place; NULL if it deletes it.
+  content                 text,
+  -- The latest Revision with this version. Its successor follows on from it.
+  revision_id             uuid NOT NULL,
+  -- NULL as long as the User has not decided.
+  resolved_by_revision_id uuid,
+  UNIQUE (item_id, position),
+  FOREIGN KEY (item_id, revision_id) REFERENCES core.revisions (item_id, id),
+  FOREIGN KEY (item_id, resolved_by_revision_id) REFERENCES core.revisions (item_id, id)
 );
 ALTER TABLE core.conflict_versions ENABLE ROW LEVEL SECURITY;
 CREATE POLICY conflict_versions_own ON core.conflict_versions FOR ALL TO core_user
-  USING (conflict_id IN (SELECT id FROM core.conflicts));
+  USING (item_id IN (SELECT id FROM core.items));
 GRANT SELECT, INSERT ON core.conflict_versions TO core_user;
-GRANT UPDATE (revision_id) ON core.conflict_versions TO core_user;
+GRANT UPDATE (revision_id, resolved_by_revision_id) ON core.conflict_versions TO core_user;

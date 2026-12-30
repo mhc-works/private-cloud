@@ -22,13 +22,16 @@ import kotlinx.serialization.Serializable
 /**
  * 
  *
- * Values: ACCEPTED,CONFLICT,REJECTED
+ * Values: ACCEPTED,MERGED,CONFLICT,REJECTED
  */
 @Serializable
 enum class PushOutcome(val value: kotlin.String) {
 
     @SerialName(value = "accepted")
     ACCEPTED("accepted"),
+
+    @SerialName(value = "merged")
+    MERGED("merged"),
 
     @SerialName(value = "conflict")
     CONFLICT("conflict"),

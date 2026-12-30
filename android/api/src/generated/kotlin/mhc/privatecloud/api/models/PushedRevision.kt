@@ -23,7 +23,7 @@ import kotlinx.serialization.Contextual
 /**
  * A Revision as a device sends it.
  *
- * @param content The complete state of the Item, at most 256 KB.
+ * @param content The complete state of the Item, at most 256 KB, also if the Revision deletes the Item.  Module `checklists`, type `checklist`, encoding `json`: `{\"title\": \"Trip\", \"entries\": [{\"id\": \"<unique in the Item>\", \"text\": \"Passport\", \"checked\": {\"value\": false, \"changed_at\": 1767225600000}, \"position\": {\"value\": 1, \"changed_at\": 1767225600000}}]}`  - `checked` and `position` are Volatile Fields. `changed_at` is the time at which the User made the change, as an   integer in milliseconds since the epoch. The Core replaces a time in the future with its own. - The order of `entries` and of the fields means nothing and can change. - The device keeps every field that it does not know, in the Item and in the entries. Numbers are 64-bit integers   or doubles. - Without an array `entries`, with two entries of the same `id` or with a Volatile Field of another form the Core   cannot merge the content: two simultaneous changes are then a Conflict of the whole Item.
  * @param deleted Whether this Revision deletes the Item.
  * @param encoding Names the format of `content`. The Core also keeps content in a format that it does not know.
  * @param id Chosen by the device. Sending the same Revision again changes nothing.
@@ -31,12 +31,13 @@ import kotlinx.serialization.Contextual
  * @param itemType 
  * @param module Lower-case letters, digits, `_`, `-`, `.` and `/`, like `item_type` and `encoding`.
  * @param parentId The Revision on which the device made the change; `null` for a new Item.
+ * @param resolves The IDs of the Conflict versions on which the User decided. `content` has the result: the version that the Item shows, another one, or both, the second one as a new entry. The parent is the Revision with which the device fetched the versions. A version that is not named stays open. The Core ignores an ID that is not a version of this Item.
  */
 @Serializable
 
 data class PushedRevision (
 
-    /* The complete state of the Item, at most 256 KB. */
+    /* The complete state of the Item, at most 256 KB, also if the Revision deletes the Item.  Module `checklists`, type `checklist`, encoding `json`: `{\"title\": \"Trip\", \"entries\": [{\"id\": \"<unique in the Item>\", \"text\": \"Passport\", \"checked\": {\"value\": false, \"changed_at\": 1767225600000}, \"position\": {\"value\": 1, \"changed_at\": 1767225600000}}]}`  - `checked` and `position` are Volatile Fields. `changed_at` is the time at which the User made the change, as an   integer in milliseconds since the epoch. The Core replaces a time in the future with its own. - The order of `entries` and of the fields means nothing and can change. - The device keeps every field that it does not know, in the Item and in the entries. Numbers are 64-bit integers   or doubles. - Without an array `entries`, with two entries of the same `id` or with a Volatile Field of another form the Core   cannot merge the content: two simultaneous changes are then a Conflict of the whole Item. */
     @SerialName(value = "content")
     val content: kotlin.String,
 
@@ -65,7 +66,11 @@ data class PushedRevision (
 
     /* The Revision on which the device made the change; `null` for a new Item. */
     @Contextual @SerialName(value = "parent_id")
-    val parentId: java.util.UUID? = null
+    val parentId: java.util.UUID? = null,
+
+    /* The IDs of the Conflict versions on which the User decided. `content` has the result: the version that the Item shows, another one, or both, the second one as a new entry. The parent is the Revision with which the device fetched the versions. A version that is not named stays open. The Core ignores an ID that is not a version of this Item. */
+    @SerialName(value = "resolves")
+    val resolves: kotlin.collections.Set<@Contextual java.util.UUID>? = null
 
 ) {
 

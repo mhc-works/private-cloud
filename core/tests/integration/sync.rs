@@ -9,7 +9,7 @@ use crate::postgres::TestDatabase;
 
 const ADA: &str = "00000000-0000-0000-0000-00000000000a";
 const BOB: &str = "00000000-0000-0000-0000-00000000000b";
-const MAXIMUM_CONTENT_BYTES: usize = 256 * 1024;
+pub const MAXIMUM_CONTENT_BYTES: usize = 256 * 1024;
 const MAXIMUM_PUSH_BYTES: usize = 1024 * 1024;
 
 /// A device of a User.
@@ -98,7 +98,7 @@ pub fn revision(item_id: &str, parent: Option<&Value>, content: &str) -> Value {
     })
 }
 
-fn with(mut revision: Value, field: &str, value: impl Into<Value>) -> Value {
+pub fn with(mut revision: Value, field: &str, value: impl Into<Value>) -> Value {
     revision[field] = value.into();
     revision
 }
@@ -136,7 +136,7 @@ async fn second_device_fetches_what_the_first_sent() {
             "items": [{
                 "id": item_id, "module": "checklists", "item_type": "checklist", "conflicts": [],
                 "revision": {
-                    "id": second["id"], "parent_id": first["id"], "encoding": "json",
+                    "id": second["id"], "parent_id": first["id"], "merged_parent_id": null, "encoding": "json",
                     "content": r#"{"title":"Trip to Rome"}"#, "deleted": false, "created_at": created_at,
                 },
             }],
@@ -192,10 +192,10 @@ async fn outdated_revision_opens_a_conflict_with_all_versions() {
     assert_eq!(item["conflicts"].as_array().unwrap().len(), 1);
     assert_eq!(
         contents(&item["conflicts"][0]["versions"]),
-        ["current", "stale", "third"]
+        ["stale", "third"]
     );
 
-    // Both devices go on before the User decides: each version is replaced by its successor.
+    // Both devices go on before the User decides: each version gives way to its successor.
     let newer = revision(&item_id, Some(&current), "newer");
     let newer_stale = revision(&item_id, Some(&stale), "newer stale");
     assert_eq!(
@@ -206,7 +206,7 @@ async fn outdated_revision_opens_a_conflict_with_all_versions() {
     assert_eq!(item["revision"]["content"], "newer");
     assert_eq!(
         contents(&item["conflicts"][0]["versions"]),
-        ["newer", "newer stale", "third"]
+        ["third", "newer stale"]
     );
 }
 
@@ -294,13 +294,7 @@ async fn row_level_security_separates_the_users_in_every_table() {
 
     let bob = private_cloud_core::database::UserId(BOB.parse().unwrap());
     let database = users.test_database.database();
-    for table in [
-        "change_counters",
-        "items",
-        "revisions",
-        "conflicts",
-        "conflict_versions",
-    ] {
+    for table in ["change_counters", "items", "revisions", "conflict_versions"] {
         let query = format!("SELECT count(*) FROM core.{table}");
         let all: i64 = users.test_database.fetch_as_admin(&query).await;
         assert!(all > 0, "{table}");
@@ -319,12 +313,11 @@ async fn row_level_security_separates_the_users_in_every_table() {
             "INSERT INTO core.items VALUES (gen_random_uuid(), '{ADA}', 'm', 't', gen_random_uuid(), 9)"
         ),
         format!(
-            "INSERT INTO core.revisions (id, item_id, encoding, content, deleted, author_id)
-               VALUES (gen_random_uuid(), '{item_id}', 'e', '', false, '{BOB}')"
+            "INSERT INTO core.revisions (id, item_id, encoding, content, deleted, merged, author_id)
+               VALUES (gen_random_uuid(), '{item_id}', 'e', '', false, true, '{BOB}')"
         ),
-        format!("INSERT INTO core.conflicts (item_id) VALUES ('{item_id}')"),
         format!(
-            "INSERT INTO core.conflict_versions (conflict_id, revision_id) VALUES (gen_random_uuid(), '{revision_id}')"
+            "INSERT INTO core.conflict_versions (item_id, revision_id) VALUES ('{item_id}', '{revision_id}')"
         ),
     ] {
         let mut transaction = database.begin_for_user(bob).await.unwrap();
@@ -476,7 +469,7 @@ async fn log_contains_no_content() {
     // A failing query
     users
         .test_database
-        .execute_as_admin("DROP TABLE core.conflict_versions; DROP TABLE core.conflicts")
+        .execute_as_admin("DROP TABLE core.conflict_versions")
         .await;
     let next = revision(sent["item_id"].as_str().unwrap(), Some(&sent), "SECRET");
     assert_eq!(users.ada.try_push(&[next]).await, error(503, "unavailable"));

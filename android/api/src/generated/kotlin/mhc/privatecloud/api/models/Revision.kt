@@ -24,10 +24,11 @@ import kotlinx.serialization.Contextual
  * 
  *
  * @param content 
- * @param createdAt When the Core received it.
+ * @param createdAt When the Core received or made it.
  * @param deleted 
  * @param encoding 
  * @param id 
+ * @param mergedParentId The Revision of a device that the Core merged into `parent_id`; `null` without a merge.
  * @param parentId `null` for the first Revision of the Item.
  */
 @Serializable
@@ -37,7 +38,7 @@ data class Revision (
     @SerialName(value = "content")
     val content: kotlin.String,
 
-    /* When the Core received it. */
+    /* When the Core received or made it. */
     @Contextual @SerialName(value = "created_at")
     val createdAt: java.time.OffsetDateTime,
 
@@ -49,6 +50,10 @@ data class Revision (
 
     @Contextual @SerialName(value = "id")
     val id: java.util.UUID,
+
+    /* The Revision of a device that the Core merged into `parent_id`; `null` without a merge. */
+    @Contextual @SerialName(value = "merged_parent_id")
+    val mergedParentId: java.util.UUID?,
 
     /* `null` for the first Revision of the Item. */
     @Contextual @SerialName(value = "parent_id")
