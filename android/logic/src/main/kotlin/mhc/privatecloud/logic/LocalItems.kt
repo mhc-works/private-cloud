@@ -1,0 +1,234 @@
+package mhc.privatecloud.logic
+
+import androidx.room.immediateTransaction
+import androidx.room.useWriterConnection
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
+import mhc.privatecloud.api.infrastructure.Serializer
+import mhc.privatecloud.api.models.Changes
+import mhc.privatecloud.api.models.PushOutcome
+import mhc.privatecloud.api.models.PushResult
+import mhc.privatecloud.api.models.PushedRevision
+import mhc.privatecloud.api.models.Rejection
+import java.util.UUID
+
+/**
+ * The Items on this device and the queue of the changes that the Core does not have yet. Every step is one transaction,
+ * so the App can stop at any point without losing or doubling a change.
+ *
+ * The Sync names its Session with a fingerprint of the token. If the Items no longer belong to this Session, because the
+ * User signed out in the meantime, a step does nothing and returns `null`.
+ */
+class LocalItems(private val database: ItemDatabase, internal val now: () -> Long = System::currentTimeMillis) {
+    private val dao = database.items()
+
+    /** How many Items wait for the Sync. */
+    val waitingCount: Flow<Int> = dao.waitingCount()
+
+    /** Whether the Items belong to the User of the current Session. Until the Core has said so, nobody may see them. */
+    fun areOpenIn(sessions: SessionStore): Flow<Boolean> =
+        dao.ownerFlow()
+            .map { it != null && it.sessionFingerprint == sessions.read()?.let(::fingerprint) }
+            .distinctUntilChanged()
+            .flowOn(Dispatchers.Default)
+
+    internal fun listed(module: String, itemType: String): Flow<List<ListedItem>> = dao.listedItems(module, itemType)
+
+    // --- Changes of the User ---
+
+    /** Stores a new Item. Without an owner nothing is stored: the User just signed out. */
+    internal suspend fun create(module: String, itemType: String, encoding: String, content: String): String? = transaction {
+        if (dao.owner() == null) return@transaction null
+        val id = UUID.randomUUID().toString()
+        saveAndQueue(LocalItem(id, module, itemType, revisionId = null, encoding, content, deleted = false, editedAt = now()))
+        id
+    }
+
+    /** Changes the current state of an Item; `null` from [change] leaves it as it is. */
+    internal suspend fun change(id: String, change: (LocalItem) -> LocalItem?) = transaction {
+        val item = dao.item(id) ?: return@transaction
+        val changed = change(item)
+        if (changed != null && changed != item) saveAndQueue(changed.copy(editedAt = now()))
+    }
+
+    /** Changes that were never sent become one Revision. */
+    private suspend fun saveAndQueue(item: LocalItem) {
+        dao.putItem(item)
+        val last = dao.queueOf(item.id).lastOrNull()
+        dao.putQueued(
+            if (last == null || last.isSending) {
+                item.asRevision(id = UUID.randomUUID().toString(), parentId = last?.id ?: item.revisionId)
+            } else {
+                last.copy(encoding = item.encoding, content = item.content, deleted = item.deleted)
+            },
+        )
+    }
+
+    // --- Owner ---
+
+    internal suspend fun belongTo(session: String): Boolean = dao.owner()?.sessionFingerprint == session
+
+    /**
+     * Gives the Items to the User of a new Session. The Items of another User or another Core are deleted; `false` if some
+     * of them still wait for the Sync, because the User has to decide about those first.
+     */
+    internal suspend fun claim(address: CoreAddress, userId: String, session: String): Boolean = transaction {
+        val owner = dao.owner()
+        when {
+            owner != null && owner.userId == userId && owner.coreAddress == address.text ->
+                dao.putOwner(owner.copy(sessionFingerprint = session))
+            owner != null && dao.hasQueue() -> return@transaction false
+            else -> {
+                deleteRows()
+                dao.putOwner(LocalOwner(address.text, userId, session))
+            }
+        }
+        true
+    }
+
+    /** Deletes everything, also what waits for the Sync. */
+    suspend fun deleteAll() {
+        transaction { deleteRows() }
+        // The rows are gone; this also removes their remains from the files.
+        database.useWriterConnection { connection ->
+            for (statement in listOf("VACUUM", "PRAGMA wal_checkpoint(TRUNCATE)")) connection.usePrepared(statement) { it.step() }
+        }
+    }
+
+    /** After a sign-out. The Items of a previous User stay if this Session never owned them. */
+    internal suspend fun deleteAllOf(session: String) {
+        if (belongTo(session)) deleteAll()
+    }
+
+    /** After a change of the address: the Items belong to one Core. */
+    suspend fun deleteUnlessFrom(address: CoreAddress) {
+        val owner = dao.owner() ?: return
+        if (owner.coreAddress != address.text) deleteAll()
+    }
+
+    private suspend fun deleteRows() {
+        dao.deleteQueue()
+        dao.deleteItems()
+        dao.deleteOwner()
+    }
+
+    // --- Sending ---
+
+    internal class Batch(val lastNumber: Long, val revisions: List<PushedRevision>)
+
+    /** The next Revisions after the queue number [after], for one request. From now on they do not change any more. */
+    internal suspend fun startSending(session: String, after: Long): Batch? = ownedTransaction(session) {
+        var bytes = 0
+        val queue = dao.queueAfter(after, MAXIMUM_REVISIONS_PER_PUSH)
+        val batch = queue.filterIndexed { index, revision ->
+            bytes += revision.content.toByteArray().size
+            index == 0 || bytes <= MAXIMUM_PUSH_CONTENT_BYTES
+        }
+        val revisions = batch.mapNotNull { revision ->
+            if (!revision.isSending) dao.putQueued(revision.copy(isSending = true))
+            dao.item(revision.itemId)?.let { revision.toPushedRevision(it) }
+        }
+        Batch(batch.lastOrNull()?.number ?: after, revisions)
+    }
+
+    /**
+     * Takes over what the Core said to each Revision. A rejected Revision stays in the queue with everything that came
+     * after it at the same Item. Returns why Revisions were rejected.
+     */
+    internal suspend fun finishSending(session: String, results: List<PushResult>): Set<Rejection?>? = ownedTransaction(session) {
+        val rejections = mutableSetOf<Rejection?>()
+        for (result in results) {
+            val revision = dao.queued(result.revisionId.toString()) ?: continue
+            val item = dao.item(revision.itemId) ?: continue
+            // After a reload the device also sends Revisions that the Core made itself. It still has this one.
+            val isKnown = result.rejection == Rejection.ID_TAKEN && revision.id == item.revisionId
+            if (result.outcome != PushOutcome.REJECTED || isKnown) {
+                dao.removeQueued(revision.id)
+                dao.putItem(item.copy(revisionId = revision.id))
+            } else {
+                rejections += result.rejection
+                // The Core did not store the Revision, so it may change again.
+                val parentId = if (result.rejection == Rejection.UNKNOWN_PARENT) null else revision.parentId
+                dao.removeQueueOf(item.id)
+                dao.enqueue(item.asRevision(revision.id, parentId).copy(number = revision.number))
+            }
+        }
+        rejections
+    }
+
+    /**
+     * The Core has an older state than the device, for example after a restore: fetch everything again and send what the
+     * Core lacks. The Core ignores a Revision that it has, so the device sends the one of every Item.
+     */
+    internal suspend fun reload(session: String): Unit? = ownedTransaction(session) { owner ->
+        for (item in dao.itemsWithoutQueue()) {
+            if (item.revisionId != null) dao.enqueue(item.asRevision(item.revisionId, parentId = null))
+        }
+        dao.putOwner(owner.copy(lastChange = 0))
+    }
+
+    // --- Fetching ---
+
+    internal suspend fun lastChange(session: String): Long? = ownedTransaction(session) { it.lastChange }
+
+    /**
+     * Stores a page of changes. An Item with a change of this device keeps its state: the Core merges that change when it
+     * arrives and then names the Item again.
+     */
+    internal suspend fun store(session: String, page: Changes): Unit? = ownedTransaction(session) { owner ->
+        for (changed in page.items) {
+            val id = changed.id.toString()
+            if (dao.queueOf(id).isNotEmpty()) continue
+            val revision = changed.revision
+            dao.putItem(
+                LocalItem(
+                    id = id,
+                    module = changed.module,
+                    itemType = changed.itemType,
+                    revisionId = revision.id.toString(),
+                    encoding = revision.encoding,
+                    content = revision.content,
+                    deleted = revision.deleted,
+                    editedAt = revision.createdAt.toInstant().toEpochMilli(),
+                    conflicts = Serializer.kotlinxSerializationJson.encodeToString(changed.conflicts),
+                ),
+            )
+        }
+        dao.putOwner(owner.copy(lastChange = page.lastChange))
+    }
+
+    private suspend fun <T> transaction(block: suspend () -> T): T =
+        database.useWriterConnection { connection -> connection.immediateTransaction { block() } }
+
+    private suspend fun <T> ownedTransaction(session: String, block: suspend (LocalOwner) -> T): T? = transaction {
+        dao.owner()?.takeIf { it.sessionFingerprint == session }?.let { block(it) }
+    }
+
+    private companion object {
+        const val MAXIMUM_REVISIONS_PER_PUSH = 100
+
+        /** The Core takes 1 MB. The JSON around a content can double its size, and a slow network must send it in time. */
+        const val MAXIMUM_PUSH_CONTENT_BYTES = MAXIMUM_CONTENT_BYTES
+
+        fun LocalItem.asRevision(id: String, parentId: String?) =
+            QueuedRevision(id = id, itemId = this.id, parentId = parentId, encoding = encoding, content = content, deleted = deleted)
+
+        fun QueuedRevision.toPushedRevision(item: LocalItem) = PushedRevision(
+            id = UUID.fromString(id),
+            itemId = UUID.fromString(itemId),
+            module = item.module,
+            itemType = item.itemType,
+            parentId = parentId?.let(UUID::fromString),
+            encoding = encoding,
+            content = content,
+            deleted = deleted,
+            resolves = emptySet(), // the client would send `null`, which the Core refuses
+        )
+    }
+}
+
+/** Of one Item, the same limit as in the Core. */
+internal const val MAXIMUM_CONTENT_BYTES = 256 * 1024

@@ -2,20 +2,39 @@ import groovy.json.JsonSlurper
 
 plugins {
     alias(libs.plugins.kotlin.jvm)
+    alias(libs.plugins.ksp)
 }
 
 kotlin { jvmToolchain(17) }
 
 dependencies {
     api(project(":api"))
+    api(libs.room.runtime)
+    ksp(libs.room.compiler)
     implementation(libs.coroutines.core)
 
     testImplementation(kotlin("test"))
+    testImplementation(libs.sqlite.bundled)
     testImplementation(libs.okhttp.mockwebserver)
     testImplementation(libs.coroutines.test)
 }
 
-tasks.test { useJUnit() }
+// The history of the database schema, for the migrations of later versions.
+ksp { arg("room.schemaLocation", layout.projectDirectory.dir("schemas").asFile.path) }
+
+// Needs a running Core: scripts/two-devices-test.sh starts it.
+val twoDevicesTests = "mhc.privatecloud.logic.TwoDevicesTest"
+tasks.test {
+    useJUnit()
+    filter { excludeTestsMatching(twoDevicesTests) }
+}
+tasks.register<Test>("twoDevicesTest") {
+    testClassesDirs = sourceSets.test.get().output.classesDirs
+    classpath = sourceSets.test.get().runtimeClasspath
+    useJUnit()
+    filter { includeTestsMatching(twoDevicesTests) }
+    outputs.upToDateWhen { false } // the Core is no input that Gradle knows
+}
 
 // Design tokens from the contract (ADR 0006): ../../vertrag/design-tokens.json (DTCG) -> DesignTokens.kt.
 // Generate: scripts/tokens.sh; check that the file is up to date: scripts/tokens.sh --check (task checkTokens).

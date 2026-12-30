@@ -1,5 +1,6 @@
 package mhc.privatecloud.logic
 
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import mhc.privatecloud.api.models.ErrorCode
 import okhttp3.mockwebserver.MockResponse
@@ -15,7 +16,9 @@ import kotlin.test.assertNull
 class AccountTest {
     private val server = MockWebServer().apply { start() }
     private val sessions = MemorySessionStore("my-token")
-    private val account = Account(server.connection(), sessions)
+    private val items = LocalItems(memoryDatabase())
+    private val checklists = Checklists(items, onChange = {})
+    private val account = Account(server.connection(), sessions, items)
 
     private val notSignedIn = errorResponse("not_signed_in", 401)
     private val disconnect = MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AT_START)
@@ -111,6 +114,34 @@ class AccountTest {
         val request = server.takeRequest()
         assertEquals("POST /sign-out", request.line())
         assertEquals("Bearer my-token", request.getHeader("Authorization"))
+    }
+
+    @Test
+    fun `signing out deletes the Items of the User, also those that wait for the Sync`() = runBlocking {
+        items.claim(address("core.example.org"), "u-1", fingerprint("my-token"))
+        checklists.create("Trip")
+
+        server.enqueue(disconnect)
+        account.signOut()
+        assertEquals(1, checklists.all.first().size, "without an answer of the Core everything stays")
+
+        server.enqueue(MockResponse().setResponseCode(204))
+        account.signOut()
+        assertEquals(emptyList(), checklists.all.first())
+        assertEquals(0, items.waitingCount.first())
+        assertNull(checklists.create("too late"), "nobody owns a new Item")
+    }
+
+    // The User can leave the device to the previous User, whose changes still wait.
+    @Test
+    fun `signing out keeps the Items of a User who never belonged to this Session`() = runBlocking {
+        items.claim(address("core.example.org"), "u-2", fingerprint("previous-token"))
+        checklists.create("Trip")
+        server.enqueue(MockResponse().setResponseCode(204))
+
+        account.signOut()
+
+        assertEquals(1, items.waitingCount.first())
     }
 
     @Test

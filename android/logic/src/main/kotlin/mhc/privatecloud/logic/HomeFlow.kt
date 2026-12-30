@@ -51,6 +51,8 @@ data class HomeView(
     val setup: SetupForm = SetupForm(),
     val signIn: SignInForm = SignInForm(),
     val account: AccountView = AccountView(),
+    /** How many Items another address would delete although the Core does not have them; `null` without such a warning. */
+    val addressWarning: Int? = null,
 ) {
     val section: HomeSection
         get() = when {
@@ -100,22 +102,30 @@ class HomeFlow(
 
     // --- Address ---
 
-    fun addressChanged(view: HomeView, text: String) = view.copy(addressInput = text, addressProblem = null)
+    fun addressChanged(view: HomeView, text: String) = view.copy(addressInput = text, addressProblem = null, addressWarning = null)
 
-    /** Takes over the input if it is a valid address; otherwise only the problem appears. */
-    fun saveAddress(view: HomeView): HomeView = when (val check = CoreAddress.check(view.addressInput)) {
-        is AddressCheck.Valid -> useAddress(view, check.address)
+    /**
+     * Takes over the input if it is a valid address; otherwise only the problem appears. Another address deletes the Items
+     * on this device ([LocalItems.deleteUnlessFrom]). If [waitingCount] of them wait for the Sync, the first call only
+     * warns; the second one follows after the User agreed.
+     */
+    fun saveAddress(view: HomeView, waitingCount: Int): HomeView = when (val check = CoreAddress.check(view.addressInput)) {
+        is AddressCheck.Valid -> useAddress(view, check.address, waitingCount)
         is AddressCheck.Invalid -> view.copy(addressProblem = check.problem)
     }
 
-    fun useDefaultAddress(view: HomeView): HomeView = if (defaultAddress == null) view else useAddress(view, defaultAddress)
+    fun useDefaultAddress(view: HomeView, waitingCount: Int): HomeView =
+        if (defaultAddress == null) view else useAddress(view, defaultAddress, waitingCount)
 
-    private fun useAddress(view: HomeView, address: CoreAddress): HomeView {
+    private fun useAddress(view: HomeView, address: CoreAddress, waitingCount: Int): HomeView {
         if (!view.canChangeAddress) return view
         val isOtherCore = address != view.address
+        if (isOtherCore && waitingCount > 0 && view.addressWarning == null) {
+            return view.copy(addressInput = address.text, addressProblem = null, addressWarning = waitingCount)
+        }
         if (isOtherCore) sessions.clear()
         addresses.write(address)
-        val changed = refresh(view.copy(address = address, addressInput = address.text, addressProblem = null))
+        val changed = refresh(view.copy(address = address, addressInput = address.text, addressProblem = null, addressWarning = null))
         return if (isOtherCore) withoutSession(changed, reason = null) else changed
     }
 
@@ -187,6 +197,10 @@ class HomeFlow(
     /** This device is signed out. */
     fun signedOut(view: HomeView, result: AccountResult<Unit>): HomeView =
         afterAccountRequest(view, result) { withoutSession(view, reason = null) }
+
+    /** After a Sync: it also notices that the Session ended. */
+    fun syncFinished(view: HomeView): HomeView =
+        if (view.isSignedIn && !isSignedIn()) withoutSession(view, reason = Failure.SessionEnded) else view
 
     private fun <T> afterAccountRequest(view: HomeView, result: AccountResult<T>, onOk: (T) -> HomeView): HomeView = when (result) {
         is AccountResult.Ok -> onOk(result.value)

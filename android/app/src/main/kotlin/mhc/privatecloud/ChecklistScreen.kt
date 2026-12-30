@@ -1,0 +1,344 @@
+package mhc.privatecloud
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
+import mhc.privatecloud.logic.Checklist
+import mhc.privatecloud.logic.ChecklistEntry
+import mhc.privatecloud.logic.TextResult
+
+private val sentences = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done)
+
+/** One Checklist. `checklist` is `null` if it does not exist any more, or while the database [isLoading]. */
+@Composable
+fun ChecklistScreen(
+    app: AppActions,
+    checklist: Checklist?,
+    isLoading: Boolean,
+    id: String,
+    path: @Composable (title: String) -> Unit,
+    onDeleted: () -> Unit,
+) {
+    var isReordering by rememberSaveable { mutableStateOf(false) }
+    var isRenaming by rememberSaveable { mutableStateOf(false) }
+    var isAskingToReset by rememberSaveable { mutableStateOf(false) }
+    var isAskingToDelete by rememberSaveable { mutableStateOf(false) }
+    var editedEntryId by rememberSaveable { mutableStateOf<String?>(null) }
+    val change = { action: suspend () -> Unit -> app.scope.launch { action() } }
+
+    Column(Modifier.fillMaxSize()) {
+        path(checklist?.title.orEmpty())
+        if (checklist == null) {
+            if (!isLoading) {
+                Text(
+                    stringResource(R.string.checklist_missing),
+                    modifier = Modifier.padding(24.dp),
+                    style = MaterialTheme.typography.bodyLarge,
+                )
+            }
+            return@Column
+        }
+
+        LazyColumn(modifier = Modifier.weight(1f), contentPadding = PaddingValues(24.dp)) {
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f)) { Heading(checklist.title) }
+                    if (isReordering) {
+                        Button(onClick = { isReordering = false }) { Text(stringResource(R.string.checklist_reorder_done)) }
+                    } else {
+                        ChecklistMenu(
+                            canChange = checklist.isReadable,
+                            onRename = { isRenaming = true },
+                            onReorder = { isReordering = true },
+                            onReset = { isAskingToReset = true },
+                            onDelete = { isAskingToDelete = true },
+                        )
+                    }
+                }
+            }
+            if (checklist.isWaiting) {
+                item { Text(stringResource(R.string.checklist_waiting), style = MaterialTheme.typography.bodyMedium) }
+            }
+            if (checklist.hasConflict) {
+                item {
+                    Text(
+                        stringResource(R.string.checklist_conflict),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            }
+            if (!checklist.isReadable) {
+                item { Text(stringResource(R.string.checklist_unreadable), style = MaterialTheme.typography.bodyLarge) }
+            } else if (checklist.entries.isEmpty()) {
+                item { Text(stringResource(R.string.checklist_no_entries), style = MaterialTheme.typography.bodyLarge) }
+            }
+            items(checklist.entries, key = { it.id }) { entry ->
+                EntryRow(
+                    entry = entry,
+                    isReordering = isReordering,
+                    isFirst = entry == checklist.entries.first(),
+                    isLast = entry == checklist.entries.last(),
+                    onCheck = { isChecked -> change { app.checklists.setChecked(id, entry.id, isChecked) } },
+                    onMove = { steps -> change { app.checklists.move(id, entry.id, steps) } },
+                    onEdit = { editedEntryId = entry.id },
+                )
+            }
+        }
+        if (checklist.isReadable && !isReordering) NewEntryField(app, id)
+    }
+    if (checklist == null) return
+
+    if (isRenaming) {
+        TextDialog(
+            app = app,
+            title = stringResource(R.string.checklist_rename),
+            label = stringResource(R.string.checklist_title),
+            current = checklist.title,
+            onSave = { seen, title -> app.checklists.rename(id, seen, title) },
+            onDismiss = { isRenaming = false },
+        )
+    }
+    editedEntryId?.let { entryId ->
+        TextDialog(
+            app = app,
+            title = stringResource(R.string.entry_edit),
+            label = stringResource(R.string.entry_text),
+            // If another device deletes the entry meanwhile, the typed text stays and becomes a new entry.
+            current = checklist.entries.find { it.id == entryId }?.text.orEmpty(),
+            onSave = { seen, text -> app.checklists.changeText(id, entryId, seen, text) },
+            onDismiss = { editedEntryId = null },
+            onDelete = { change { app.checklists.deleteEntry(id, entryId) } },
+        )
+    }
+    if (isAskingToReset) {
+        ConfirmationDialog(
+            text = stringResource(R.string.checklist_reset_question),
+            confirmation = stringResource(R.string.checklist_reset_confirm),
+            onConfirm = { change { app.checklists.resetChecks(id) } },
+            onDismiss = { isAskingToReset = false },
+        )
+    }
+    if (isAskingToDelete) {
+        ConfirmationDialog(
+            text = if (checklist.isReadable) {
+                stringResource(R.string.checklist_delete_question, checklist.title)
+            } else {
+                stringResource(R.string.checklist_delete_unreadable_question)
+            },
+            confirmation = stringResource(R.string.delete),
+            onConfirm = {
+                change { app.checklists.delete(id) }
+                onDeleted()
+            },
+            onDismiss = { isAskingToDelete = false },
+        )
+    }
+}
+
+@Composable
+private fun ChecklistMenu(canChange: Boolean, onRename: () -> Unit, onReorder: () -> Unit, onReset: () -> Unit, onDelete: () -> Unit) {
+    var isOpen by remember { mutableStateOf(false) }
+    Box {
+        OutlinedButton(onClick = { isOpen = true }) { Text(stringResource(R.string.checklist_more)) }
+        DropdownMenu(expanded = isOpen, onDismissRequest = { isOpen = false }) {
+            val changes = listOf(
+                R.string.checklist_rename to onRename,
+                R.string.checklist_reorder to onReorder,
+                R.string.checklist_reset to onReset,
+            )
+            for ((text, onClick) in (if (canChange) changes else emptyList()) + (R.string.checklist_delete to onDelete)) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(text)) },
+                    onClick = {
+                        isOpen = false
+                        onClick()
+                    },
+                )
+            }
+        }
+    }
+}
+
+/** A tap on the row checks the entry. While reordering, arrows replace the button for editing; they work with TalkBack too. */
+@Composable
+private fun EntryRow(
+    entry: ChecklistEntry,
+    isReordering: Boolean,
+    isFirst: Boolean,
+    isLast: Boolean,
+    onCheck: (Boolean) -> Unit,
+    onMove: (steps: Int) -> Unit,
+    onEdit: () -> Unit,
+) {
+    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            modifier = Modifier
+                .weight(1f)
+                .heightIn(min = 48.dp)
+                .toggleable(value = entry.isChecked, role = Role.Checkbox, onValueChange = onCheck),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Checkbox(checked = entry.isChecked, onCheckedChange = null)
+            Text(entry.text, modifier = Modifier.padding(vertical = 8.dp), style = MaterialTheme.typography.bodyLarge)
+        }
+        if (isReordering) {
+            IconButton(onClick = { onMove(-1) }, enabled = !isFirst) {
+                Icon(painterResource(R.drawable.ic_move_up), stringResource(R.string.entry_move_up, entry.text))
+            }
+            IconButton(onClick = { onMove(1) }, enabled = !isLast) {
+                Icon(painterResource(R.drawable.ic_move_down), stringResource(R.string.entry_move_down, entry.text))
+            }
+        } else {
+            IconButton(onClick = onEdit) {
+                Icon(painterResource(R.drawable.ic_edit), stringResource(R.string.entry_edit_named, entry.text))
+            }
+        }
+    }
+}
+
+/** Stays open after an entry, so that the User can type the next one. */
+@Composable
+private fun NewEntryField(app: AppActions, id: String) {
+    var text by rememberSaveable { mutableStateOf("") }
+    var isTooLarge by remember { mutableStateOf(false) }
+    val add = {
+        val typed = text
+        if (typed.isNotBlank()) {
+            text = ""
+            app.scope.launch {
+                isTooLarge = app.checklists.addEntry(id, typed) == TextResult.TOO_LARGE
+                if (isTooLarge) text = typed
+            }
+        }
+    }
+    Row(
+        modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        OutlinedTextField(
+            value = text,
+            onValueChange = {
+                text = it
+                isTooLarge = false
+            },
+            modifier = Modifier.weight(1f),
+            singleLine = true,
+            isError = isTooLarge,
+            supportingText = if (isTooLarge) ({ Text(stringResource(R.string.text_too_large)) }) else null,
+            keyboardOptions = sentences,
+            keyboardActions = KeyboardActions(onDone = { add() }),
+            label = { Text(stringResource(R.string.entry_new)) },
+        )
+        Button(onClick = add, enabled = text.isNotBlank()) { Text(stringResource(R.string.entry_add)) }
+    }
+}
+
+/**
+ * Changes one text. `current` follows the Sync. [onSave] gets the text that the User saw, and the new one; if another
+ * device changed it meanwhile, the dialog says so and stays open.
+ */
+@Composable
+fun TextDialog(
+    app: AppActions,
+    title: String,
+    label: String,
+    current: String,
+    onSave: suspend (seen: String, text: String) -> TextResult,
+    onDismiss: () -> Unit,
+    onDelete: (() -> Unit)? = null,
+) {
+    var seen by rememberSaveable { mutableStateOf(current) }
+    var text by rememberSaveable { mutableStateOf(current) }
+    var problem by rememberSaveable { mutableStateOf<TextResult?>(null) }
+    var isSaving by remember { mutableStateOf(false) }
+    val save = {
+        if (text.isNotBlank() && !isSaving) {
+            isSaving = true
+            app.scope.launch {
+                val result = onSave(seen, text)
+                isSaving = false
+                if (result == TextResult.SAVED) onDismiss() else problem = result
+            }
+        }
+    }
+    // The User sees the other text now, so the next attempt may replace it.
+    if (problem == TextResult.CHANGED_MEANWHILE) seen = current
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            OutlinedTextField(
+                value = text,
+                onValueChange = { text = it },
+                modifier = Modifier.fillMaxWidth(),
+                isError = problem != null,
+                supportingText = {
+                    when (problem) {
+                        TextResult.CHANGED_MEANWHILE -> Text(stringResource(R.string.text_changed_meanwhile, current))
+                        TextResult.TOO_LARGE -> Text(stringResource(R.string.text_too_large))
+                        TextResult.SAVED, null -> Unit
+                    }
+                },
+                keyboardOptions = sentences,
+                keyboardActions = KeyboardActions(onDone = { save() }),
+                label = { Text(label) },
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = save, enabled = text.isNotBlank() && !isSaving) { Text(stringResource(R.string.save)) }
+        },
+        dismissButton = {
+            if (onDelete != null) {
+                TextButton(
+                    onClick = {
+                        onDismiss()
+                        onDelete()
+                    },
+                ) { Text(stringResource(R.string.delete)) }
+            }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
+        },
+    )
+}

@@ -3,9 +3,12 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
 
-    <!-- Only https to the Core (ADR 0014): no cleartext traffic. No backup: no content leaves the device. -->
+    <!-- Only https to the Core (ADR 0014): no cleartext traffic. No backup and no transfer to a new device: content
+         goes only to the Core. -->
     <application
+        android:name=".PrivateCloudApplication"
         android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
         android:label="@string/app_name"
         android:theme="@style/Theme.PrivateCloud"
         android:usesCleartextTraffic="false">

@@ -25,7 +25,12 @@ class AppStartTest {
         val started = flow.start()
         assertEquals(HomeSection.ACCOUNT, started.section)
         val loaded = flow.loaded(started, runBlocking { flow.load(started.address) })
-        val view = flow.overviewLoaded(loaded, runBlocking { Account(server.connection(), sessions).overview() })
+        val view = flow.overviewLoaded(
+            loaded,
+            runBlocking {
+                Account(server.connection(), sessions, LocalItems(memoryDatabase())).overview()
+            },
+        )
 
         assertEquals(HomeSection.SIGN_IN, view.section)
         assertEquals(Failure.SessionEnded, view.signIn.failure)

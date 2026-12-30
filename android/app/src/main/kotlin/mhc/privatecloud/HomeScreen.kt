@@ -23,52 +23,36 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
-import mhc.privatecloud.logic.Account
 import mhc.privatecloud.logic.AccountView
-import mhc.privatecloud.logic.CoreAddress
 import mhc.privatecloud.logic.CoreState
 import mhc.privatecloud.logic.Device
 import mhc.privatecloud.logic.Failure
 import mhc.privatecloud.logic.HomeFlow
 import mhc.privatecloud.logic.HomeSection
 import mhc.privatecloud.logic.HomeView
-import mhc.privatecloud.logic.PasskeyAccess
 import mhc.privatecloud.logic.SetupForm
 import mhc.privatecloud.logic.SignInForm
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
-/** What the home screen starts in a Core; the Activity connects it with the passkeys and the stored Session. */
-class HomeActions(
-    val passkeyAccess: (CoreAddress) -> PasskeyAccess,
-    val account: (CoreAddress) -> Account,
-)
-
 /**
- * The home screen shows the state of the Core. Without a Session it offers the Setup or the sign-in and lets the User
- * change the address of the Core; with a Session it shows the devices. The flow is in [HomeFlow].
+ * Everything about the connection to the Core. Without a Session it is the whole App: the state of the Core, the Setup or
+ * the sign-in, and the address of the Core. With a Session it is the page that shows the devices. The flow is in [HomeFlow].
  */
 @Composable
-fun HomeScreen(flow: HomeFlow, actions: HomeActions) {
-    // After a rotation the typed address and the name stay; Setup Code and Recovery Code are not kept.
-    var view by rememberSaveable(
-        saver = listSaver<MutableState<HomeView>, String>(
-            save = { listOf(it.value.addressInput, it.value.setup.name) },
-            restore = { (addressInput, name) ->
-                mutableStateOf(flow.setupNameChanged(flow.addressChanged(flow.start(), addressInput), name))
-            },
-        ),
-    ) { mutableStateOf(flow.start()) }
+fun HomeScreen(viewState: MutableState<HomeView>, app: AppActions, waitingCount: Int) {
+    var view by viewState
+    val flow = app.flow
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(view.address, view.refreshCount) {
@@ -80,7 +64,7 @@ fun HomeScreen(flow: HomeFlow, actions: HomeActions) {
     LaunchedEffect(view.address, view.refreshCount, view.isSignedIn) {
         val address = view.address
         if (view.isSignedIn && address != null) {
-            val overview = actions.account(address).overview()
+            val overview = app.account(address).overview()
             view = flow.overviewLoaded(view, overview)
         }
     }
@@ -103,16 +87,12 @@ fun HomeScreen(flow: HomeFlow, actions: HomeActions) {
                         account = view.account,
                         onSignOutDevice = { id ->
                             scope.launch {
-                                val result = actions.account(address).signOutDevice(id)
+                                val result = app.account(address).signOutDevice(id)
                                 view = flow.deviceSignedOut(view, result)
                             }
                         },
-                        onSignOut = {
-                            scope.launch {
-                                val result = actions.account(address).signOut()
-                                view = flow.signedOut(view, result)
-                            }
-                        },
+                        waitingCount = waitingCount,
+                        onSignOut = { app.signOut(viewState, address) },
                     )
                     HomeSection.SETUP -> SetupSection(
                         form = view.setup,
@@ -122,7 +102,7 @@ fun HomeScreen(flow: HomeFlow, actions: HomeActions) {
                             val form = view.setup
                             view = flow.setupStarted(view)
                             scope.launch {
-                                val result = actions.passkeyAccess(address).setUp(form.name, form.code)
+                                val result = app.passkeyAccess(address).setUp(form.name, form.code)
                                 view = flow.setupFinished(view, result)
                             }
                         },
@@ -136,7 +116,7 @@ fun HomeScreen(flow: HomeFlow, actions: HomeActions) {
                             onSignIn = {
                                 view = flow.signInStarted(view)
                                 scope.launch {
-                                    val result = actions.passkeyAccess(address).signIn()
+                                    val result = app.passkeyAccess(address).signIn()
                                     view = flow.signInFinished(view, result)
                                 }
                             },
@@ -146,7 +126,7 @@ fun HomeScreen(flow: HomeFlow, actions: HomeActions) {
                                 val code = view.signIn.code
                                 view = flow.recoveryStarted(view)
                                 scope.launch {
-                                    val result = actions.passkeyAccess(address).recover(code)
+                                    val result = app.passkeyAccess(address).recover(code)
                                     view = flow.recoveryFinished(view, result)
                                 }
                             },
@@ -161,16 +141,24 @@ fun HomeScreen(flow: HomeFlow, actions: HomeActions) {
                     view = view,
                     hasDefault = flow.defaultAddress != null,
                     onChange = { view = flow.addressChanged(view, it) },
-                    onSave = { view = flow.saveAddress(view) },
-                    onUseDefault = { view = flow.useDefaultAddress(view) },
+                    onSave = { view = flow.saveAddress(view, waitingCount) },
+                    onUseDefault = { view = flow.useDefaultAddress(view, waitingCount) },
                 )
+                view.addressWarning?.let { count ->
+                    ConfirmationDialog(
+                        text = pluralStringResource(R.plurals.address_warning, count, count),
+                        confirmation = stringResource(R.string.delete_and_continue),
+                        onConfirm = { view = flow.saveAddress(view, waitingCount) },
+                        onDismiss = { view = flow.addressChanged(view, view.address?.text.orEmpty()) },
+                    )
+                }
             }
         }
     }
 }
 
 @Composable
-private fun FailureText(failure: Failure) {
+fun FailureText(failure: Failure) {
     Text(failureText(failure), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.error)
 }
 
@@ -258,7 +246,7 @@ private fun CodeField(code: String, onCodeChange: (String) -> Unit, enabled: Boo
 
 /** Who is signed in, the devices with their last use, and the sign-out. */
 @Composable
-private fun AccountSection(account: AccountView, onSignOutDevice: (String) -> Unit, onSignOut: () -> Unit) {
+private fun AccountSection(account: AccountView, waitingCount: Int, onSignOutDevice: (String) -> Unit, onSignOut: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         val overview = account.overview
         if (overview == null) {
@@ -269,7 +257,22 @@ private fun AccountSection(account: AccountView, onSignOutDevice: (String) -> Un
             overview.devices.forEach { DeviceRow(it, onSignOutDevice) }
         }
         account.failure?.let { FailureText(it) }
-        OutlinedButton(onClick = onSignOut) { Text(stringResource(R.string.sign_out)) }
+        SignOutButton(waitingCount, onSignOut)
+    }
+}
+
+/** Signing out deletes the Items from this device. If some of them wait for the Sync, the App asks first. */
+@Composable
+private fun SignOutButton(waitingCount: Int, onSignOut: () -> Unit) {
+    var isAsking by rememberSaveable { mutableStateOf(false) }
+    OutlinedButton(onClick = { if (waitingCount > 0) isAsking = true else onSignOut() }) { Text(stringResource(R.string.sign_out)) }
+    if (isAsking) {
+        ConfirmationDialog(
+            text = pluralStringResource(R.plurals.sign_out_warning, waitingCount, waitingCount),
+            confirmation = stringResource(R.string.sign_out_anyway),
+            onConfirm = onSignOut,
+            onDismiss = { isAsking = false },
+        )
     }
 }
 

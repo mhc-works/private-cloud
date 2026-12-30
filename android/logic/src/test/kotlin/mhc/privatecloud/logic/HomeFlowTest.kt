@@ -58,16 +58,16 @@ class HomeFlowTest {
         assertEquals(CoreState.NoAddress, view.state)
         assertEquals(HomeSection.NONE, view.section)
         assertEquals(CoreState.NoAddress, runBlocking { flowWithoutDefault.load(view.address) })
-        assertEquals(view, flowWithoutDefault.useDefaultAddress(view))
+        assertEquals(view, flowWithoutDefault.useDefaultAddress(view, waitingCount = 0))
 
-        val saved = flowWithoutDefault.saveAddress(flowWithoutDefault.addressChanged(view, "core.example.org"))
+        val saved = flowWithoutDefault.saveAddress(flowWithoutDefault.addressChanged(view, "core.example.org"), waitingCount = 0)
         assertEquals(otherAddress, saved.address)
     }
 
     @Test
     fun `a valid address is stored in its normal form and checked`() {
         val before = flow.start()
-        val view = flow.saveAddress(flow.addressChanged(before, " https://Core.Example.org/ "))
+        val view = flow.saveAddress(flow.addressChanged(before, " https://Core.Example.org/ "), waitingCount = 0)
 
         assertEquals(otherAddress, addresses.address)
         assertEquals(otherAddress, view.address)
@@ -78,7 +78,7 @@ class HomeFlowTest {
 
     @Test
     fun `an invalid address names the problem and stores nothing`() {
-        val view = flow.saveAddress(flow.addressChanged(flow.start(), "http://core.example.org"))
+        val view = flow.saveAddress(flow.addressChanged(flow.start(), "http://core.example.org"), waitingCount = 0)
 
         assertNull(addresses.address)
         assertEquals(defaultAddress, view.address)
@@ -90,7 +90,8 @@ class HomeFlowTest {
     @Test
     fun `the default address replaces the stored one`() {
         addresses.address = otherAddress
-        val view = flow.useDefaultAddress(flow.saveAddress(flow.addressChanged(flow.start(), "broken/path")))
+        val invalid = flow.saveAddress(flow.addressChanged(flow.start(), "broken/path"), waitingCount = 0)
+        val view = flow.useDefaultAddress(invalid, waitingCount = 0)
 
         assertEquals(defaultAddress, addresses.address)
         assertEquals(defaultAddress, view.address)
@@ -102,7 +103,7 @@ class HomeFlowTest {
 
     @Test
     fun `another address forgets the Session of the previous Core`() {
-        val view = flow.saveAddress(flow.addressChanged(signedIn(), "core.example.org"))
+        val view = flow.saveAddress(flow.addressChanged(signedIn(), "core.example.org"), waitingCount = 0)
 
         assertNull(sessions.token)
         assertEquals(HomeSection.SIGN_IN, flow.loaded(view, setupCompleted).section)
@@ -110,8 +111,24 @@ class HomeFlowTest {
     }
 
     @Test
+    fun `another address warns first if changes still wait for the Sync`() {
+        val typed = flow.addressChanged(signedIn(), "core.example.org")
+        val warned = flow.saveAddress(typed, waitingCount = 2)
+
+        assertEquals(typed.copy(addressWarning = 2), warned)
+        assertEquals("token", sessions.token)
+        assertEquals(typed, flow.addressChanged(warned, typed.addressInput), "the User keeps the old address")
+
+        val agreed = flow.saveAddress(warned, waitingCount = 2)
+        assertEquals(otherAddress, agreed.address)
+        assertNull(agreed.addressWarning)
+        assertNull(sessions.token)
+        assertNull(flow.useDefaultAddress(signedIn(), waitingCount = 2).addressWarning, "the same address deletes nothing")
+    }
+
+    @Test
     fun `the same address keeps the Session`() {
-        val view = flow.useDefaultAddress(signedIn())
+        val view = flow.useDefaultAddress(signedIn(), waitingCount = 0)
 
         assertEquals("token", sessions.token)
         assertTrue(view.isSignedIn)
@@ -146,8 +163,8 @@ class HomeFlowTest {
             flow.recoveryStarted(loaded(setupCompleted)),
         )
         for (view in started.map { flow.addressChanged(it, "core.example.org") }) {
-            assertEquals(view, flow.saveAddress(view))
-            assertEquals(view, flow.useDefaultAddress(view))
+            assertEquals(view, flow.saveAddress(view, waitingCount = 0))
+            assertEquals(view, flow.useDefaultAddress(view, waitingCount = 0))
         }
         assertEquals(defaultAddress, addresses.address)
     }
@@ -270,6 +287,18 @@ class HomeFlowTest {
             assertEquals(AccountView(), view.account)
             assertEquals(Failure.SessionEnded, view.signIn.failure)
         }
+    }
+
+    @Test
+    fun `a Sync that finds the Session ended leads to the sign-in`() {
+        val before = signedIn()
+        assertEquals(before, flow.syncFinished(before))
+
+        sessions.token = null
+        val view = flow.syncFinished(before)
+        assertEquals(HomeSection.SIGN_IN, flow.loaded(view, setupCompleted).section)
+        assertEquals(Failure.SessionEnded, view.signIn.failure)
+        assertEquals(view, flow.syncFinished(view))
     }
 
     @Test

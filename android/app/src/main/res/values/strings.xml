@@ -51,6 +51,71 @@
     <string name="device_sign_out">Sign out</string>
     <string name="sign_out">Sign out on this device</string>
 
+    <string name="area_today">Today</string>
+    <string name="area_checklists">Checklists</string>
+    <string name="path_separator" translatable="false">›</string>
+    <string name="cancel">Cancel</string>
+    <string name="save">Save</string>
+    <string name="delete">Delete</string>
+    <string name="delete_and_continue">Delete and continue</string>
+    <string name="account_open">Devices and sign-out</string>
+    <string name="today_recent">Edited last</string>
+    <string name="today_empty">Nothing here yet. Create your first checklist under “Checklists”.</string>
+
+    <string name="sync_now">Sync now</string>
+    <string name="sync_running">Syncing …</string>
+    <string name="sync_done">Everything is synced.</string>
+    <plurals name="sync_waiting">
+        <item quantity="one">%1$d checklist is waiting for the sync.</item>
+        <item quantity="other">%1$d checklists are waiting for the sync.</item>
+    </plurals>
+    <plurals name="sign_out_warning">
+        <item quantity="one">%1$d checklist has changes that the Core does not have yet. Signing out deletes them for good.</item>
+        <item quantity="other">%1$d checklists have changes that the Core does not have yet. Signing out deletes them for good.</item>
+    </plurals>
+    <string name="sign_out_anyway">Delete and sign out</string>
+    <plurals name="address_warning">
+        <item quantity="one">%1$d checklist on this device has changes that its Core does not have yet. Another address deletes them for good.</item>
+        <item quantity="other">%1$d checklists on this device have changes that their Core does not have yet. Another address deletes them for good.</item>
+    </plurals>
+    <string name="owner_checking">Checking whose data is on this device …</string>
+    <plurals name="owner_other_user">
+        <item quantity="one">Somebody else used this device before. %1$d checklist of theirs has changes that the Core does not have yet. If you continue, they are deleted for good. If you sign out, they stay for that User.</item>
+        <item quantity="other">Somebody else used this device before. %1$d checklists of theirs have changes that the Core does not have yet. If you continue, they are deleted for good. If you sign out, they stay for that User.</item>
+    </plurals>
+    <string name="try_again">Try again</string>
+
+    <string name="checklists_empty">No checklists yet.</string>
+    <string name="checklist_new">New checklist</string>
+    <string name="checklist_title">Title</string>
+    <string name="checklist_progress">%1$d of %2$d checked</string>
+    <string name="checklist_waiting">Waiting for the sync</string>
+    <string name="checklist_conflict">Changed differently on two devices. The Core keeps all versions; this App cannot let you choose yet.</string>
+    <string name="checklist_conflict_short">Changed differently on two devices</string>
+    <string name="checklist_unreadable">This checklist needs a newer version of the App.</string>
+    <string name="checklist_missing">This checklist does not exist any more.</string>
+    <string name="checklist_no_entries">No entries yet.</string>
+    <string name="checklist_more">More</string>
+    <string name="checklist_rename">Rename</string>
+    <string name="checklist_reorder">Reorder</string>
+    <string name="checklist_reorder_done">Done reordering</string>
+    <string name="checklist_reset">Reset check marks</string>
+    <string name="checklist_reset_question">Remove all check marks of this checklist?</string>
+    <string name="checklist_reset_confirm">Reset</string>
+    <string name="checklist_delete">Delete checklist</string>
+    <string name="checklist_delete_question">Delete “%1$s” on all your devices?</string>
+    <string name="checklist_delete_unreadable_question">Delete this checklist on all your devices?</string>
+    <string name="entry_new">New entry</string>
+    <string name="entry_add">Add</string>
+    <string name="entry_edit">Edit entry</string>
+    <string name="entry_text">Text</string>
+    <!-- %1$s is the text of the entry. -->
+    <string name="entry_edit_named">Edit %1$s</string>
+    <string name="entry_move_up">Move %1$s up</string>
+    <string name="entry_move_down">Move %1$s down</string>
+    <string name="text_changed_meanwhile">Another device changed this to “%1$s” in the meantime. Save again to replace it.</string>
+    <string name="text_too_large">The checklist would become too large.</string>
+
     <string name="address_title">Address of the Core</string>
     <string name="address_label">Host, e.g. core.example.org</string>
     <string name="address_save">Save</string>
@@ -93,6 +158,8 @@
     <string name="failure_session_not_stored_sign_in">This device could not store the Session. Please sign in again.</string>
     <string name="failure_session_not_stored_recovery">The new passkey is registered, but this device could not store the Session; please sign in with the new passkey.</string>
     <string name="failure_session_ended">The Session of this device is no longer valid: signed out, ended on another device, or not used for 90 days. Please sign in again with the passkey.</string>
+    <string name="failure_change_rejected">The Core did not accept a change. It stays on this device, and the App sends it again with the next sync.</string>
+    <string name="failure_storage_failed">This device could not store the data. Is its storage full?</string>
 
     <string name="passkey_problem_no_provider">No password manager for passkeys is set up on this device. Please choose one in the settings under “Passwords, passkeys &amp; accounts” and set a screen lock.</string>
     <string name="passkey_problem_no_passkey">This device has no passkey for this Core. Is the password manager with the passkey signed in here?</string>

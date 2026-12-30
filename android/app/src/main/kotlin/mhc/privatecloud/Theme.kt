@@ -55,6 +55,12 @@ private fun ColorScheme.with(
     onBackground = Color(onBackground),
     surface = Color(background),
     onSurface = Color(onBackground),
+    onSurfaceVariant = Color(onBackground),
+    // Navigation bar, dialogs and menus.
+    surfaceContainer = Color(background),
+    surfaceContainerHigh = Color(background),
+    secondaryContainer = Color(primary),
+    onSecondaryContainer = Color(onPrimary),
     error = Color(error),
 )
 

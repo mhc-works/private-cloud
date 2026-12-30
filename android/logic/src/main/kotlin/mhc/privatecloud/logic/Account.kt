@@ -23,7 +23,7 @@ sealed interface AccountResult<out T> {
 }
 
 /** Everything the App does with the Session of this device. If the Core answers 401, the token is forgotten. */
-class Account(private val core: CoreConnection, private val sessions: SessionStore) {
+class Account(private val core: CoreConnection, private val sessions: SessionStore, private val items: LocalItems) {
     /** Loads the User and the devices, and thereby checks the Session. */
     suspend fun overview(): AccountResult<Overview> = when (val user = request { it.getMe() }) {
         is AccountResult.Ok -> request { api ->
@@ -42,20 +42,37 @@ class Account(private val core: CoreConnection, private val sessions: SessionSto
         return if (result == AccountResult.Failed(Failure.Rejected(ErrorCode.UNKNOWN_SESSION))) AccountResult.Ok(Unit) else result
     }
 
-    /** Signs out this device: the Core ends the Session, then the App forgets the token. */
-    suspend fun signOut(): AccountResult<Unit> =
-        request { it.signOut() }.also { if (it is AccountResult.Ok) sessions.clear() }
+    /**
+     * Signs out this device: the Core ends the Session, then the App forgets the token and deletes the Items of the User,
+     * also those that wait for the Sync. Without an answer of the Core everything stays.
+     */
+    suspend fun signOut(): AccountResult<Unit> {
+        val token = sessions.read() ?: return AccountResult.SessionEnded
+        val result = request { it.signOut() }
+        if (result !is AccountResult.Failed) {
+            items.deleteAllOf(fingerprint(token))
+            sessions.clear()
+        }
+        return result
+    }
 
     private suspend fun <T> request(call: (DefaultApi) -> T): AccountResult<T> {
         val token = sessions.read() ?: return AccountResult.SessionEnded
-        return when (val answer = core.request(token, call)) {
-            is CoreAnswer.Ok -> AccountResult.Ok(answer.value)
-            is CoreAnswer.Failed -> if (answer.status == HTTP_UNAUTHORIZED) {
-                sessions.clear()
-                AccountResult.SessionEnded
-            } else {
-                AccountResult.Failed(answer.failure)
-            }
-        }
+        return core.requestWithSession(token, sessions, call)
+    }
+}
+
+/** Calls the Core with a Session. If the Core answers 401, the token is forgotten, unless a new Session replaced it meanwhile. */
+internal suspend fun <T> CoreConnection.requestWithSession(
+    token: String,
+    sessions: SessionStore,
+    call: (DefaultApi) -> T,
+): AccountResult<T> = when (val answer = request(token, call)) {
+    is CoreAnswer.Ok -> AccountResult.Ok(answer.value)
+    is CoreAnswer.Failed -> if (answer.status == HTTP_UNAUTHORIZED) {
+        if (sessions.read() == token) sessions.clear()
+        AccountResult.SessionEnded
+    } else {
+        AccountResult.Failed(answer.failure)
     }
 }
