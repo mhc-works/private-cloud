@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Two devices against the real Core: starts Postgres in Docker, builds and starts the Core, creates a User with two
-# Sessions and runs TwoDevicesTest. Everything is removed at the end. Needs Docker, the Rust toolchain and JDK 17.
+# Sessions and runs TwoDevicesTest, which also sets the database back as after a restore. Everything is removed at the end. Needs Docker, the Rust toolchain and JDK 17.
 # The last line is "OK" or "ERROR: ...".
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -54,7 +54,8 @@ CORE_DATABASE_URL="postgres://core:$password@$database_address/postgres" CORE_LI
 core_pid=$!
 wait_for "the Core" curl -sf --max-time 5 "http://127.0.0.1:$port/status"
 
-if ! (cd android && TEST_CORE_URL="http://127.0.0.1:$port" ./gradlew --no-daemon -q :logic:twoDevicesTest); then
+if ! (cd android && TEST_CORE_URL="http://127.0.0.1:$port" TEST_DATABASE_CONTAINER="$container" \
+  ./gradlew --no-daemon -q :logic:twoDevicesTest); then
   tail -20 "$core_log"
   fail "the test with two devices failed (see the lines above)"
 fi
