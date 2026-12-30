@@ -59,6 +59,16 @@ class ChecklistsTest {
         assertEquals(1, items.waitingCount.first(), "the Core learns of the deletion")
     }
 
+    // The user interface shows checked entries below the open ones, but only there.
+    @Test
+    fun `checking an entry keeps its place`() = runBlocking {
+        val id = create("a", "b", "c")
+        for (isChecked in listOf(true, false)) {
+            checklists.setChecked(id, entryId(id, "a"), isChecked)
+            assertEquals(listOf("a" to isChecked, "b" to false, "c" to false), checklist(id).entries.map { it.text to it.isChecked })
+        }
+    }
+
     @Test
     fun `the Checklist edited last comes first`() = runBlocking {
         val first = create()

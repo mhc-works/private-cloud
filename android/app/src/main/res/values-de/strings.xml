@@ -92,6 +92,7 @@
     <string name="checklist_unreadable">Diese Checkliste braucht eine neuere Version der App.</string>
     <string name="checklist_missing">Diese Checkliste gibt es nicht mehr.</string>
     <string name="checklist_no_entries">Noch keine Einträge.</string>
+    <string name="checklist_checked_entries">Abgehakt</string>
     <string name="checklist_more">Mehr</string>
     <string name="checklist_rename">Umbenennen</string>
     <string name="checklist_reorder">Reihenfolge ändern</string>
