@@ -10,6 +10,7 @@ object DesignTokens {
         const val ON_BACKGROUND = 0xFF1B1C1EL
         const val ERROR = 0xFFB3261EL
         const val OK = 0xFF1B6B3AL
+        const val WARNING = 0xFFB87000L
     }
     object Dark {
         const val PRIMARY = 0xFFA9C7FFL
@@ -18,6 +19,7 @@ object DesignTokens {
         const val ON_BACKGROUND = 0xFFE3E2E6L
         const val ERROR = 0xFFF2B8B5L
         const val OK = 0xFF8FD8A3L
+        const val WARNING = 0xFFF2C063L
     }
     const val FONT_TEXT = "sans-serif"
     const val FONT_HEADING = "sans-serif"

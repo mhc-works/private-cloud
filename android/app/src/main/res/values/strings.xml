@@ -55,6 +55,7 @@
     <string name="area_checklists">Checklists</string>
     <string name="path_separator" translatable="false">›</string>
     <string name="cancel">Cancel</string>
+    <string name="close">Close</string>
     <string name="save">Save</string>
     <string name="delete">Delete</string>
     <string name="delete_and_continue">Delete and continue</string>
@@ -64,7 +65,10 @@
 
     <string name="sync_now">Sync now</string>
     <string name="sync_running">Syncing …</string>
-    <string name="sync_done">Everything is synced.</string>
+    <string name="sync_done">Everything is synced</string>
+    <string name="sync_offline">No connection to the Core</string>
+    <string name="sync_problem">The sync does not work</string>
+    <string name="sync_automatic">The App syncs by itself after each change and when there is a connection again.</string>
     <plurals name="sync_waiting">
         <item quantity="one">%1$d checklist is waiting for the sync.</item>
         <item quantity="other">%1$d checklists are waiting for the sync.</item>

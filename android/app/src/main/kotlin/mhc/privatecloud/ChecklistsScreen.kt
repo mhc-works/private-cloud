@@ -27,13 +27,12 @@ import java.text.Collator
 
 /** The start of the area Checklists: all of them by title. `checklists` is `null` until the database has answered. */
 @Composable
-fun ChecklistsScreen(app: AppActions, checklists: List<Checklist>?, syncLine: @Composable () -> Unit, onOpen: (Page) -> Unit) {
+fun ChecklistsScreen(app: AppActions, checklists: List<Checklist>?, syncIcon: @Composable () -> Unit, onOpen: (Page) -> Unit) {
     var isCreating by rememberSaveable { mutableStateOf(false) }
     val sorted = remember(checklists) { checklists?.sortedWith(compareBy(Collator.getInstance()) { it.title }) }
 
     LazyColumn(contentPadding = PaddingValues(24.dp)) {
-        item { Heading(stringResource(R.string.area_checklists)) }
-        item { syncLine() }
+        item { AreaHeading(stringResource(R.string.area_checklists), syncIcon) }
         item { Button(onClick = { isCreating = true }) { Text(stringResource(R.string.checklist_new)) } }
         if (sorted?.isEmpty() == true) {
             item {

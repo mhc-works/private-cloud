@@ -30,7 +30,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -38,7 +37,6 @@ import androidx.compose.ui.unit.dp
 import mhc.privatecloud.logic.Area
 import mhc.privatecloud.logic.Navigation
 import mhc.privatecloud.logic.Page
-import mhc.privatecloud.logic.SyncResult
 import mhc.privatecloud.logic.SyncStatus
 
 /** The areas of the Superapp with the navigation bar, which stays visible on every page (docs/design.md, Navigation). */
@@ -49,7 +47,7 @@ fun Areas(app: AppActions, status: SyncStatus, waitingCount: Int, account: @Comp
     ) { mutableStateOf(Navigation()) }
     val pageStates = rememberSaveableStateHolder()
     val checklists by remember { app.checklists.all }.collectAsState(initial = null)
-    val syncLine = @Composable { SyncLine(status, waitingCount, onSync = app.sync::request) }
+    val syncIcon = @Composable { SyncStatusIcon(status, waitingCount, onSync = app.sync::request) }
     val open = { page: Page -> navigation = navigation.open(page) }
 
     BackHandler(enabled = navigation.canGoBack) { navigation = navigation.back() }
@@ -72,12 +70,12 @@ fun Areas(app: AppActions, status: SyncStatus, waitingCount: Int, account: @Comp
             // A half-typed text and the place in a list stay while the User is on another page.
             pageStates.SaveableStateProvider(page.toString()) {
                 when (page) {
-                    Page.Today -> TodayScreen(checklists, syncLine, open)
+                    Page.Today -> TodayScreen(checklists, syncIcon, open)
                     Page.Account -> Column {
                         PagePath(Area.TODAY, stringResource(R.string.account_open)) { navigation = navigation.openArea(it) }
                         account()
                     }
-                    Page.AllChecklists -> ChecklistsScreen(app, checklists, syncLine, open)
+                    Page.AllChecklists -> ChecklistsScreen(app, checklists, syncIcon, open)
                     is Page.OneChecklist -> ChecklistScreen(
                         app = app,
                         // Before the first answer of the database the page is empty; `null` would say that the Checklist is gone.
@@ -119,30 +117,18 @@ private fun PagePath(area: Area, title: String, onOpenArea: (Area) -> Unit) {
     }
 }
 
+/** The heading at the start of an area, with the state of the Sync at the edge. */
+@Composable
+fun AreaHeading(text: String, syncIcon: @Composable () -> Unit) {
+    Row(Modifier.padding(bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.weight(1f)) { Heading(text) }
+        syncIcon()
+    }
+}
+
 @Composable
 fun Heading(text: String) {
     Text(text, modifier = Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineMedium)
-}
-
-/** What still waits for the Sync, and why. */
-@Composable
-private fun SyncLine(status: SyncStatus, waitingCount: Int, onSync: () -> Unit) {
-    Column(Modifier.padding(bottom = 12.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            val text = when {
-                waitingCount > 0 -> pluralStringResource(R.plurals.sync_waiting, waitingCount, waitingCount)
-                status.isRunning -> stringResource(R.string.sync_running)
-                else -> when (status.result) {
-                    SyncResult.Done -> stringResource(R.string.sync_done)
-                    // A failure has its own text below; without a Session of this User the areas are closed.
-                    is SyncResult.Failed, SyncResult.OtherUser, SyncResult.NoSession, null -> ""
-                }
-            }
-            Text(text, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-            TextButton(onClick = onSync, enabled = !status.isRunning) { Text(stringResource(R.string.sync_now)) }
-        }
-        (status.result as? SyncResult.Failed)?.let { FailureText(it.failure) }
-    }
 }
 
 /** Asks before something is deleted. */

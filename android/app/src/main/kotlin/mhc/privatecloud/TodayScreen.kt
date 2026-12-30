@@ -19,10 +19,9 @@ private const val RECENT_COUNT = 5
 
 /** The start of the App: the Items edited last. `checklists` is `null` until the database has answered. */
 @Composable
-fun TodayScreen(checklists: List<Checklist>?, syncLine: @Composable () -> Unit, onOpen: (Page) -> Unit) {
+fun TodayScreen(checklists: List<Checklist>?, syncIcon: @Composable () -> Unit, onOpen: (Page) -> Unit) {
     LazyColumn(contentPadding = PaddingValues(24.dp)) {
-        item { Heading(stringResource(R.string.area_today)) }
-        item { syncLine() }
+        item { AreaHeading(stringResource(R.string.area_today), syncIcon) }
         if (checklists?.isEmpty() == true) {
             item { Text(stringResource(R.string.today_empty), style = MaterialTheme.typography.bodyLarge) }
         } else if (checklists != null) {

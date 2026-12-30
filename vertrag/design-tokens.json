@@ -8,7 +8,8 @@
       "background": { "$value": "#FAFAF7" },
       "onBackground": { "$value": "#1B1C1E" },
       "error": { "$value": "#B3261E" },
-      "ok": { "$value": "#1B6B3A" }
+      "ok": { "$value": "#1B6B3A" },
+      "warning": { "$value": "#B87000", "$description": "For icons, too light for text." }
     },
     "dark": {
       "primary": { "$value": "#A9C7FF" },
@@ -16,7 +17,8 @@
       "background": { "$value": "#121316" },
       "onBackground": { "$value": "#E3E2E6" },
       "error": { "$value": "#F2B8B5" },
-      "ok": { "$value": "#8FD8A3" }
+      "ok": { "$value": "#8FD8A3" },
+      "warning": { "$value": "#F2C063" }
     }
   },
   "font": {
