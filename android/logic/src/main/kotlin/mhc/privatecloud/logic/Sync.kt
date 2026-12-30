@@ -1,0 +1,137 @@
+package mhc.privatecloud.logic
+
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import mhc.privatecloud.api.apis.DefaultApi
+import mhc.privatecloud.api.models.PushRequest
+import mhc.privatecloud.api.models.Rejection
+import java.security.MessageDigest
+import java.util.HexFormat
+
+sealed interface SyncResult {
+    /** Core and device have the same state, apart from changes made since then. */
+    data object Done : SyncResult
+
+    /** What the Core does not have yet stays in the queue. */
+    data class Failed(val failure: Failure) : SyncResult
+
+    /** The device still has changes of another User that the Core does not have. The current User has to decide. */
+    data object OtherUser : SyncResult
+
+    /** Nobody is signed in any more. */
+    data object NoSession : SyncResult
+}
+
+/** `result` is that of the last Sync, or `null` before the first. */
+data class SyncStatus(val isRunning: Boolean = false, val result: SyncResult? = null)
+
+/** Exchanges the Items of this device with the Core (ADR 0002). There is one for the whole App. */
+class Sync(
+    private val items: LocalItems,
+    private val addresses: AddressStore,
+    private val sessions: SessionStore,
+    private val connect: (CoreAddress) -> CoreConnection = ::CoreConnection,
+) {
+    private val requests = Channel<Unit>(Channel.CONFLATED)
+    private val mutableStatus = MutableStateFlow(SyncStatus())
+    val status: StateFlow<SyncStatus> = mutableStatus.asStateFlow()
+
+    /** Asks for a Sync. Several requests shortly after each other start one. */
+    fun request() {
+        requests.trySend(Unit)
+    }
+
+    /** Runs the requested Syncs one after the other and never returns. */
+    suspend fun runRequests() {
+        for (request in requests) {
+            delay(COLLECTING_MILLISECONDS)
+            requests.tryReceive()
+            run()
+        }
+    }
+
+    suspend fun run(): SyncResult {
+        mutableStatus.value = status.value.copy(isRunning = true)
+        val result = try {
+            exchange()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: RuntimeException) { // for example, the storage is full; SQLite has another exception on the JVM than on Android
+            SyncResult.Failed(Failure.StorageFailed)
+        }
+        mutableStatus.value = SyncStatus(result = result)
+        return result
+    }
+
+    private suspend fun exchange(): SyncResult {
+        val address = addresses.read() ?: return SyncResult.NoSession
+        val token = sessions.read() ?: return SyncResult.NoSession
+        val session = fingerprint(token)
+        val core = connect(address)
+        if (!items.belongTo(session)) {
+            val user = ask(core, token) { it.getMe() }.valueOr { return it }
+            if (!items.claim(address, user.id, session)) return SyncResult.OtherUser
+        }
+
+        var hasReloaded = false
+        while (true) {
+            val rejections = push(core, token, session).valueOr { return it }
+            val since = items.lastChange(session) ?: return SyncResult.NoSession
+            val page = ask(core, token) { it.listChanges(since) }.valueOr { return it }
+            if (page.reloadRequired || Rejection.UNKNOWN_PARENT in rejections) {
+                if (hasReloaded) return SyncResult.Failed(Failure.UnexpectedAnswer(address.text))
+                hasReloaded = true
+                items.reload(session) ?: return SyncResult.NoSession
+                continue
+            }
+            // Without progress the Core would be asked forever.
+            if (page.hasMore && page.lastChange <= since) return SyncResult.Failed(Failure.UnexpectedAnswer(address.text))
+            items.store(session, page) ?: return SyncResult.NoSession
+            if (page.hasMore) continue
+            return if (rejections.isEmpty()) SyncResult.Done else SyncResult.Failed(Failure.ChangeRejected)
+        }
+    }
+
+    /** Sends the whole queue once, in several requests if necessary. */
+    private suspend fun push(core: CoreConnection, token: String, session: String): Answer<Set<Rejection?>> {
+        val rejections = mutableSetOf<Rejection?>()
+        var lastNumber = 0L
+        while (true) {
+            val batch = items.startSending(session, after = lastNumber) ?: return Answer.Stop(SyncResult.NoSession)
+            if (batch.revisions.isEmpty()) return Answer.Value(rejections)
+            val response = ask(core, token) { it.pushRevisions(PushRequest(batch.revisions)) }.valueOr { return Answer.Stop(it) }
+            rejections += items.finishSending(session, response.results) ?: return Answer.Stop(SyncResult.NoSession)
+            lastNumber = batch.lastNumber
+        }
+    }
+
+    private sealed interface Answer<out T> {
+        data class Value<T>(val value: T) : Answer<T>
+        data class Stop(val result: SyncResult) : Answer<Nothing>
+    }
+
+    private inline fun <T> Answer<T>.valueOr(stop: (SyncResult) -> Nothing): T = when (this) {
+        is Answer.Value -> value
+        is Answer.Stop -> stop(result)
+    }
+
+    private suspend fun <T> ask(core: CoreConnection, token: String, call: (DefaultApi) -> T): Answer<T> =
+        when (val result = core.requestWithSession(token, sessions, call)) {
+            is AccountResult.Ok -> Answer.Value(result.value)
+            is AccountResult.Failed -> Answer.Stop(SyncResult.Failed(result.failure))
+            AccountResult.SessionEnded -> Answer.Stop(SyncResult.NoSession)
+        }
+
+    private companion object {
+        /** Collects quick taps into one Sync: nginx in front of the Core takes only 10 requests per second. */
+        const val COLLECTING_MILLISECONDS = 500L
+    }
+}
+
+/** Names a Session without revealing its token. The token is random, so a hash is enough. */
+internal fun fingerprint(token: String): String =
+    HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(token.toByteArray()))

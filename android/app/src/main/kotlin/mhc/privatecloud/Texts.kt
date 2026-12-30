@@ -55,6 +55,8 @@ fun failureText(failure: Failure): String = when (failure) {
         },
     )
     Failure.SessionEnded -> stringResource(R.string.failure_session_ended)
+    Failure.ChangeRejected -> stringResource(R.string.failure_change_rejected)
+    Failure.StorageFailed -> stringResource(R.string.failure_storage_failed)
 }
 
 @StringRes

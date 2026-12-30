@@ -1,5 +1,9 @@
 package mhc.privatecloud.logic
 
+import androidx.room.Room
+import androidx.room.RoomDatabase
+import androidx.sqlite.driver.bundled.BundledSQLiteDriver
+import kotlinx.coroutines.Dispatchers
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -7,6 +11,7 @@ import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
+import java.io.File
 import java.util.concurrent.TimeUnit
 
 /** The address that the failures name in the tests. The passkeys belong to its host, without the port. */
@@ -69,3 +74,11 @@ internal class TestDevice(private val answer: PasskeyAnswer) : Passkeys {
 }
 
 internal fun address(text: String) = checkNotNull(CoreAddress.parse(text))
+
+/** The real database of the App; only the SQLite library is another one than on Android. */
+internal fun memoryDatabase(): ItemDatabase = Room.inMemoryDatabaseBuilder<ItemDatabase>().openForTest()
+
+internal fun fileDatabase(file: File): ItemDatabase = Room.databaseBuilder<ItemDatabase>(file.path).openForTest()
+
+private fun RoomDatabase.Builder<ItemDatabase>.openForTest() =
+    setDriver(BundledSQLiteDriver()).setQueryCoroutineContext(Dispatchers.IO).build()

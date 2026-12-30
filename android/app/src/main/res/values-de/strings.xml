@@ -45,6 +45,69 @@
     <string name="device_sign_out">Abmelden</string>
     <string name="sign_out">Auf diesem Gerät abmelden</string>
 
+    <string name="area_today">Heute</string>
+    <string name="area_checklists">Checklisten</string>
+    <string name="cancel">Abbrechen</string>
+    <string name="save">Speichern</string>
+    <string name="delete">Löschen</string>
+    <string name="delete_and_continue">Löschen und fortfahren</string>
+    <string name="account_open">Geräte und Abmelden</string>
+    <string name="today_recent">Zuletzt bearbeitet</string>
+    <string name="today_empty">Hier ist noch nichts. Lege unter „Checklisten“ deine erste Checkliste an.</string>
+
+    <string name="sync_now">Jetzt abgleichen</string>
+    <string name="sync_running">Abgleich läuft …</string>
+    <string name="sync_done">Alles ist abgeglichen.</string>
+    <plurals name="sync_waiting">
+        <item quantity="one">%1$d Checkliste wartet auf den Abgleich.</item>
+        <item quantity="other">%1$d Checklisten warten auf den Abgleich.</item>
+    </plurals>
+    <plurals name="sign_out_warning">
+        <item quantity="one">%1$d Checkliste hat Änderungen, die der Core noch nicht hat. Beim Abmelden werden sie endgültig gelöscht.</item>
+        <item quantity="other">%1$d Checklisten haben Änderungen, die der Core noch nicht hat. Beim Abmelden werden sie endgültig gelöscht.</item>
+    </plurals>
+    <string name="sign_out_anyway">Löschen und abmelden</string>
+    <plurals name="address_warning">
+        <item quantity="one">%1$d Checkliste auf diesem Gerät hat Änderungen, die ihr Core noch nicht hat. Eine andere Adresse löscht sie endgültig.</item>
+        <item quantity="other">%1$d Checklisten auf diesem Gerät haben Änderungen, die ihr Core noch nicht hat. Eine andere Adresse löscht sie endgültig.</item>
+    </plurals>
+    <string name="owner_checking">Prüfe, wem die Daten auf diesem Gerät gehören …</string>
+    <plurals name="owner_other_user">
+        <item quantity="one">Vorher hat jemand anderes dieses Gerät genutzt. %1$d Checkliste dieser Person hat Änderungen, die der Core noch nicht hat. Wenn du fortfährst, werden sie endgültig gelöscht. Wenn du dich abmeldest, bleiben sie für diese Person erhalten.</item>
+        <item quantity="other">Vorher hat jemand anderes dieses Gerät genutzt. %1$d Checklisten dieser Person haben Änderungen, die der Core noch nicht hat. Wenn du fortfährst, werden sie endgültig gelöscht. Wenn du dich abmeldest, bleiben sie für diese Person erhalten.</item>
+    </plurals>
+    <string name="try_again">Erneut versuchen</string>
+
+    <string name="checklists_empty">Noch keine Checklisten.</string>
+    <string name="checklist_new">Neue Checkliste</string>
+    <string name="checklist_title">Titel</string>
+    <string name="checklist_progress">%1$d von %2$d abgehakt</string>
+    <string name="checklist_waiting">Wartet auf den Abgleich</string>
+    <string name="checklist_conflict">Auf zwei Geräten verschieden geändert. Der Core bewahrt alle Fassungen auf; auswählen kannst du in dieser App noch nicht.</string>
+    <string name="checklist_conflict_short">Auf zwei Geräten verschieden geändert</string>
+    <string name="checklist_unreadable">Diese Checkliste braucht eine neuere Version der App.</string>
+    <string name="checklist_missing">Diese Checkliste gibt es nicht mehr.</string>
+    <string name="checklist_no_entries">Noch keine Einträge.</string>
+    <string name="checklist_more">Mehr</string>
+    <string name="checklist_rename">Umbenennen</string>
+    <string name="checklist_reorder">Reihenfolge ändern</string>
+    <string name="checklist_reorder_done">Reihenfolge fertig</string>
+    <string name="checklist_reset">Häkchen zurücksetzen</string>
+    <string name="checklist_reset_question">Alle Häkchen dieser Checkliste entfernen?</string>
+    <string name="checklist_reset_confirm">Zurücksetzen</string>
+    <string name="checklist_delete">Checkliste löschen</string>
+    <string name="checklist_delete_question">„%1$s“ auf allen deinen Geräten löschen?</string>
+    <string name="checklist_delete_unreadable_question">Diese Checkliste auf allen deinen Geräten löschen?</string>
+    <string name="entry_new">Neuer Eintrag</string>
+    <string name="entry_add">Hinzufügen</string>
+    <string name="entry_edit">Eintrag bearbeiten</string>
+    <string name="entry_text">Text</string>
+    <string name="entry_edit_named">%1$s bearbeiten</string>
+    <string name="entry_move_up">%1$s nach oben</string>
+    <string name="entry_move_down">%1$s nach unten</string>
+    <string name="text_changed_meanwhile">Ein anderes Gerät hat das inzwischen in „%1$s“ geändert. Speichere noch einmal, um es zu ersetzen.</string>
+    <string name="text_too_large">Die Checkliste würde zu groß.</string>
+
     <string name="address_title">Adresse des Core</string>
     <string name="address_label">Host, z. B. core.example.org</string>
     <string name="address_save">Speichern</string>
@@ -88,6 +151,8 @@
     <string name="failure_session_not_stored_sign_in">Dieses Gerät konnte die Session nicht speichern. Bitte erneut anmelden.</string>
     <string name="failure_session_not_stored_recovery">Der neue Passkey ist registriert, aber dieses Gerät konnte die Session nicht speichern; bitte mit dem neuen Passkey anmelden.</string>
     <string name="failure_session_ended">Die Session dieses Geräts gilt nicht mehr: abgemeldet, auf einem anderen Gerät beendet oder 90 Tage nicht genutzt. Bitte erneut mit dem Passkey anmelden.</string>
+    <string name="failure_change_rejected">Der Core hat eine Änderung nicht angenommen. Sie bleibt auf diesem Gerät, und die App sendet sie beim nächsten Abgleich erneut.</string>
+    <string name="failure_storage_failed">Dieses Gerät konnte die Daten nicht speichern. Ist der Speicher voll?</string>
 
     <string name="passkey_problem_no_provider">Auf diesem Gerät ist kein Passwortmanager für Passkeys eingerichtet. Bitte in den Einstellungen unter „Passwörter, Passkeys und Konten“ einen wählen und eine Bildschirmsperre setzen.</string>
     <string name="passkey_problem_no_passkey">Auf diesem Gerät gibt es keinen Passkey für diesen Core. Ist der Passwortmanager mit dem Passkey hier angemeldet?</string>
