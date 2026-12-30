@@ -23,6 +23,8 @@ const ADMIN_ROLE: &str = "postgres";
 pub const LOGIN_ROLE: &str = "core_login";
 /// Login role that lacks the right to switch to the restricted role.
 const LOGIN_ROLE_WITHOUT_SWITCH: &str = "core_login_without_switch";
+/// Login role of the service of the Backup; a migration creates it.
+const BACKUP_ROLE: &str = "core_backup";
 const PASSWORD: &str = "only-for-tests";
 const MIGRATED_TEMPLATE: &str = "migrated_template";
 
@@ -104,7 +106,7 @@ async fn published_port(container: &str) -> Option<u16> {
     address.trim().rsplit(':').next()?.parse().ok()
 }
 
-fn next_number() -> u32 {
+pub fn next_number() -> u32 {
     NEXT_DATABASE.fetch_add(1, Ordering::Relaxed)
 }
 
@@ -123,6 +125,7 @@ async fn server() -> &'static Server {
                 &format!(
                     "CREATE ROLE {LOGIN_ROLE} LOGIN PASSWORD '{PASSWORD}';
                      CREATE ROLE {LOGIN_ROLE_WITHOUT_SWITCH} LOGIN PASSWORD '{PASSWORD}';
+                     ALTER ROLE {BACKUP_ROLE} LOGIN PASSWORD '{PASSWORD}';
                      GRANT core_user TO {LOGIN_ROLE} WITH INHERIT FALSE, SET TRUE;
                      GRANT core_user TO {LOGIN_ROLE_WITHOUT_SWITCH} WITH INHERIT TRUE, SET FALSE;"
                 ),
@@ -164,6 +167,35 @@ impl TestDatabase {
         }
     }
 
+    /// Deletes the database with all data and sets up an empty Core in its place.
+    pub async fn replace_with_empty_core(&self) {
+        let options: PgConnectOptions = self.admin_url().parse().unwrap();
+        let mut admin = options.database(ADMIN_ROLE).connect().await.unwrap();
+        let name = &self.name;
+        execute(&mut admin, &format!("DROP DATABASE {name} WITH (FORCE)")).await;
+        execute(
+            &mut admin,
+            &format!("CREATE DATABASE {name} TEMPLATE {MIGRATED_TEMPLATE}"),
+        )
+        .await;
+    }
+
+    /// New connections fail from now on.
+    pub async fn close(&self) {
+        let options: PgConnectOptions = self.admin_url().parse().unwrap();
+        let mut admin = options.database(ADMIN_ROLE).connect().await.unwrap();
+        execute(
+            &mut admin,
+            &format!("ALTER DATABASE {} ALLOW_CONNECTIONS false", self.name),
+        )
+        .await;
+    }
+
+    pub async fn database_names(&self) -> Vec<String> {
+        self.fetch_as_admin("SELECT array_agg(datname::text) FROM pg_database")
+            .await
+    }
+
     fn url(&self, role: &str, password: &str) -> String {
         format!(
             "postgres://{role}:{password}@{}:{}/{}",
@@ -183,6 +215,10 @@ impl TestDatabase {
 
     pub fn login_url(&self) -> String {
         self.url(LOGIN_ROLE, PASSWORD)
+    }
+
+    pub fn backup_url(&self) -> String {
+        self.url(BACKUP_ROLE, PASSWORD)
     }
 
     pub fn login_url_without_switch(&self) -> String {

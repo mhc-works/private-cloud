@@ -73,8 +73,15 @@ class SyncTest {
 
     private fun accepted(revisions: List<JsonObject>) = answer(revisions)
 
-    private fun changes(items: String = "", lastChange: Int = 1, hasMore: Boolean = false, reload: Boolean = false) =
-        jsonResponse("""{"reload_required":$reload,"items":[$items],"last_change":$lastChange,"has_more":$hasMore,"new_field":1}""")
+    private fun changes(
+        items: String = "",
+        lastChange: Int = 1,
+        hasMore: Boolean = false,
+        reload: Boolean = false,
+        dataState: String = DATA_STATE,
+    ) = jsonResponse(
+        """{"data_state":"$dataState","reload_required":$reload,"items":[$items],"last_change":$lastChange,"has_more":$hasMore,"new_field":1}""",
+    )
 
     private fun item(id: String, title: String, module: String = "checklists", conflicts: String = "") =
         """{"id":"$id","module":"$module","item_type":"checklist","conflicts":[$conflicts],"revision":{"id":"$REVISION_ID",
@@ -333,12 +340,33 @@ class SyncTest {
     }
 
     @Test
+    fun `a restored Core gets everything again although its numbers have caught up`() = runBlocking {
+        changesAnswers += { _ -> changes(item(ITEM_ID, "Trip"), lastChange = 5) }
+        signedIn()
+        val since = mutableListOf<String?>()
+        repeat(3) {
+            changesAnswers += {
+                since += it.requestUrl!!.queryParameter("since")
+                changes(lastChange = 9, dataState = OTHER_DATA_STATE)
+            }
+        }
+
+        assertEquals(SyncResult.Done, sync.run())
+        assertEquals(listOf<String?>("5", "0"), since)
+        assertEquals(REVISION_ID, pushes.single().single().text("id"))
+
+        assertEquals(SyncResult.Done, sync.run())
+        assertEquals("9", since.last(), "the device remembers the new state")
+        assertEquals(1, pushes.size)
+    }
+
+    @Test
     fun `a change between a reload and its sending gets its own Revision`() = runBlocking {
         signedIn()
         changesAnswers += { _ -> changes(item(ITEM_ID, "old")) }
         sync.run()
 
-        items.reload(fingerprint("token"))
+        items.reload(fingerprint("token"), DATA_STATE)
         checklists.rename(ITEM_ID, seen = "old", title = "new")
         assertEquals(SyncResult.Done, sync.run())
 
@@ -394,6 +422,8 @@ class SyncTest {
     private companion object {
         const val ITEM_ID = "00000000-0000-4000-8000-000000000001"
         const val OTHER_ITEM_ID = "00000000-0000-4000-8000-000000000002"
+        const val DATA_STATE = "00000000-0000-4000-8000-0000000000aa"
+        const val OTHER_DATA_STATE = "00000000-0000-4000-8000-0000000000bb"
         const val REVISION_ID = "00000000-0000-4000-8000-0000000000ff"
     }
 }

@@ -1,6 +1,7 @@
 //! The Core of the private cloud: one program with one HTTP API on top of Postgres.
 
 pub mod api;
+mod backup;
 mod ceremony;
 pub mod command;
 mod configuration;

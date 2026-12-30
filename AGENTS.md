@@ -11,7 +11,7 @@ A personal, data-saving Superapp on the Raspberry Pi: a Core (Rust, one HTTP API
 
 ## Parts
 
-- **Core** (`core/`): check with `core/scripts/check.sh`. Image, nginx and smoke test (`deploy/smoke-test.sh`): `deploy/README.md`.
+- **Core** (`core/`): check with `core/scripts/check.sh`. Images, nginx, smoke test (`deploy/smoke-test.sh`) and test of the Backup (`deploy/backup-test.sh`): `deploy/README.md`.
 - **Android App** (`android/`, application ID `com.mhc_works.privatecloud`): check with `android/scripts/check.sh`.
 - **Contract** (`vertrag/`): `openapi.yaml` is generated from the Rust types (ADR 0017), the client of the Android App from it.
 - **Web App** (`web/`, planned): Angular (ADR 0006). The rules for the Android App on texts, languages, error codes, colors and the generated client apply to it too.

@@ -27,7 +27,8 @@ IMAGE_TAG_COMMIT_LENGTH=7 # docker/metadata-action in .github/workflows/core-ima
 COMMITS_TO_SEARCH=50
 PACKAGE_DOWNLOAD_TIMEOUT_SECONDS=30 # only for the network: a killed installation would leave dpkg half configured
 
-database_password_variables=(CORE_DB_ADMIN_PASSWORD CORE_DB_PASSWORD)
+database_password_variables=(CORE_DB_ADMIN_PASSWORD CORE_DB_PASSWORD CORE_DB_BACKUP_PASSWORD)
+BACKUP_USER_ID=70 # postgres in the image of the Backup
 
 # --- Update the clone -----------------------------------------------------------------------------------------------
 # Then start again with the new script; the variable prevents a loop.
@@ -69,6 +70,7 @@ ask() { # variable, regular expression, question; Enter skips it
 domain_regex='([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]*[a-z0-9])?'
 address_regex='([0-9]{1,3}\.){3}[0-9]{1,3}|[0-9A-Fa-f:]*:[0-9A-Fa-f:]*'
 fingerprint_regex='([0-9A-Fa-f]{2}:?){32}'
+backup_folder_regex='/[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+'
 fingerprints_regex=" *$fingerprint_regex *(, *$fingerprint_regex *)*"
 
 if [ -z "${CHECK_ONLY:-}" ] && [ ! -e "$environment_file" ]; then
@@ -106,6 +108,10 @@ if [ -z "${CHECK_ONLY:-}" ]; then
     "Address of the Nginx Proxy Manager in the Docker network $proxy_network, not in the home network"
   ask CORE_ANDROID_CERTIFICATE_FINGERPRINTS "$fingerprints_regex" \
     "SHA-256 fingerprint of the certificate of the Android App (Enter: later)"
+  ask CORE_BACKUP_FOLDER "$backup_folder_regex" \
+    "Folder for the Backup on a USB disk, such as /mnt/private-cloud-backup/disk/private-cloud (Enter: later)"
+  backup_folder=$(configured CORE_BACKUP_FOLDER)
+  if [ -n "$backup_folder" ]; then set_value CORE_BACKUP_MOUNTS "$(dirname "$(dirname "$backup_folder")")"; fi
   if [ -n "$detected_proxy_address" ] && [ "$detected_proxy_address" != "$(configured CORE_PROXY_ADDRESS)" ]; then
     note "WARNING: the Nginx Proxy Manager has the address $detected_proxy_address, not the CORE_PROXY_ADDRESS in .env: correct it there and run this script again"
   fi
@@ -119,8 +125,8 @@ check_format() { # variable, regular expression for the whole value, expectation
 for variable in "${database_password_variables[@]}"; do
   check_format "$variable" '[A-Za-z0-9]+' "only letters and digits, for example from: openssl rand -hex 32"
 done
-[ "$(configured CORE_DB_ADMIN_PASSWORD)" != "$(configured CORE_DB_PASSWORD)" ] \
-  || fail "CORE_DB_ADMIN_PASSWORD and CORE_DB_PASSWORD must differ"
+[ -z "$(for variable in "${database_password_variables[@]}"; do configured "$variable"; done | sort | uniq -d)" ] \
+  || fail "the passwords ${database_password_variables[*]} must differ"
 check_format CORE_DOMAIN "$domain_regex" \
   "a domain in lower case, such as app.example.org"
 check_format CORE_PROXY_ADDRESS "$address_regex" \
@@ -130,6 +136,9 @@ if [ -z "$(configured CORE_ANDROID_CERTIFICATE_FINGERPRINTS)" ]; then
 else
   check_format CORE_ANDROID_CERTIFICATE_FINGERPRINTS "$fingerprints_regex" \
     "SHA-256 fingerprints such as AA:BB:..., separated by commas"
+fi
+if [ -n "$(configured CORE_BACKUP_FOLDER)" ]; then
+  check_format CORE_BACKUP_FOLDER "$backup_folder_regex" "a folder directly on the disk: /<directory>/<mount point>/<folder>"
 fi
 home_network=$(CORE_HOME_NETWORK="$(configured CORE_HOME_NETWORK)" "$deploy_directory/home-network.sh") \
   || fail "the home network is invalid (message above; check CORE_HOME_NETWORK in .env)"
@@ -149,7 +158,7 @@ pull_core_image() { # version -> status 1 if this image does not exist; another 
   local delay message
   for delay in "${RETRY_DELAYS_SECONDS[@]}"; do
     sleep "$delay"
-    message=$(sudo timeout --foreground "$IMAGE_PULL_TIMEOUT" env CORE_VERSION="$1" "${compose[@]:1}" pull --quiet core 2>&1) \
+    message=$(sudo timeout --foreground "$IMAGE_PULL_TIMEOUT" env CORE_VERSION="$1" "${compose[@]:1}" pull --quiet core core_backup 2>&1) \
       && return 0
     if grep -Eqi 'manifest unknown|manifest .*not found|: not found' <<< "$message"; then return 1; fi
     if grep -Eqi 'denied|unauthorized' <<< "$message"; then
@@ -184,6 +193,19 @@ note "version of the Core: $version"
 # --- Start the stack ------------------------------------------------------------------------------------------------
 # Written on every run: after a change of the network (move, new IPv6 prefix) another run is enough.
 printf '%s\n' "$home_network" > "$deploy_directory/nginx/generated/home-network.geo"
+
+# The service of the Backup never creates its folder. The disk can be mounted only when somebody uses it, hence `ls`.
+if [ -n "$backup_folder" ]; then
+  backup_disk=$(dirname "$backup_folder")
+  sudo ls "$backup_disk" >/dev/null 2>&1 || true
+  # A mount point that waits for a missing disk refuses the folder. That must not stop an update of the Core.
+  if mountpoint -q "$backup_disk" \
+    && sudo install -d -m 700 -o "$BACKUP_USER_ID" -g "$BACKUP_USER_ID" "$backup_folder" 2>/dev/null; then
+    note "folder for the Backup: $backup_folder"
+  else
+    note "WARNING: no writable disk is mounted at $backup_disk: the Backup to the disk fails until it is (deploy/README.md, Backup)"
+  fi
+fi
 
 # Loads nginx and Postgres only if they are missing, so an outage of Docker Hub does not stop a deployment.
 start_services() { sudo timeout --foreground "$STACK_START_TIMEOUT" "${compose[@]:1}" up -d "$@"; }

@@ -2,7 +2,7 @@
 
 The Core runs as a container beside Postgres and nginx (ADR 0014, 0015, 0017). In front of them is a Nginx Proxy Manager (NPM), which belongs to another stack. NPM holds ports 80 and 443 and ends TLS. No service of this stack publishes a port.
 
-The CI (`.github/workflows/core-image.yml`) publishes the arm64 image as `ghcr.io/mhc-works/private-cloud-core`. Every state of `main` that changes `core/` gets the tag `sha-<short>`, every Git tag `vX.Y.Z` the tag `X.Y.Z`. The image contains only the Core: no shell, no package manager, no root.
+The CI (`.github/workflows/core-image.yml`) publishes the arm64 images `ghcr.io/mhc-works/private-cloud-core` and `ghcr.io/mhc-works/private-cloud-backup`, always both with the same tag. Every state of `main` that changes `core/` gets the tag `sha-<short>`, every Git tag `vX.Y.Z` the tag `X.Y.Z`. The image of the Core contains only the Core: no shell, no package manager, no root. The image of the [Backup](#backup) is Postgres with restic, curl and the same program, and runs without root too.
 
 `app.example.org` stands for the real domain. The domain and all other private values are only in `deploy/.env`.
 
@@ -10,7 +10,7 @@ The CI (`.github/workflows/core-image.yml`) publishes the arm64 image as `ghcr.i
 
 | File | Purpose |
 | --- | --- |
-| `docker-compose.yml` | The stack. Start order: Postgres, `core_migrate` (migrations), `core_role` (login role, `db/core-role.sql`), Core, nginx |
+| `docker-compose.yml` | The stack. Start order: Postgres, `core_migrate` (migrations), `core_role` (login roles, `db/core-role.sql`), Core and Backup, nginx |
 | `.env.example` | Template for `.env`, with a description of every value |
 | `deploy.sh` | Installation and every update in one command |
 | `home-network.sh` | Prints the home network of the Pi, for `deploy.sh` |
@@ -19,6 +19,7 @@ The CI (`.github/workflows/core-image.yml`) publishes the arm64 image as `ghcr.i
 | `nginx/generated/` | `home-network.geo`, written by `deploy.sh`, not in Git |
 | `fail2ban/`, `logrotate/` | Ban after failed attempts; rotation of the nginx log |
 | `smoke-test.sh` | Starts the whole stack locally and checks it |
+| `backup-test.sh` | Backs up and restores a Core with throw-away data |
 
 ## First start
 
@@ -34,7 +35,7 @@ git clone --filter=blob:none --sparse https://github.com/mhc-works/private-cloud
 cd /opt/private-cloud/repo && git sparse-checkout set deploy
 ```
 
-The data is in `/opt/private-cloud/data` (`postgres/`, `nginx-log/`), never in the clone. The backup must include `/opt/private-cloud/data/postgres`.
+The data is in `/opt/private-cloud/data` (`postgres/`, `nginx-log/`), never in the clone. The [Backup](#backup) needs none of these directories: it takes a dump from Postgres.
 
 ### 2. Install
 
@@ -46,9 +47,9 @@ Run it as a normal user. The script does everything on the Pi:
 
 1. It updates the clone.
 2. It creates `deploy/.env` and generates the passwords. It keeps values that exist; only `CORE_VERSION` changes on every run.
-3. It asks for the domain, the fingerprint of the App and, only if it does not find NPM, the address of NPM in the Docker network. Without the fingerprint it starts too; run it again when you have it.
-4. It pulls the newest published image. For about 15 minutes after a merge that is still the one before. If the image is private, it asks for a GitHub login with a token that has `read:packages`.
-5. It starts the database, runs the migrations and starts the Core and nginx.
+3. It asks for the domain, the fingerprint of the App and, only if it does not find NPM, the address of NPM in the Docker network. It also asks for the folder for the [Backup](#backup); Enter skips that. Without the fingerprint it starts too; run it again when you have it.
+4. It pulls the newest published images. For about 15 minutes after a merge that is still the one before. If an image is private, it asks for a GitHub login with a token that has `read:packages`.
+5. It creates the folder for the Backup if its disk is mounted. Then it starts the database, runs the migrations and starts the Core, the Backup and nginx.
 6. It checks the status and sets up logrotate and fail2ban.
 7. If there is no User yet, it offers a Setup Code. At the first installation answer `n` and do step 3 first.
 
@@ -81,12 +82,15 @@ The same command: `deploy/deploy.sh`. It installs the newest published version w
 | `CORE_DATABASE_URL` | `core` | Postgres URL of the login role `core`. The role is no superuser and has no rights on tables; it may only switch to `core_user` |
 | `CORE_RELYING_PARTY_ID` | `core` | Domain to which the passkeys are bound, from `CORE_DOMAIN` |
 | `CORE_ANDROID_CERTIFICATE_FINGERPRINTS` | `core` | SHA-256 fingerprints of the certificates that sign the Android App, separated by commas. `/.well-known/assetlinks.json` shows them, and the Core accepts passkeys only from these apps |
-| `CORE_MIGRATION_DATABASE_URL` | `core_migrate` | Postgres URL of the role that owns the tables, for `migrate`, `setup-code` and `recovery-code`. The running Core must not have it, so that it cannot issue codes: `serve` refuses to start if the variable is set |
+| `CORE_MIGRATION_DATABASE_URL` | `core_migrate`, `core_restore` | Postgres URL of the role that owns the tables, for `migrate`, `setup-code`, `recovery-code` and `restore`. The running Core must not have it, so that it cannot issue codes: `serve` refuses to start if the variable is set |
+| `CORE_BACKUP_DATABASE_URL` | `core_backup` | Postgres URL of the login role `core_backup`. The role reads everything and writes only the state of the Backup |
+| `CORE_BACKUP_FOLDER` | `core_backup`, `core_restore` | Folder for the Backup on the USB disk. Empty: no disk |
+| `CORE_BACKUP_MOUNTS` | `core_backup`, `core_restore` | The directory above the mount point of the disk. `deploy.sh` derives it from the folder |
 | `CORE_LISTEN_ADDRESS` | not set | Address of the API in the container, default `0.0.0.0:8080` |
 
-Memory limits: Postgres 512 MB, Core 256 MB, nginx 64 MB. `sudo docker stats` shows the use.
+Memory limits: Postgres 512 MB, Core 256 MB, Backup 512 MB, nginx 64 MB. `sudo docker stats` shows the use.
 
-The commands of the Core are `serve`, `migrate`, `setup-code`, `recovery-code <name>` and `healthcheck`. The health check of the image calls `healthcheck`, which asks for `GET /status`. The status is 200 without a database too; the body then says `degraded`.
+The commands of the Core are `serve`, `migrate`, `setup-code`, `recovery-code <name>`, `healthcheck`, `backup` and `restore`. The last two need the image of the Backup. The health check of the image calls `healthcheck`, which asks for `GET /status`. The status is 200 without a database too; the body then says `degraded`.
 
 A Session expires after 90 days without use. `serve` deletes expired Sessions at the start and every hour.
 
@@ -239,6 +243,100 @@ The code is valid for 15 minutes and one use. A new code for the same User repla
 
 A begun Setup or recovery lives only in the memory of the Core, for five minutes. After a restart of the Core, enter the code again.
 
+## Backup
+
+The service `core_backup` backs up the whole database, encrypted with restic (ADR 0018). The Admin turns it on in the Superapp and sets the time, how long Backups are kept, and the targets there. The defaults: every night at 1 o'clock UTC until the Admin sets another time zone, kept for 7 days, 4 weeks and 6 months. All Backups of the last 7 days stay, whatever the settings say. The service makes up for a missed run as soon as it runs again. Once a week it restores the newest Backup from the disk for a trial, once a month the one from the provider.
+
+**Keep the password of the Backup and the access to the provider in the password manager.** The Superapp shows the password only once. Without it nobody can read the Backups, and there is no way to reset it.
+
+Until the page in the Superapp exists (#31), only the API can turn on the Backup. You can prepare the targets already.
+
+### USB disk
+
+The Pi mounts the disk only while the Backup uses it. The folder must be directly on the disk: `/<directory>/<mount point>/<folder>`. Nothing else may be mounted in the directory, because the container of the Backup sees all of it.
+
+1. Find the UUID and the file system of the partition. An existing disk keeps its content; the Backup uses only its own folder.
+
+   ```bash
+   lsblk -o NAME,SIZE,FSTYPE,UUID,MOUNTPOINTS
+   ```
+
+2. Create the mount point and add one line to `/etc/fstab`. Replace `<UUID>` and, if it is not `ext4`, the file system:
+
+   ```bash
+   sudo mkdir -p /mnt/private-cloud-backup/disk
+   ```
+
+   ```
+   UUID=<UUID> /mnt/private-cloud-backup/disk ext4 noauto,nofail,noatime,x-systemd.automount,x-systemd.idle-timeout=10min,x-systemd.device-timeout=30s 0 2
+   ```
+
+   exFAT and NTFS know no owners. Add `uid=70,gid=70,umask=077` to the options there. 70 is the user of the Backup.
+
+3. Turn on the automatic mount and check it. The second command must show the disk:
+
+   ```bash
+   sudo systemctl daemon-reload && sudo systemctl restart local-fs.target
+   ls /mnt/private-cloud-backup/disk && findmnt /mnt/private-cloud-backup/disk
+   ```
+
+4. Run `deploy/deploy.sh`. It asks for the folder, for example `/mnt/private-cloud-backup/disk/private-cloud`, and creates it. If `.env` exists already without the folder, it asks too. Later you change the folder in `.env`.
+
+If the disk is missing, the run fails with `disk_missing`. The service never creates the folder, so it never writes to the system disk instead.
+
+### S3 provider
+
+Any provider with an S3 interface and https works. It gets only encrypted data. Two rules protect the Backups if somebody takes over the Pi:
+
+- **The bucket keeps versions** and deletes them only 30 days after somebody hid or replaced them.
+- **The key may write and delete files, but not delete a version for good**, and it may not change the rules of the bucket.
+
+The rights of the key by their S3 names: `s3:ListBucket` and `s3:GetBucketLocation` for the bucket, `s3:GetObject`, `s3:PutObject` and `s3:DeleteObject` for the files in the folder. Never `s3:DeleteObjectVersion` or `s3:PutLifecycleConfiguration`.
+
+At Backblaze B2:
+
+1. Create a private bucket. Under "Lifecycle Settings" choose "Keep prior versions for this number of days" and enter 30.
+2. Create the key with `b2`, the command-line tool of Backblaze. The web page adds the right `deleteFiles` to every key that may write, and that right deletes versions for good.
+
+   ```bash
+   b2 key create --bucket <bucket> --name-prefix "private-cloud/" private-cloud-backup \
+     listAllBucketNames,listBuckets,listFiles,readFiles,writeFiles
+   ```
+
+   The output is the key ID and the secret key. Store both in the password manager at once.
+3. In the Superapp enter the address (`https://s3.<region>.backblazeb2.com`), the region, the bucket, the folder `private-cloud` and the key.
+
+"Check connection" writes, reads and deletes a small file. It warns if the bucket keeps no versions or if the key can delete them for good. It cannot see whether the rule for 30 days is set. At a provider that is not Backblaze, the rule is a lifecycle rule for noncurrent versions with 30 days.
+
+### Restore
+
+The command needs the clone of this repository, the access to the Backup and its password. Everything it asks for goes through the keyboard. Never put a password into the command.
+
+**On a new or empty Pi:**
+
+1. Do [the first start](#first-start) up to `deploy.sh`. **Use the same domain as before**: the passkeys are bound to it. Answer `n` to the question about a Setup Code. For a Backup on the USB disk, [mount the disk](#usb-disk) before that and enter the same folder.
+2. Restore:
+
+   ```bash
+   cd /opt/private-cloud/repo/deploy && sudo docker compose run --rm core_restore
+   ```
+
+   The command asks for the disk or the provider, the access and the password. It shows all Backups; Enter takes the newest.
+3. Run `deploy/deploy.sh` again. Its last line is `OK`.
+4. Set up the [public site](#3-public-site) if the proxy host is gone, and let the domain lead to the new Pi.
+5. Sign in with the passkey. All Sessions are gone, so every User signs in again on every device. The devices then send what the Core lacks.
+
+**On a Pi that still has Users** the command stops until you type `REPLACE`. After that, everything newer than the Backup is lost on the Pi. The rest is the same as step 2. The Core and the Backup keep running.
+
+Two things to know afterwards:
+
+- Passkeys that were deleted since the Backup are valid again. If somebody lost a device since then, issue a [Recovery Code](#recovery-of-a-lost-passkey) at once.
+- The Backup goes on with the settings and the password of the restored state.
+
+After an error the database is as it was. A Backup of a newer version of the Core is refused: install that version first.
+
+If the Private Cloud itself is not available, restic alone reads a Backup. The files in it are a dump for `pg_restore` and the number of rows of each table.
+
 ## Limits and bans
 
 nginx limits every address to 10 requests per second with a burst of 20. A stricter limit of 1 request per second with a burst of 5 applies to the sign-in, and another one to Setup and recovery together. Requests above a limit get 429.
@@ -254,7 +352,7 @@ After the first deployment, test a ban once: `banip <address>` instead of `unban
 
 ## Logs and error kinds
 
-`sudo docker logs private-cloud-core` shows the log of the Core as JSON. It never contains error texts of the database, request paths, names, codes or tokens. `error_kind` names the error. For the services that end after the start, use `sudo docker compose logs core_migrate core_role` in `deploy/`.
+`sudo docker logs private-cloud-core` shows the log of the Core as JSON. It never contains error texts of the database, request paths, names, codes or tokens. `error_kind` names the error. For the services that end after the start, use `sudo docker compose logs core_migrate core_role` in `deploy/`. `sudo docker logs private-cloud-backup` shows the log of the Backup, with the same rules; `backup_target` names the target (`disk` or `s3`).
 
 `sudo docker logs private-cloud-db` shows when the Admin issued a Setup Code or a Recovery Code, never the code or the name. The command itself runs in a container that Docker deletes together with its log.
 
@@ -262,9 +360,9 @@ nginx writes `/opt/private-cloud/data/nginx-log/access.log` without the query; l
 
 | `error_kind` | Meaning | What to do |
 | --- | --- | --- |
-| `configuration` | A variable is missing, invalid or not allowed for this command; the message names it. `serve` does not allow `CORE_MIGRATION_DATABASE_URL`; the code commands need it and fail in the container `core` | Correct `.env`; special characters in a password make the URL invalid. Issue codes with `core_migrate` |
+| `configuration` | A variable is missing, invalid or not allowed for this command; the message names it. `serve` does not allow `CORE_MIGRATION_DATABASE_URL`; the code commands need it and fail in the container `core` | Correct `.env`; special characters in a password make the URL invalid. Issue codes with `core_migrate`. For `CORE_BACKUP_FOLDER`, see [USB disk](#usb-disk) |
 | `connection` | The database is not reachable. For the running Core only a warning: it keeps running, the status is `degraded`, and it checks the login role as soon as the database answers | Check `sudo docker logs private-cloud-db` |
-| `authentication` | The database rejects the credentials | Run `deploy.sh` again; it sets both passwords from `.env` |
+| `authentication` | The database rejects the credentials | Run `deploy.sh` again; it sets all passwords from `.env` |
 | `query` | The database rejects a query | Check that `core_migrate` and `core_role` succeeded; otherwise it is a bug in the Core |
 | `migration` | A migration failed | Check that the database belongs to this version. Until the first productive use the schema can change; then start with an empty database |
 | `postgres_too_old` | Postgres is older than 16; the Core does not start | Use the image from `docker-compose.yml` |
@@ -276,6 +374,22 @@ nginx writes `/opt/private-cloud/data/nginx-log/access.log` without the query; l
 | `usage` | Unknown command, or `recovery-code` without exactly one name | Use a command from the message; put a name with spaces in quotation marks |
 | `setup_completed` | `setup-code`: a User exists, so there is no Setup Code | Sign in, or issue a Recovery Code |
 | `unknown_user` | `recovery-code`: no User has exactly this name | Check the name |
+| `dump_failed` | Backup: `pg_dump` failed, or its file is not readable. No target got a Backup | Check the free space of the system disk and `sudo docker logs private-cloud-db` |
+| `disk_missing` | Backup: the folder is not on a mounted disk | Connect the disk, check `ls <mount point>`, then run `deploy.sh` |
+| `target_failed` | Backup: the target does not answer, is full or refuses to write. The older Backups stay | Check the free space and the connection; check the provider in the Superapp |
+| `provider_not_checked` | Backup: the last check of the provider did not succeed, so nothing went there | The service repeats the check before each run. If it fails again, correct the access in the Superapp |
+| `wrong_password` | Backup or `restore`: the target belongs to another password | Restore: check the password. Backup: another Core uses the folder; choose an empty one |
+| `cleanup_failed` | Backup: the new Backup is there, but old ones were not removed | Nothing at first: the next run tries again. If it stays, check the rights of the key |
+| `not_restorable` | The Trial Restore or `restore` failed: the Backup is damaged or incomplete, or the system disk is full | Restore an older Backup. If the disk is damaged, replace it |
+| `interrupted` | Backup or Trial Restore: the last run broke off, for example without power. The service repeats it once | Nothing, if the next run succeeds |
+| `provider_unreachable` | Check of the provider: wrong address or region, or no connection | Correct the access |
+| `provider_unknown_bucket` | Check of the provider: no such bucket | Correct the name of the bucket |
+| `provider_wrong_key` | Check of the provider: it does not know the key, or the secret key is wrong | Enter both parts of the key again |
+| `provider_missing_rights` | Check of the provider: the key may not write, read, list or delete in the folder | Give it [the rights](#s3-provider) |
+| `restore_input` | `restore`: an answer is missing or not one of the choices | Run it again |
+| `no_backup` | `restore`: the target holds no Backup | Check the folder or the bucket |
+| `users_exist` | `restore`: the Core has Users, and nobody typed `REPLACE` | Run it again if you want to replace them |
+| `backup_too_new` | `restore`: the Backup comes from a newer version of the Core | Run `deploy.sh`, then restore again |
 | `panic` | Bug in the Core; `source_location` names the place. The request got 500 | Report it |
 
 If the Core cannot delete expired Sessions, it writes a warning with one of the database kinds and tries again after an hour. An expired Session is not valid in the meantime either.
@@ -283,8 +397,10 @@ If the Core cannot delete expired Sessions, it writes a warning with one of the 
 ## Smoke test
 
 ```bash
-deploy/smoke-test.sh               # builds the image
-deploy/smoke-test.sh <image:tag>   # tests an existing image
+deploy/smoke-test.sh                                            # builds the images
+deploy/smoke-test.sh <core image:tag> <backup image:same tag>   # tests existing images
 ```
 
-It starts `docker-compose.yml` as a separate Compose project without published ports and removes everything at the end. A container plays NPM. The test covers the status, the health check, the restrictions of the Core container, the limits, the address of the client, the asset links, Setup and recovery only from the home network with many spellings of the path, codes only from `core_migrate`, and the filter with a real fail2ban. With a stand-in for Docker it also checks how `deploy.sh` writes `.env` and chooses the version. The last line is `OK` or `ERROR: ...`.
+It starts `docker-compose.yml` as a separate Compose project without published ports and removes everything at the end. A container plays NPM. The test covers the status, the health check, the restrictions of the containers of the Core and the Backup, the limits, the address of the client, the asset links, Setup and recovery only from the home network with many spellings of the path, codes only from `core_migrate`, and the filter with a real fail2ban. With a stand-in for Docker it also checks how `deploy.sh` writes `.env` and chooses the version. The last line is `OK` or `ERROR: ...`.
+
+`deploy/backup-test.sh [backup image:tag]` tests the Backup itself with throw-away data and an S3 server in a container: backup, both targets alone and together, missing disk, broken connection, wrong password, damaged Backup, Trial Restore and restore. It needs Cargo. The CI runs both tests.

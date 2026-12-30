@@ -22,7 +22,7 @@ import kotlinx.serialization.Serializable
 /**
  * Why the Core rejected a request. The code is the only thing a client learns.  401 and 403 mean a failed attempt: fail2ban counts them.
  *
- * Values: INVALID_INPUT,UNKNOWN_CEREMONY,PASSKEY_REJECTED,NOT_SIGNED_IN,SIGN_IN_REJECTED,INVALID_CODE,UNKNOWN_SESSION,UNKNOWN_OPERATION,SETUP_COMPLETED,INTERNAL,UNAVAILABLE
+ * Values: INVALID_INPUT,UNKNOWN_CEREMONY,PASSKEY_REJECTED,NOT_SIGNED_IN,SIGN_IN_REJECTED,INVALID_CODE,ADMIN_ONLY,CONFIRMATION_REJECTED,UNKNOWN_SESSION,UNKNOWN_OPERATION,SETUP_COMPLETED,BACKUP_NOT_READY,INTERNAL,UNAVAILABLE
  */
 @Serializable
 enum class ErrorCode(val value: kotlin.String) {
@@ -45,6 +45,12 @@ enum class ErrorCode(val value: kotlin.String) {
     @SerialName(value = "invalid_code")
     INVALID_CODE("invalid_code"),
 
+    @SerialName(value = "admin_only")
+    ADMIN_ONLY("admin_only"),
+
+    @SerialName(value = "confirmation_rejected")
+    CONFIRMATION_REJECTED("confirmation_rejected"),
+
     @SerialName(value = "unknown_session")
     UNKNOWN_SESSION("unknown_session"),
 
@@ -53,6 +59,9 @@ enum class ErrorCode(val value: kotlin.String) {
 
     @SerialName(value = "setup_completed")
     SETUP_COMPLETED("setup_completed"),
+
+    @SerialName(value = "backup_not_ready")
+    BACKUP_NOT_READY("backup_not_ready"),
 
     @SerialName(value = "internal")
     INTERNAL("internal"),

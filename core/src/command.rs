@@ -8,6 +8,9 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::signal::unix::{SignalKind, signal};
 
+use crate::backup;
+use crate::backup::restore::RestoreError;
+use crate::backup::service::Service;
 use crate::configuration::{self, ConfigurationError};
 use crate::database::{self, Database, DatabaseError};
 use crate::one_time_code::{self, OneTimeCode};
@@ -24,12 +27,16 @@ const HEALTHCHECK_RESPONSE_LIMIT: u64 = 64;
 /// The texts are fixed: they go to the log together with `kind`.
 #[derive(Debug, thiserror::Error)]
 enum CommandError {
-    #[error("usage: serve | migrate | setup-code | recovery-code <name> | healthcheck")]
+    #[error(
+        "usage: serve | migrate | setup-code | recovery-code <name> | healthcheck | backup | restore"
+    )]
     Usage,
     #[error(transparent)]
     Configuration(#[from] ConfigurationError),
     #[error(transparent)]
     Database(#[from] DatabaseError),
+    #[error(transparent)]
+    Restore(#[from] RestoreError),
     #[error("the Setup is completed, so there is no Setup Code")]
     SetupCompleted,
     #[error("no User has exactly this name")]
@@ -46,6 +53,7 @@ impl CommandError {
             Self::Usage => "usage",
             Self::Configuration(_) => "configuration",
             Self::Database(error) => error.kind(),
+            Self::Restore(error) => error.kind(),
             Self::SetupCompleted => "setup_completed",
             Self::UnknownUser => "unknown_user",
             Self::Listen => "listen",
@@ -84,6 +92,8 @@ async fn execute(arguments: impl Iterator<Item = String>) -> Result<(), CommandE
         ["migrate"] => Ok(database::migrate(&configuration::owner_database_options()?).await?),
         ["setup-code"] => print_setup_code().await,
         ["recovery-code", user_name] => print_recovery_code(user_name).await,
+        ["backup"] => run_backup_service().await,
+        ["restore"] => restore_backup().await,
         ["healthcheck"] => healthcheck(configuration::listen_address()?).await,
         _ => Err(CommandError::Usage),
     }
@@ -110,23 +120,49 @@ async fn serve() -> Result<(), CommandError> {
         }
     };
 
-    let mut terminate = signal(SignalKind::terminate()).map_err(|_| CommandError::Listen)?;
+    let terminated = termination()?;
     let listener = TcpListener::bind(listen_address)
         .await
         .map_err(|_| CommandError::Listen)?;
     tracing::info!("the Core is running");
     tokio::spawn(delete_expired_sessions_regularly(database.clone()));
     let server = axum::serve(listener, api::router(database.clone(), passkeys))
-        .with_graceful_shutdown(async move {
-            tokio::select! {
-                _ = terminate.recv() => {}
-                _ = tokio::signal::ctrl_c() => {}
-            }
-        });
+        .with_graceful_shutdown(terminated);
     tokio::select! {
         result = server => result.map_err(|_| CommandError::Listen),
         refusal = late_refusal(&database), if !is_login_role_checked => Err(refusal.into()),
     }
+}
+
+/// Ends when somebody stops the process. The first process of a container gets no such signal without a handler.
+fn termination() -> Result<impl Future<Output = ()>, CommandError> {
+    let mut terminate = signal(SignalKind::terminate()).map_err(|_| CommandError::Listen)?;
+    Ok(async move {
+        tokio::select! {
+            _ = terminate.recv() => {}
+            _ = tokio::signal::ctrl_c() => {}
+        }
+    })
+}
+
+/// Stops at once: a run that breaks off is repeated at the next start.
+async fn run_backup_service() -> Result<(), CommandError> {
+    let service = Service {
+        database: configuration::backup_database()?,
+        disk: configuration::backup_disk()?,
+    };
+    let terminated = termination()?;
+    tokio::select! {
+        () = service.run() => {}
+        () = terminated => {}
+    }
+    Ok(())
+}
+
+async fn restore_backup() -> Result<(), CommandError> {
+    let core = configuration::restored_database()?;
+    let disk = configuration::backup_disk()?;
+    Ok(backup::restore::run(&core, disk.as_ref()).await?)
 }
 
 /// Repeats the check of the login role until Postgres answers. Returns only if the role is refused.

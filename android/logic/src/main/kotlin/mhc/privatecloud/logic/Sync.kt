@@ -80,12 +80,16 @@ class Sync(
         var hasReloaded = false
         while (true) {
             val rejections = push(core, token, session).valueOr { return it }
-            val since = items.lastChange(session) ?: return SyncResult.NoSession
+            val owner = items.owner(session) ?: return SyncResult.NoSession
+            val since = owner.lastChange
             val page = ask(core, token) { it.listChanges(since) }.valueOr { return it }
-            if (page.reloadRequired || Rejection.UNKNOWN_PARENT in rejections) {
+            val dataState = page.dataState.toString()
+            // New changes can catch up with `since` after a restore of the Core. Only the other state shows it then.
+            val isOtherState = owner.dataState != null && owner.dataState != dataState
+            if (page.reloadRequired || isOtherState || Rejection.UNKNOWN_PARENT in rejections) {
                 if (hasReloaded) return SyncResult.Failed(Failure.UnexpectedAnswer(address.text))
                 hasReloaded = true
-                items.reload(session) ?: return SyncResult.NoSession
+                items.reload(session, dataState) ?: return SyncResult.NoSession
                 continue
             }
             // Without progress the Core would be asked forever.

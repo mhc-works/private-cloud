@@ -111,6 +111,9 @@ pub struct PushResult {
 
 #[derive(Serialize, ToSchema)]
 pub struct Changes {
+    /// Names the state of the data in the Core. A restore of a Backup changes it. If it differs from the one that the
+    /// device remembers, the device does the same as with `reload_required`.
+    data_state: Uuid,
     /// `since` is higher than every number in the Core, for example after a restore. The device must fetch everything
     /// again from 0 and then send what the Core lacks.
     reload_required: bool,
@@ -721,8 +724,12 @@ pub async fn changes(
         sqlx::query_scalar("SELECT last_change FROM core.change_counters FOR SHARE")
             .fetch_optional(&mut *transaction)
             .await?;
+    let data_state = sqlx::query_scalar("SELECT id FROM core.data_state")
+        .fetch_one(&mut *transaction)
+        .await?;
     if since > last_change.unwrap_or(0) {
         return Ok(Changes {
+            data_state,
             reload_required: true,
             items: Vec::new(),
             last_change: 0,
@@ -763,6 +770,7 @@ pub async fn changes(
     let item_ids: Vec<Uuid> = rows.iter().map(|row| row.item_id).collect();
     let mut conflicts = open_conflicts(&mut transaction, &item_ids).await?;
     Ok(Changes {
+        data_state,
         reload_required: false,
         items: rows
             .into_iter()

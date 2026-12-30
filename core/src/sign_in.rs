@@ -1,11 +1,12 @@
 //! The sign-in with an existing passkey. The passkey names its User, so nobody types a name.
 
 use sqlx::types::{Json, Uuid};
+use sqlx::{Postgres, Transaction};
 use webauthn_rs_core::proto::{AuthenticationState, Credential, PublicKeyCredential};
 
 use crate::database::{Database, DatabaseError, UserId};
 use crate::passkey::Passkeys;
-use crate::session::{self, DeviceName};
+use crate::session::{self, DeviceName, VerifiedSession};
 
 #[derive(Debug, thiserror::Error)]
 pub enum SignInError {
@@ -30,6 +31,37 @@ pub async fn complete(
     answer: &str,
     device_name: &DeviceName,
 ) -> Result<String, SignInError> {
+    // The passkey stays locked until the Session exists. A recovery that deletes the passkeys first and the Sessions
+    // afterwards therefore leaves no Session behind.
+    let (mut transaction, user_id) =
+        check_passkey(database, passkeys, authentication, answer).await?;
+    let token = session::create(&mut transaction, user_id, device_name).await?;
+    transaction.commit().await?;
+    Ok(token)
+}
+
+/// Checks that the User of the Session is present and has a passkey, for a change that a stolen Session must not allow.
+pub async fn confirm(
+    database: &Database,
+    passkeys: &Passkeys,
+    authentication: &AuthenticationState,
+    answer: &str,
+    session: VerifiedSession,
+) -> Result<(), SignInError> {
+    let (transaction, user_id) = check_passkey(database, passkeys, authentication, answer).await?;
+    if user_id != session.user_id() {
+        return Err(SignInError::Rejected);
+    }
+    Ok(transaction.commit().await?)
+}
+
+/// Returns the User of the passkey and a transaction that belongs to this User and holds the new counter.
+async fn check_passkey(
+    database: &Database,
+    passkeys: &Passkeys,
+    authentication: &AuthenticationState,
+    answer: &str,
+) -> Result<(Transaction<'static, Postgres>, UserId), SignInError> {
     let answer: PublicKeyCredential =
         serde_json::from_str(answer).map_err(|_| SignInError::Rejected)?;
     let user_id = answer
@@ -40,8 +72,7 @@ pub async fn complete(
 
     // The User is only claimed until the signature is checked. Row-Level-Security shows only passkeys of this User.
     let mut transaction = database.begin_for_user(user_id).await?;
-    // The lock lasts until the Session exists. A recovery that deletes the passkeys first and the Sessions afterwards
-    // therefore leaves no Session behind, and two sign-ins cannot use the same counter.
+    // Because of the lock two answers cannot use the same counter.
     let Json(mut credential): Json<Credential> = sqlx::query_scalar(
         "SELECT credential FROM core.passkeys WHERE credential_id = $1 FOR UPDATE",
     )
@@ -61,7 +92,5 @@ pub async fn complete(
             .execute(&mut *transaction)
             .await?;
     }
-    let token = session::create(&mut transaction, user_id, device_name).await?;
-    transaction.commit().await?;
-    Ok(token)
+    Ok((transaction, user_id))
 }

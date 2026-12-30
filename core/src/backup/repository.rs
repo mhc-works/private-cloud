@@ -1,0 +1,215 @@
+//! A target of the Backup: a repository of restic, which encrypts everything with the password of the Backup.
+
+use std::os::unix::fs::MetadataExt;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use serde::Deserialize;
+use tokio::process::Command;
+
+use super::BackupError;
+use super::program::{self, LONG_TIMEOUT, Output};
+use super::s3::S3Access;
+use super::{BackupSettings, dump};
+
+const CACHE_DIRECTORY: &str = "/var/lib/private-cloud-backup/cache";
+/// All Backups belong together, whatever the container is called.
+const HOST: &str = "private-cloud";
+/// To read one small file. restic itself tries for much longer.
+const OPEN_TIMEOUT: Duration = Duration::from_secs(60);
+/// Of `2027-01-15T01:00`
+const MINUTES_LENGTH: usize = 16;
+/// The service keeps every Backup of this time, whatever the settings say: an older state that somebody restored, or a Core
+/// that somebody took over, must not remove the good Backups with a new run (ADR 0018).
+const ALWAYS_KEPT: &str = "7d";
+const NO_REPOSITORY_EXIT_CODE: i32 = 10;
+const WRONG_PASSWORD_EXIT_CODE: i32 = 12;
+
+/// The folder on the USB disk, and the directory in which the Pi mounts disks.
+#[derive(Clone)]
+pub struct DiskFolder {
+    pub folder: PathBuf,
+    pub mounts: PathBuf,
+}
+
+impl DiskFolder {
+    /// Only a folder on another file system than the mount point is on the disk. The service never creates it, so it never
+    /// writes to the system disk instead.
+    pub fn check(&self) -> Result<(), BackupError> {
+        let device = |path| std::fs::metadata(path).map(|metadata| MetadataExt::dev(&metadata));
+        match (device(&self.folder), device(&self.mounts)) {
+            (Ok(folder), Ok(mounts)) if folder != mounts => Ok(()),
+            _ => Err(BackupError::DiskMissing),
+        }
+    }
+}
+
+/// The name of the newest Backup, for restic
+pub const NEWEST: &str = "latest";
+
+/// A Backup in a repository.
+#[derive(Deserialize)]
+pub struct StoredBackup {
+    pub id: String,
+    time: String,
+}
+
+impl StoredBackup {
+    /// restic writes `2027-01-15T01:00:03.123456789Z`. The service has no other time zone.
+    pub fn time_text(&self) -> String {
+        let minutes: String = self.time.chars().take(MINUTES_LENGTH).collect();
+        format!("{} UTC", minutes.replace('T', " "))
+    }
+}
+
+pub struct Repository {
+    location: String,
+    environment: Vec<(&'static str, String)>,
+}
+
+impl Repository {
+    pub fn on_disk(disk: &DiskFolder, password: &str) -> Result<Self, BackupError> {
+        disk.check()?;
+        Ok(Self::new(
+            disk.folder.to_string_lossy().into_owned(),
+            password,
+        ))
+    }
+
+    pub fn at_provider(access: &S3Access, password: &str) -> Self {
+        let location = format!("s3:{}/{}/{}", access.endpoint, access.bucket, access.folder);
+        let mut repository = Self::new(location, password);
+        repository.environment.extend([
+            ("AWS_ACCESS_KEY_ID", access.access_key_id.clone()),
+            ("AWS_SECRET_ACCESS_KEY", access.secret_access_key.clone()),
+            ("AWS_DEFAULT_REGION", access.region.clone()),
+        ]);
+        repository
+    }
+
+    fn new(location: String, password: &str) -> Self {
+        Self {
+            environment: vec![
+                ("RESTIC_REPOSITORY", location.clone()),
+                ("RESTIC_PASSWORD", password.to_owned()),
+                ("RESTIC_CACHE_DIR", CACHE_DIRECTORY.to_owned()),
+            ],
+            location,
+        }
+    }
+
+    pub fn location(&self) -> &str {
+        &self.location
+    }
+
+    fn restic(&self, arguments: &[&str]) -> Command {
+        let mut command = program::command("restic");
+        command
+            .envs(self.environment.iter().map(|(name, value)| (name, value)))
+            // The check of the provider uses the same form of address.
+            .args(["--quiet", "--option", "s3.bucket-lookup=path"])
+            .args(arguments);
+        command
+    }
+
+    async fn run(&self, arguments: &[&str]) -> Output {
+        program::run(&mut self.restic(arguments), "", LONG_TIMEOUT).await
+    }
+
+    async fn run_successfully(&self, arguments: &[&str]) -> Result<Output, BackupError> {
+        let output = self.run(arguments).await;
+        match output.exit_code {
+            Some(0) => Ok(output),
+            Some(WRONG_PASSWORD_EXIT_CODE) => Err(BackupError::WrongPassword),
+            _ => Err(BackupError::TargetFailed),
+        }
+    }
+
+    /// `false` if the target has no repository.
+    async fn open(&self) -> Result<bool, BackupError> {
+        let mut open = self.restic(&["cat", "config", "--no-lock"]);
+        match program::run(&mut open, "", OPEN_TIMEOUT).await.exit_code {
+            Some(0) => Ok(true),
+            Some(NO_REPOSITORY_EXIT_CODE) => Ok(false),
+            Some(WRONG_PASSWORD_EXIT_CODE) => Err(BackupError::WrongPassword),
+            _ => Err(BackupError::TargetFailed),
+        }
+    }
+
+    /// Creates the repository if the target has none.
+    async fn prepare(&self) -> Result<(), BackupError> {
+        if !self.open().await? {
+            self.run_successfully(&["init"]).await?;
+        }
+        // Only this service writes here, and it runs once at a time: every lock is left over from a run that broke off.
+        self.run_successfully(&["unlock", "--remove-all"]).await?;
+        Ok(())
+    }
+
+    /// Adds the dump that `dump::write` left.
+    pub async fn back_up(&self) -> Result<(), BackupError> {
+        self.prepare().await?;
+        self.run_successfully(&["backup", "--host", HOST, dump::DIRECTORY])
+            .await?;
+        Ok(())
+    }
+
+    /// Oldest first. Without a lock, like `restore`: reading must also work if a run broke off or the target is read-only.
+    pub async fn stored_backups(&self) -> Result<Vec<StoredBackup>, BackupError> {
+        if !self.open().await? {
+            return Ok(Vec::new());
+        }
+        let output = self
+            .run_successfully(&["snapshots", "--no-lock", "--json", "--host", HOST])
+            .await?;
+        let mut stored_backups: Vec<StoredBackup> =
+            serde_json::from_str(&output.text).map_err(|_| BackupError::TargetFailed)?;
+        stored_backups.sort_by(|left, right| left.time.cmp(&right.time));
+        Ok(stored_backups)
+    }
+
+    /// Writes the files of a Backup below `directory` and returns where they are. restic checks each against its hash.
+    pub async fn restore(&self, backup_id: &str, directory: &Path) -> Result<PathBuf, BackupError> {
+        let directory_text = directory.to_string_lossy();
+        self.run_successfully(&[
+            "restore",
+            backup_id,
+            "--no-lock",
+            "--host",
+            HOST,
+            "--target",
+            &directory_text,
+        ])
+        .await
+        .map_err(|_| BackupError::NotRestorable)?;
+        Ok(directory.join(dump::DIRECTORY.trim_start_matches('/')))
+    }
+
+    /// Checks that nothing is missing, without reading all of the content.
+    pub async fn check_structure(&self) -> Result<(), BackupError> {
+        self.run_successfully(&["check"]).await.map(|_| ())
+    }
+
+    /// Removes the Backups that the settings do not keep.
+    pub async fn remove_old(&self, settings: &BackupSettings) -> Result<(), BackupError> {
+        let days = settings.keep_days.to_string();
+        let weeks = settings.keep_weeks.to_string();
+        let months = settings.keep_months.to_string();
+        self.run_successfully(&[
+            "forget",
+            "--prune",
+            "--group-by=",
+            "--keep-within",
+            ALWAYS_KEPT,
+            "--keep-daily",
+            &days,
+            "--keep-weekly",
+            &weeks,
+            "--keep-monthly",
+            &months,
+        ])
+        .await
+        .map(|_| ())
+        .map_err(|_| BackupError::CleanupFailed)
+    }
+}

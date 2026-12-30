@@ -40,7 +40,7 @@ database_address=$(docker port "$container" 5432)
 
 CORE_MIGRATION_DATABASE_URL="postgres://postgres:$password@$database_address/postgres" "$core" migrate >/dev/null \
   || fail "the migration fails"
-docker exec -i -e CORE_DB_PASSWORD="$password" "$container" psql -q -U postgres >/dev/null < deploy/db/core-role.sql \
+docker exec -i -e CORE_DB_PASSWORD="$password" -e CORE_DB_BACKUP_PASSWORD="$password" "$container" psql -q -U postgres >/dev/null < deploy/db/core-role.sql \
   || fail "the login role cannot be created"
 # Passkeys need a device, so the Sessions are written directly. TwoDevicesTest knows these tokens.
 docker exec -i "$container" psql -q -v ON_ERROR_STOP=1 -U postgres >/dev/null <<'SQL' || fail "the Sessions cannot be created"

@@ -219,7 +219,8 @@ class TwoDevicesTest {
         assertSameState(id)
         val before = phone.checklists.all.first()
 
-        phone.items.reload(fingerprint("phone"))
+        val session = fingerprint("phone")
+        phone.items.reload(session, checkNotNull(phone.items.owner(session)?.dataState))
         assertTrue(phone.items.waitingCount.first() > 0)
         phone.synchronize()
 
@@ -231,11 +232,11 @@ class TwoDevicesTest {
     @Test
     fun `a restored Core gets back what it lacks`() = runBlocking {
         val id = sharedChecklist("Passport")
-        // As if the Core had forgotten this Item and the last changes.
+        // As if the Core had been restored from a Backup without this Item.
         val lostId = UUID.randomUUID().toString()
         val dao = phone.database.items()
         dao.putItem(checkNotNull(dao.item(id)).copy(id = lostId, revisionId = UUID.randomUUID().toString()))
-        dao.putOwner(checkNotNull(dao.owner()).copy(lastChange = Long.MAX_VALUE))
+        dao.putOwner(checkNotNull(dao.owner()).copy(dataState = UUID.randomUUID().toString()))
 
         phone.synchronize()
         tablet.synchronize()

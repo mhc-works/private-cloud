@@ -1,4 +1,4 @@
-# The stack of the Core on the Pi: Postgres, Core and nginx (ADR 0014, 0015). The only connection to other stacks is the
+# The stack of the Core on the Pi: Postgres, Core, Backup and nginx (ADR 0014, 0015). The only connection to other stacks is the
 # proxy network, over which the Nginx Proxy Manager (NPM) reaches the container private-cloud-nginx. No service publishes a port.
 # The values come from .env (template: .env.example). Start it with deploy.sh (README.md).
 name: private-cloud
@@ -13,6 +13,8 @@ x-no-new-privileges: &no_new_privileges
   - no-new-privileges:true
 
 x-core-image: &core_image ${CORE_IMAGE:-ghcr.io/mhc-works/private-cloud-core}:${CORE_VERSION:?CORE_VERSION is missing in .env}
+x-backup-image: &backup_image ${CORE_BACKUP_IMAGE:-ghcr.io/mhc-works/private-cloud-backup}:${CORE_VERSION}
+# The image of the Backup (core/Dockerfile) needs the tools of the same major version.
 x-postgres-image: &postgres_image postgres:17-alpine
 
 services:
@@ -36,8 +38,8 @@ services:
       timeout: 5s
       retries: 12
 
-  # Runs once at every "up" and ends: open migrations, as the role that owns the tables. Only this service has that
-  # role, so it also issues the codes: docker compose run --rm core_migrate setup-code (README.md).
+  # Runs once at every "up" and ends: open migrations, as the role that owns the tables. Only this service and
+  # core_restore have that role, so it also issues the codes: docker compose run --rm core_migrate setup-code (README.md).
   core_migrate:
     logging: *default_logging
     security_opt: *no_new_privileges
@@ -45,14 +47,14 @@ services:
     command: migrate
     restart: "no"
     environment:
-      CORE_MIGRATION_DATABASE_URL: postgres://postgres:${CORE_DB_ADMIN_PASSWORD}@core_db:5432/core?sslmode=disable
+      CORE_MIGRATION_DATABASE_URL: &owner_database_url postgres://postgres:${CORE_DB_ADMIN_PASSWORD}@core_db:5432/core?sslmode=disable
     networks:
       - core_backend
     depends_on:
       core_db:
         condition: service_healthy
 
-  # Runs once at every "up" and ends: creates the login role of the Core and sets its password.
+  # Runs once at every "up" and ends: creates the login roles of the Core and the Backup and sets their passwords.
   core_role:
     logging: *default_logging
     security_opt: *no_new_privileges
@@ -62,6 +64,7 @@ services:
     environment:
       PGPASSWORD: ${CORE_DB_ADMIN_PASSWORD}
       CORE_DB_PASSWORD: ${CORE_DB_PASSWORD:?CORE_DB_PASSWORD is missing in .env}
+      CORE_DB_BACKUP_PASSWORD: ${CORE_DB_BACKUP_PASSWORD:?CORE_DB_BACKUP_PASSWORD is missing in .env}
     volumes:
       - ./db/core-role.sql:/core-role.sql:ro
     networks:
@@ -92,6 +95,61 @@ services:
       core_role:
         condition: service_completed_successfully
 
+  # The Backup (ADR 0018). Only this service knows the disk, the access to the provider and the password of the Backup.
+  core_backup:
+    container_name: private-cloud-backup
+    logging: *default_logging
+    security_opt: *no_new_privileges
+    image: *backup_image
+    restart: unless-stopped
+    mem_limit: 512m
+    read_only: true
+    cap_drop:
+      - ALL
+    environment:
+      CORE_BACKUP_DATABASE_URL: postgres://core_backup:${CORE_DB_BACKUP_PASSWORD}@core_db:5432/core?sslmode=disable
+      CORE_BACKUP_FOLDER: &backup_folder ${CORE_BACKUP_FOLDER:-}
+      CORE_BACKUP_MOUNTS: &backup_mounts ${CORE_BACKUP_MOUNTS:-/opt/private-cloud/no-disk}
+    volumes: &backup_volumes
+      - core_backup_work:/var/lib/private-cloud-backup
+      # The directory above the mount point: so the container also sees a disk that the Pi mounts later (README.md).
+      - type: bind
+        source: *backup_mounts
+        target: *backup_mounts
+        bind: {propagation: rslave, create_host_path: true}
+    tmpfs:
+      - /tmp
+    networks:
+      - core_backend
+    depends_on:
+      core_role:
+        condition: service_completed_successfully
+
+  # Never starts with "up". The Admin calls it on the Pi: docker compose run --rm core_restore (README.md, Restore).
+  core_restore:
+    profiles: [restore]
+    logging: *default_logging
+    security_opt: *no_new_privileges
+    image: *backup_image
+    command: restore
+    restart: "no"
+    mem_limit: 512m
+    read_only: true
+    cap_drop:
+      - ALL
+    environment:
+      CORE_MIGRATION_DATABASE_URL: *owner_database_url
+      CORE_BACKUP_FOLDER: *backup_folder
+      CORE_BACKUP_MOUNTS: *backup_mounts
+    volumes: *backup_volumes
+    tmpfs:
+      - /tmp
+    networks:
+      - core_backend
+    depends_on:
+      core_db:
+        condition: service_healthy
+
   core_nginx:
     container_name: private-cloud-nginx
     logging: *default_logging
@@ -117,8 +175,12 @@ services:
       core:
         condition: service_healthy
 
+volumes:
+  # The dump during a run, and the cache of restic. Nothing here needs a Backup.
+  core_backup_work:
+
 networks:
-  # Postgres is reachable only here: for the Core, the migration and the role setup, not for nginx.
+  # Postgres is reachable only here: for the Core, the migration, the role setup and the Backup, not for nginx.
   core_backend:
     driver: bridge
   # Here nginx reaches only the Core.

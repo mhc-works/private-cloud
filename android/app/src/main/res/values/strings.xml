@@ -131,9 +131,12 @@
     <string name="error_not_signed_in">This device is not signed in. Please sign in with your passkey.</string>
     <string name="error_sign_in_rejected">The Core did not accept the passkey. Does it belong to a User of this Core, and is this the released App whose fingerprint the Core knows?</string>
     <string name="error_invalid_code">The code is wrong, expired or already used. Get a new one on the Pi and try again.</string>
+    <string name="error_admin_only">Only the Admin can do this.</string>
+    <string name="error_confirmation_rejected">The confirmation with the passkey failed. Nothing was changed. Try again.</string>
     <string name="error_unknown_session">This device is already signed out.</string>
     <string name="error_unknown_operation">The Core does not know this request. Usually the App and the Core have different versions, or the address is wrong.</string>
     <string name="error_setup_completed">This Core is already set up. The Setup works only once.</string>
+    <string name="error_backup_not_ready">The Backup is not ready for this. It needs a confirmed password and a target that works.</string>
     <string name="error_internal">The Core has an internal error. Please try again later.</string>
     <string name="error_unavailable">The Core is not ready: its database does not answer, or it does not know the fingerprint of this App.</string>
 

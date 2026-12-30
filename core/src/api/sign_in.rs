@@ -2,6 +2,7 @@ use axum::Json;
 use axum::extract::State;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
+use webauthn_rs_core::proto::AuthenticationState;
 
 use super::session::SessionToken;
 use super::{AppState, ErrorCode, ErrorResponse, JsonBody};
@@ -11,9 +12,20 @@ use crate::sign_in::{self, SignInError};
 #[derive(Serialize, ToSchema)]
 pub struct PasskeySignIn {
     /// Names this ceremony in the second step. Valid for five minutes and one use.
-    ceremony: String,
+    pub ceremony: String,
     /// JSON text of the `PublicKeyCredentialRequestOptions`, for the Credential Manager of the device.
-    options: String,
+    pub options: String,
+}
+
+impl PasskeySignIn {
+    pub fn options(state: &AppState) -> Result<(String, AuthenticationState), ErrorCode> {
+        let (options, authentication) = state
+            .passkeys()?
+            .begin_authentication()
+            .map_err(|_| ErrorCode::Internal)?;
+        let options = serde_json::to_string(&options).map_err(|_| ErrorCode::Internal)?;
+        Ok((options, authentication))
+    }
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -52,11 +64,7 @@ impl From<SignInError> for ErrorCode {
 pub async fn begin_sign_in(
     State(state): State<AppState>,
 ) -> Result<Json<PasskeySignIn>, ErrorCode> {
-    let (options, authentication) = state
-        .passkeys()?
-        .begin_authentication()
-        .map_err(|_| ErrorCode::Internal)?;
-    let options = serde_json::to_string(&options).map_err(|_| ErrorCode::Internal)?;
+    let (options, authentication) = PasskeySignIn::options(&state)?;
     let ceremony = state.sign_in_ceremonies.insert(authentication);
     Ok(Json(PasskeySignIn { ceremony, options }))
 }
