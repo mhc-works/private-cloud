@@ -249,8 +249,8 @@ async fn no_device_misses_a_change_when_others_send_at_the_same_time() {
 async fn user_neither_sees_nor_changes_items_of_another_user() {
     let users = Users::new().await;
     let item_id = new_id();
-    let secret = revision(&item_id, None, "SECRET");
-    users.ada.push(std::slice::from_ref(&secret)).await;
+    let item_of_ada = revision(&item_id, None, "of Ada");
+    users.ada.push(std::slice::from_ref(&item_of_ada)).await;
     let before = users.ada.changes(0).await;
 
     let own_item_id = new_id();
@@ -258,15 +258,18 @@ async fn user_neither_sees_nor_changes_items_of_another_user() {
     for (attack, answer) in [
         (revision(&item_id, None, "attack"), "id_taken"),
         (
-            revision(&item_id, Some(&secret), "attack"),
+            revision(&item_id, Some(&item_of_ada), "attack"),
             "unknown_parent",
         ),
         (
-            revision(&own_item_id, Some(&secret), "attack"),
+            revision(&own_item_id, Some(&item_of_ada), "attack"),
             "unknown_parent",
         ),
-        (secret.clone(), "id_taken"),
-        (with(own.clone(), "id", secret["id"].clone()), "id_taken"),
+        (item_of_ada.clone(), "id_taken"),
+        (
+            with(own.clone(), "id", item_of_ada["id"].clone()),
+            "id_taken",
+        ),
     ] {
         assert_eq!(
             users.bob.push(std::slice::from_ref(&attack)).await,
