@@ -11,7 +11,7 @@ use crate::secret;
 /// Same limit as the column `core.sessions.device_name`.
 const MAXIMUM_DEVICE_NAME_LENGTH: usize = 64;
 /// RFC 3339 in UTC, as `to_char` of Postgres writes it.
-const TIMESTAMP_FORMAT: &str = r#"YYYY-MM-DD"T"HH24:MI:SS"Z""#;
+pub const TIMESTAMP_FORMAT: &str = r#"YYYY-MM-DD"T"HH24:MI:SS"Z""#;
 
 /// Name that a device gives itself, without control characters and outer spaces; `None` if nothing is left.
 #[derive(Default, Deserialize)]

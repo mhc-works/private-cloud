@@ -20,6 +20,7 @@ A personal, data-saving Superapp on the Raspberry Pi: a Core (Rust, one HTTP API
 
 - **Smallest change:** Write the least code that solves the whole task. Reuse what exists; no options, layers or dependencies for later. Never cut validation, security, accessibility or protection against data loss.
 - **Interface:** Read `docs/design.md` before you add or change a screen.
+- **Settings:** Everything is configurable in the Superapp. `.env` holds only what the Core needs to start.
 - **One area, one place:** Each area has its own files. Do not collect screens of several areas in one file.
 
 ## Agent skills
