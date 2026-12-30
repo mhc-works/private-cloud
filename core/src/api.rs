@@ -1,6 +1,8 @@
 //! The HTTP API. The types and handlers here are the source of the contract `vertrag/openapi.yaml`.
 
 mod asset_links;
+mod backup;
+mod confirmation;
 mod error;
 mod recovery;
 mod registration;
@@ -25,6 +27,7 @@ use utoipa_axum::router::{OpenApiRouter, UtoipaMethodRouterExt};
 use utoipa_axum::routes;
 use webauthn_rs_core::proto::AuthenticationState;
 
+use confirmation::ConfirmationCeremony;
 pub use error::{ErrorCode, ErrorResponse, JsonBody};
 use registration::RegistrationCeremony;
 
@@ -45,6 +48,7 @@ pub struct AppState {
     setup_ceremonies: Arc<CeremonyStore<RegistrationCeremony>>,
     recovery_ceremonies: Arc<CeremonyStore<RegistrationCeremony>>,
     sign_in_ceremonies: Arc<CeremonyStore<AuthenticationState>>,
+    confirmation_ceremonies: Arc<CeremonyStore<ConfirmationCeremony>>,
 }
 
 impl AppState {
@@ -55,6 +59,7 @@ impl AppState {
             setup_ceremonies: Arc::new(CeremonyStore::new()),
             recovery_ceremonies: Arc::new(CeremonyStore::new()),
             sign_in_ceremonies: Arc::new(CeremonyStore::new()),
+            confirmation_ceremonies: Arc::new(CeremonyStore::new()),
         }
     }
 
@@ -110,6 +115,12 @@ fn operations() -> OpenApiRouter<AppState> {
             routes!(sync::push_revisions).layer(DefaultBodyLimit::max(sync::PUSH_BODY_LIMIT_BYTES)),
         )
         .routes(routes!(sync::list_changes))
+        .routes(routes!(confirmation::begin_confirmation))
+        .routes(routes!(backup::get_backup))
+        .routes(routes!(backup::change_backup_settings))
+        .routes(routes!(backup::create_backup_password))
+        .routes(routes!(backup::confirm_backup_password))
+        .routes(routes!(backup::run_backup))
 }
 
 pub fn openapi() -> utoipa::openapi::OpenApi {

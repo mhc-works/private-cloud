@@ -2,10 +2,13 @@
 
 use std::env::{self, VarError};
 use std::net::{Ipv4Addr, SocketAddr};
+use std::path::PathBuf;
 use std::str::FromStr;
 
 use sqlx::postgres::PgConnectOptions;
+use url::Url;
 
+use crate::backup::repository::DiskFolder;
 use crate::passkey::Passkeys;
 
 const DEFAULT_LISTEN_ADDRESS: SocketAddr =
@@ -28,6 +31,26 @@ pub fn database_options() -> Result<PgConnectOptions, ConfigurationError> {
 /// has it: that keeps the API from creating codes.
 pub fn owner_database_options() -> Result<PgConnectOptions, ConfigurationError> {
     required(OWNER_DATABASE_VARIABLE)
+}
+
+/// Role that reads everything, for `backup`.
+pub fn backup_database_url() -> Result<Url, ConfigurationError> {
+    required("CORE_BACKUP_DATABASE_URL")
+}
+
+/// `CORE_BACKUP_FOLDER` is the folder on the USB disk; empty without one. `CORE_BACKUP_MOUNTS` is the directory above the
+/// mount point of the disk.
+pub fn backup_disk() -> Result<Option<DiskFolder>, ConfigurationError> {
+    let variable = "CORE_BACKUP_FOLDER";
+    let Some(folder) = optional(variable)?.filter(|folder| !folder.is_empty()) else {
+        return Ok(None);
+    };
+    let mounts: PathBuf = required("CORE_BACKUP_MOUNTS")?;
+    let folder = PathBuf::from(folder);
+    if !folder.is_absolute() || folder == mounts || !folder.starts_with(&mounts) {
+        return Err(ConfigurationError { variable });
+    }
+    Ok(Some(DiskFolder { folder, mounts }))
 }
 
 /// Fails if the environment of `serve` contains the access of the owner of the tables by mistake.

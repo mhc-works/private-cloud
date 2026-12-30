@@ -16,7 +16,7 @@ use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::registry::LookupSpan;
 
 /// Fields that never carry content. `message` is always a fixed text.
-const ALLOWED_FIELDS: [&str; 7] = [
+const ALLOWED_FIELDS: [&str; 8] = [
     "message",
     "method",
     "route", // the pattern, never the path of the request
@@ -24,6 +24,7 @@ const ALLOWED_FIELDS: [&str; 7] = [
     "duration_ms",
     "error_kind",      // fixed identifier, never the text of an error
     "source_location", // file and line of a panic
+    "backup_target",   // `disk` or `s3`
 ];
 
 pub fn subscriber<W>(writer: W) -> impl Subscriber + Send + Sync

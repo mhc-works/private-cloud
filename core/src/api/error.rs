@@ -20,10 +20,16 @@ pub enum ErrorCode {
     NotSignedIn,
     SignInRejected,
     InvalidCode,
+    /// The operation is only for the Admin.
+    AdminOnly,
+    /// The passkey does not confirm the change.
+    ConfirmationRejected,
     UnknownSession,
     /// The Core has no operation with this path and method.
     UnknownOperation,
     SetupCompleted,
+    /// The Backup lacks something for this change; the operation says what.
+    BackupNotReady,
     Internal,
     Unavailable,
 }
@@ -40,9 +46,11 @@ impl ErrorCode {
                 StatusCode::BAD_REQUEST
             }
             Self::NotSignedIn | Self::SignInRejected => StatusCode::UNAUTHORIZED,
-            Self::InvalidCode => StatusCode::FORBIDDEN,
+            Self::InvalidCode | Self::AdminOnly | Self::ConfirmationRejected => {
+                StatusCode::FORBIDDEN
+            }
             Self::UnknownSession | Self::UnknownOperation => StatusCode::NOT_FOUND,
-            Self::SetupCompleted => StatusCode::CONFLICT,
+            Self::SetupCompleted | Self::BackupNotReady => StatusCode::CONFLICT,
             Self::Internal => StatusCode::INTERNAL_SERVER_ERROR,
             Self::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
         }

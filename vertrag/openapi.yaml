@@ -25,6 +25,228 @@ paths:
                   $ref: '#/components/schemas/AssetLink'
       security:
       - {}
+  /backup:
+    get:
+      summary: Settings and state of the Backup
+      description: Never contains a secret.
+      operationId: get_backup
+      responses:
+        '200':
+          description: The Backup
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Backup'
+        '401':
+          description: '`not_signed_in`'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: '`admin_only`'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: '`unavailable`: no database'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /backup/password:
+    post:
+      summary: Create the password of the Backup
+      description: |-
+        The answer is the only place that ever shows it. It does not count until the Admin has stored it and confirms that
+        with `confirm_backup_password` within 15 minutes.
+      operationId: create_backup_password
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateBackupPasswordRequest'
+        required: true
+      responses:
+        '200':
+          description: The new password
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NewBackupPassword'
+        '400':
+          description: '`invalid_input` or `unknown_ceremony`'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: '`not_signed_in`'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: '`admin_only` or `confirmation_rejected`'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: '`backup_not_ready`: Backups are encrypted with the current password'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: '`unavailable`: no database or no certificate of the Android App'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /backup/password/confirm:
+    post:
+      summary: Confirm that the password of the Backup is stored
+      operationId: confirm_backup_password
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConfirmBackupPasswordRequest'
+        required: true
+      responses:
+        '204':
+          description: The Backup uses this password
+        '400':
+          description: '`invalid_input` or `unknown_ceremony`'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: '`not_signed_in`'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: '`admin_only` or `confirmation_rejected`'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: '`backup_not_ready`: a newer password replaced it, it is older than 15 minutes, or Backups are encrypted with the current one'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: '`unavailable`: no database or no certificate of the Android App'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /backup/run:
+    post:
+      summary: Back up now
+      description: The run starts within a minute, or after the one that is going on. `get_backup` shows its result.
+      operationId: run_backup
+      responses:
+        '204':
+          description: The run is requested
+        '401':
+          description: '`not_signed_in`'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: '`admin_only`'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: '`backup_not_ready`: the Backup is off'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: '`unavailable`: no database'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /backup/settings:
+    put:
+      summary: Change the settings of the Backup
+      description: They apply to the next run. After switching the Backup on, the first run starts within a minute.
+      operationId: change_backup_settings
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChangeBackupSettingsRequest'
+        required: true
+      responses:
+        '204':
+          description: The settings are changed
+        '400':
+          description: '`invalid_input` or `unknown_ceremony`'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: '`not_signed_in`'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: '`admin_only` or `confirmation_rejected`'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: '`backup_not_ready`: it would be on without a confirmed password or without a target, or the Pi has no folder on a USB disk'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: '`unavailable`: no database or no certificate of the Android App'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /confirmation/begin:
+    post:
+      summary: Begin the confirmation of a change with the passkey
+      operationId: begin_confirmation
+      responses:
+        '200':
+          description: Options for the passkey
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PasskeySignIn'
+        '401':
+          description: '`not_signed_in`'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: '`unavailable`: no database or no certificate of the Android App'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   /me:
     get:
       summary: The User of this Session
@@ -469,6 +691,121 @@ components:
           type: array
           items:
             type: string
+    Backup:
+      type: object
+      required:
+      - settings
+      - password
+      - disk_configured
+      - is_running
+      - disk
+      properties:
+        disk:
+          $ref: '#/components/schemas/BackupTargetStatus'
+        disk_configured:
+          type: boolean
+          description: Whether the Pi has a folder on a USB disk for the Backup. Without it that target cannot be switched on.
+        is_running:
+          type: boolean
+          description: A run is going on or about to start.
+        password:
+          $ref: '#/components/schemas/BackupPasswordState'
+        settings:
+          $ref: '#/components/schemas/BackupSettings'
+    BackupError:
+      type: string
+      description: Why the last run for a target failed.
+      enum:
+      - dump_failed
+      - disk_missing
+      - target_failed
+      - wrong_password
+      - cleanup_failed
+      - interrupted
+    BackupInterval:
+      type: string
+      enum:
+      - every_6_hours
+      - every_12_hours
+      - daily
+      - weekly
+    BackupPasswordState:
+      type: string
+      enum:
+      - missing
+      - confirmed
+      - in_use
+    BackupSettings:
+      type: object
+      required:
+      - enabled
+      - interval
+      - start_time
+      - time_zone
+      - keep_days
+      - keep_weeks
+      - keep_months
+      - disk_enabled
+      - s3_enabled
+      properties:
+        disk_enabled:
+          type: boolean
+          description: Whether the Backup goes to the USB disk.
+        enabled:
+          type: boolean
+        interval:
+          $ref: '#/components/schemas/BackupInterval'
+        keep_days:
+          type: integer
+          format: int32
+          description: For this many days the last Backup of each day stays.
+          maximum: 366
+          minimum: 1
+        keep_months:
+          type: integer
+          format: int32
+          maximum: 120
+          minimum: 0
+        keep_weeks:
+          type: integer
+          format: int32
+          maximum: 520
+          minimum: 0
+        s3_enabled:
+          type: boolean
+          description: Whether the Backup goes to the S3 provider.
+        start_time:
+          type: string
+          description: '`HH:MM` in `time_zone`. The runs of a shorter interval follow from it.'
+          example: 01:00
+        time_zone:
+          type: string
+          description: Name in the IANA time zone database.
+          example: Europe/Berlin
+    BackupTargetStatus:
+      type: object
+      required:
+      - last_run_at
+      - last_success_at
+      - error
+      properties:
+        error:
+          oneOf:
+          - $ref: '#/components/schemas/BackupError'
+            description: '`null` if the last run succeeded.'
+          - type: 'null'
+        last_run_at:
+          type:
+          - string
+          - 'null'
+          format: date-time
+          description: Start of the last run; `null` before the first.
+        last_success_at:
+          type:
+          - string
+          - 'null'
+          format: date-time
+          description: Start of the last run that succeeded.
     BeginRecoveryRequest:
       type: object
       required:
@@ -489,6 +826,16 @@ components:
         name:
           type: string
           description: Name of the first User, 1 to 64 characters without control characters. Outer spaces are removed.
+    ChangeBackupSettingsRequest:
+      type: object
+      required:
+      - confirmation
+      - settings
+      properties:
+        confirmation:
+          $ref: '#/components/schemas/PasskeyConfirmation'
+        settings:
+          $ref: '#/components/schemas/BackupSettings'
     ChangedItem:
       type: object
       required:
@@ -515,11 +862,18 @@ components:
     Changes:
       type: object
       required:
+      - data_state
       - reload_required
       - items
       - last_change
       - has_more
       properties:
+        data_state:
+          type: string
+          format: uuid
+          description: |-
+            Names the state of the data in the Core. A restore of a Backup changes it. If it differs from the one that the
+            device remembers, the device does the same as with `reload_required`.
         has_more:
           type: boolean
           description: More changes wait after `last_change`.
@@ -571,6 +925,18 @@ components:
           - string
           - 'null'
           description: Name for the device list, at most 64 characters. Control characters and outer spaces are removed.
+    ConfirmBackupPasswordRequest:
+      type: object
+      required:
+      - confirmation
+      - password_id
+      properties:
+        confirmation:
+          $ref: '#/components/schemas/PasskeyConfirmation'
+        password_id:
+          type: string
+          format: uuid
+          description: The value from `create_backup_password`.
     Conflict:
       type: object
       description: A place at which the User decides between what the current Revision has there and the other versions.
@@ -625,6 +991,13 @@ components:
       enum:
       - ok
       - degraded
+    CreateBackupPasswordRequest:
+      type: object
+      required:
+      - confirmation
+      properties:
+        confirmation:
+          $ref: '#/components/schemas/PasskeyConfirmation'
     DatabaseStatus:
       type: string
       enum:
@@ -670,9 +1043,12 @@ components:
       - not_signed_in
       - sign_in_rejected
       - invalid_code
+      - admin_only
+      - confirmation_rejected
       - unknown_session
       - unknown_operation
       - setup_completed
+      - backup_not_ready
       - internal
       - unavailable
     ErrorResponse:
@@ -682,6 +1058,32 @@ components:
       properties:
         error:
           $ref: '#/components/schemas/ErrorCode'
+    NewBackupPassword:
+      type: object
+      description: The password of the Backup, shown only here.
+      required:
+      - id
+      - password
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Names the password in `confirm_backup_password`.
+        password:
+          type: string
+    PasskeyConfirmation:
+      type: object
+      description: The answer of the passkey to `begin_confirmation`. It counts for one change.
+      required:
+      - ceremony
+      - answer
+      properties:
+        answer:
+          type: string
+          description: JSON text of the `AuthenticationResponseJSON`, unchanged from the device.
+        ceremony:
+          type: string
+          description: The value from `begin_confirmation`.
     PasskeyRegistration:
       type: object
       required:

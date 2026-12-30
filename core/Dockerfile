@@ -1,4 +1,5 @@
-# Image of the Core (ADR 0014, 0017): one static program, without root, shell or package manager.
+# Image of the Core (ADR 0014, 0017): one static program, without root, shell or package manager. The stage `backup` is
+# the image of the Backup.
 # Build: docker build core, or for the Raspberry Pi: docker build --platform linux/arm64 core
 # The compiler runs on the architecture of the build machine and cross-compiles, never under emulation.
 FROM --platform=$BUILDPLATFORM alpine:3.23 AS build
@@ -27,7 +28,19 @@ RUN --mount=type=cache,target=/root/.cargo/registry --mount=type=cache,target=/s
     cargo build --locked --release --target "$target" \
   && cp "target/$target/release/private-cloud-core" /core
 
-FROM scratch
+# Image of the Backup (ADR 0018): docker build --target backup core
+# The same major version of Postgres as in deploy/docker-compose.yml: pg_dump must not be older than the server.
+FROM postgres:17-alpine AS backup
+COPY --from=restic/restic:0.19.1@sha256:136600b6ff6843d61d355f7f71f460a166429f35de6fd11b568fece3c9a4d510 /usr/bin/restic /usr/local/bin/restic
+COPY --from=build /core /usr/local/bin/private-cloud-core
+# For the dump and the cache of restic. A new volume takes over the owner.
+RUN install -d -o postgres -g postgres -m 700 /var/lib/private-cloud-backup
+VOLUME /var/lib/private-cloud-backup
+USER postgres
+ENTRYPOINT ["private-cloud-core"]
+CMD ["backup"]
+
+FROM scratch AS core
 COPY --from=build /core /core
 # Any ID except 0; the image has no user names.
 USER 65532:65532

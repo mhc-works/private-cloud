@@ -4,6 +4,7 @@ use axum::http::StatusCode;
 use private_cloud_core::api;
 use serde_json::{Map, Value, json};
 
+use crate::backup;
 use crate::command_line::issue_recovery_code;
 use crate::http::{send, send_json_with_token, unreachable_database};
 use crate::sign_in::{SignedInAda, token};
@@ -62,6 +63,9 @@ fn example_body(contract: &Value, operation: &Value, code: &str) -> Value {
             "name" => "Ada".into(),
             "code" => code.into(),
             "revisions" => json!([]),
+            "confirmation" => json!({"ceremony": "unknown", "answer": "{}"}),
+            "password_id" => json!("00000000-0000-0000-0000-000000000000"),
+            "settings" => backup::settings(json!({})),
             _ => "unknown".into(),
         };
         (field.to_owned(), value)

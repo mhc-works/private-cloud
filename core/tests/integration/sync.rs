@@ -132,6 +132,7 @@ async fn second_device_fetches_what_the_first_sent() {
     assert_eq!(
         changes,
         json!({
+            "data_state": changes["data_state"],
             "reload_required": false,
             "items": [{
                 "id": item_id, "module": "checklists", "item_type": "checklist", "conflicts": [],
@@ -146,7 +147,10 @@ async fn second_device_fetches_what_the_first_sent() {
     let nothing_new = ada.changes(2).await;
     assert_eq!(
         nothing_new,
-        json!({"reload_required": false, "items": [], "last_change": 2, "has_more": false})
+        json!({
+            "data_state": changes["data_state"], "reload_required": false, "items": [], "last_change": 2,
+            "has_more": false,
+        })
     );
 }
 
@@ -443,7 +447,10 @@ async fn changes_come_in_pages() {
 #[tokio::test]
 async fn number_above_every_number_of_the_core_requires_a_reload() {
     let ada = Users::new().await.ada;
-    let reload = json!({"reload_required": true, "items": [], "last_change": 0, "has_more": false});
+    let data_state = &ada.changes(0).await["data_state"];
+    let reload = json!({
+        "data_state": data_state, "reload_required": true, "items": [], "last_change": 0, "has_more": false,
+    });
     assert_eq!(ada.changes(1).await, reload);
     ada.push(&[revision(&new_id(), None, "")]).await;
     assert_eq!(ada.changes(2).await, reload);
