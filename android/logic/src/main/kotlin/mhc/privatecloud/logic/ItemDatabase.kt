@@ -1,5 +1,6 @@
 package mhc.privatecloud.logic
 
+import androidx.room.AutoMigration
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Embedded
@@ -56,6 +57,8 @@ data class LocalOwner(
     val sessionFingerprint: String,
     /** The `since` of the next request. */
     val lastChange: Long = 0,
+    /** The state of the data that `lastChange` counts in. A restore of the Core changes it. `null` until the Core named it. */
+    val dataState: String? = null,
     @PrimaryKey val number: Int = 0,
 )
 
@@ -125,7 +128,11 @@ interface ItemDao {
 }
 
 /** The local database of the App: the user interface reads only from here and never waits for the network. */
-@Database(entities = [LocalItem::class, QueuedRevision::class, LocalOwner::class], version = 1)
+@Database(
+    entities = [LocalItem::class, QueuedRevision::class, LocalOwner::class],
+    version = 2,
+    autoMigrations = [AutoMigration(from = 1, to = 2)],
+)
 abstract class ItemDatabase : RoomDatabase() {
     abstract fun items(): ItemDao
 }

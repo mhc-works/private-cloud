@@ -161,16 +161,17 @@ class LocalItems(private val database: ItemDatabase, internal val now: () -> Lon
      * Core lacks. The Core ignores a Revision that it has, so the device sends the one of every Item. It counts as sent:
      * a later change must not take its ID.
      */
-    internal suspend fun reload(session: String): Unit? = ownedTransaction(session) { owner ->
+    internal suspend fun reload(session: String, dataState: String): Unit? = ownedTransaction(session) { owner ->
         for (item in dao.itemsWithoutQueue()) {
             if (item.revisionId != null) dao.enqueue(item.asRevision(item.revisionId, parentId = null).copy(isSending = true))
         }
-        dao.putOwner(owner.copy(lastChange = 0))
+        dao.putOwner(owner.copy(lastChange = 0, dataState = dataState))
     }
 
     // --- Fetching ---
 
-    internal suspend fun lastChange(session: String): Long? = ownedTransaction(session) { it.lastChange }
+    /** Says how far the device has fetched the Items. */
+    internal suspend fun owner(session: String): LocalOwner? = ownedTransaction(session) { it }
 
     /**
      * Stores a page of changes. An Item with a change of this device keeps its state: the Core merges that change when it
@@ -195,7 +196,7 @@ class LocalItems(private val database: ItemDatabase, internal val now: () -> Lon
                 ),
             )
         }
-        dao.putOwner(owner.copy(lastChange = page.lastChange))
+        dao.putOwner(owner.copy(lastChange = page.lastChange, dataState = page.dataState.toString()))
     }
 
     private suspend fun <T> transaction(block: suspend () -> T): T =

@@ -219,7 +219,8 @@ class TwoDevicesTest {
         assertSameState(id)
         val before = phone.checklists.all.first()
 
-        phone.items.reload(fingerprint("phone"))
+        val session = fingerprint("phone")
+        phone.items.reload(session, checkNotNull(phone.items.owner(session)?.dataState))
         assertTrue(phone.items.waitingCount.first() > 0)
         phone.synchronize()
 
