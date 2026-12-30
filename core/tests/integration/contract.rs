@@ -65,6 +65,7 @@ fn example_body(contract: &Value, operation: &Value, code: &str) -> Value {
             "revisions" => json!([]),
             "confirmation" => json!({"ceremony": "unknown", "answer": "{}"}),
             "password_id" => json!("00000000-0000-0000-0000-000000000000"),
+            "provider" => backup::provider(json!({})),
             "settings" => backup::settings(json!({})),
             _ => "unknown".into(),
         };

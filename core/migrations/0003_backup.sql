@@ -34,7 +34,7 @@ CREATE TABLE core.backup_settings (
   s3_region        text CHECK (s3_region ~ '^[A-Za-z0-9-]{1,64}$'),
   s3_bucket        text CHECK (s3_bucket ~ '^[A-Za-z0-9][A-Za-z0-9.-]{2,62}$'),
   s3_folder        text CHECK (s3_folder ~ '^[A-Za-z0-9_-][A-Za-z0-9._-]{0,63}(/[A-Za-z0-9_-][A-Za-z0-9._-]{0,63}){0,3}$'),
-  s3_access_key_id text CHECK (s3_access_key_id ~ '^[A-Za-z0-9._+/=-]{1,256}$'),
+  s3_access_key_id text CHECK (s3_access_key_id ~ '^[A-Za-z0-9._+/=-]{1,255}$'),
   CHECK (num_nulls(s3_endpoint, s3_region, s3_bucket, s3_folder, s3_access_key_id) IN (0, 5)),
   CHECK (NOT s3_enabled OR s3_endpoint IS NOT NULL)
 );
@@ -56,7 +56,7 @@ CREATE TABLE core.backup_secrets (
   pending_password     text,
   pending_password_id  uuid,
   pending_since        timestamptz,
-  s3_secret_access_key text CHECK (s3_secret_access_key ~ '^[!-~]{1,256}$')
+  s3_secret_access_key text CHECK (s3_secret_access_key ~ '^[!-~]{1,255}$')
 );
 ALTER TABLE core.backup_secrets ENABLE ROW LEVEL SECURITY;
 CREATE POLICY backup_secrets_admin ON core.backup_secrets FOR ALL TO core_user USING (core.is_admin());

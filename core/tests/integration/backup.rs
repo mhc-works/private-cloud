@@ -23,6 +23,19 @@ pub fn settings(changes: Value) -> Value {
     settings
 }
 
+pub const SECRET_ACCESS_KEY: &str = "only-for-tests-of-the-backup";
+
+pub fn provider(changes: Value) -> Value {
+    let mut provider = json!({
+        "endpoint": "https://s3.example.com", "region": "eu-central-1", "bucket": "backup", "folder": "private-cloud",
+        "access_key_id": "backup-key",
+    });
+    for (name, value) in changes.as_object().unwrap() {
+        provider[name] = value.clone();
+    }
+    provider
+}
+
 /// What the Admin does in the App.
 impl SignedInAda {
     pub async fn backup(&self) -> Value {
@@ -74,6 +87,19 @@ impl SignedInAda {
         password
     }
 
+    pub async fn set_provider(
+        &self,
+        provider: &Value,
+        secret_access_key: &str,
+    ) -> (StatusCode, Value) {
+        let body = json!({"provider": provider, "secret_access_key": secret_access_key});
+        self.change("PUT", "/backup/provider", body).await
+    }
+
+    pub async fn request_provider_check(&self) -> (StatusCode, Value) {
+        send_with_token(&self.core, "POST", "/backup/provider/check", &self.token).await
+    }
+
     async fn run(&self) -> (StatusCode, Value) {
         send_with_token(&self.core, "POST", "/backup/run", &self.token).await
     }
@@ -101,7 +127,7 @@ async fn backup_is_off_with_the_defaults() {
         ada.backup().await,
         json!({
             "settings": settings(json!({})), "password": "missing", "disk_configured": false, "is_running": false,
-            "disk": never,
+            "disk": never, "provider": null, "provider_check": null, "s3": never,
         })
     );
 }
@@ -130,6 +156,12 @@ async fn backup_is_only_for_the_admin() {
             "/backup/password/confirm",
             json!({"password_id": "00000000-0000-0000-0000-000000000000"}),
         ),
+        (
+            "PUT",
+            "/backup/provider",
+            json!({"provider": provider(json!({})), "secret_access_key": "x"}),
+        ),
+        ("POST", "/backup/provider/check", json!({})),
         ("POST", "/backup/run", json!({})),
     ] {
         let mut body = body;
@@ -281,6 +313,110 @@ async fn backup_starts_only_with_a_confirmed_password_and_a_target() {
     assert_eq!(ada.change_settings(on).await, done());
     assert_eq!(ada.run().await, done());
     assert_eq!(ada.backup().await["is_running"], true);
+}
+
+#[tokio::test]
+async fn provider_has_limits() {
+    let ada = SignedInAda::new(Value::Null).await;
+    assert_eq!(
+        ada.request_provider_check().await,
+        not_ready(),
+        "no provider"
+    );
+    for (field, invalid) in [
+        ("endpoint", "http://s3.example.com"),
+        ("endpoint", "https://s3.example.com/path"),
+        ("endpoint", "https://user@s3.example.com"),
+        ("endpoint", "https://s3.example.com\nurl = x"),
+        ("region", ""),
+        ("bucket", "a/b"),
+        ("folder", ""),
+        ("folder", "../other"),
+        ("folder", "/private-cloud"),
+        ("folder", "a b"),
+        ("access_key_id", "a:b"),
+    ] {
+        let provider = provider(json!({field: invalid}));
+        assert_eq!(
+            ada.set_provider(&provider, SECRET_ACCESS_KEY).await,
+            error(400, "invalid_input"),
+            "{field}: {invalid}"
+        );
+    }
+    for invalid in ["", "a b", "a\nb"] {
+        assert_eq!(
+            ada.set_provider(&provider(json!({})), invalid).await,
+            error(400, "invalid_input")
+        );
+    }
+    assert_eq!(ada.backup().await["provider"], Value::Null);
+}
+
+#[tokio::test]
+async fn provider_starts_only_after_its_check() {
+    let ada = SignedInAda::new(Value::Null).await;
+    ada.set_backup_password().await;
+    let on = json!({"enabled": true, "s3_enabled": true});
+    assert_eq!(
+        ada.change_settings(on.clone()).await,
+        not_ready(),
+        "no provider"
+    );
+    assert_eq!(
+        ada.set_provider(&provider(json!({})), SECRET_ACCESS_KEY)
+            .await,
+        done()
+    );
+    assert_eq!(
+        ada.change_settings(on.clone()).await,
+        not_ready(),
+        "not checked"
+    );
+    let backup = ada.backup().await;
+    assert_eq!(backup["provider"], provider(json!({})));
+    assert_eq!(backup["provider_check"]["state"], "pending");
+    assert!(!backup.to_string().contains(SECRET_ACCESS_KEY));
+
+    let report = async |error: &str| {
+        ada.test_database
+            .execute_as_admin(&format!(
+                "UPDATE core.backup_state SET s3_checked_request = s3_check_requested_at, s3_check_error = {error}"
+            ))
+            .await;
+    };
+    report("'wrong_key'").await;
+    assert_eq!(
+        ada.change_settings(on.clone()).await,
+        not_ready(),
+        "failed check"
+    );
+    report("NULL").await;
+    assert_eq!(ada.change_settings(on.clone()).await, done());
+
+    // Another key: the provider stays on, and the results of the same place stay. Another place has none.
+    ada.test_database
+        .execute_as_admin(
+            "UPDATE core.backup_targets SET last_run_at = now(), last_success_at = now()",
+        )
+        .await;
+    assert_eq!(
+        ada.set_provider(&provider(json!({"access_key_id": "new"})), "new")
+            .await,
+        done()
+    );
+    let backup = ada.backup().await;
+    assert_eq!(backup["provider_check"]["state"], "pending");
+    assert_eq!(backup["settings"]["s3_enabled"], true);
+    assert_ne!(backup["s3"]["last_success_at"], Value::Null);
+    assert_eq!(ada.change_settings(on).await, done(), "it is on already");
+    assert_eq!(
+        ada.set_provider(&provider(json!({"bucket": "other"})), "new")
+            .await,
+        done()
+    );
+    let backup = ada.backup().await;
+    assert_eq!(backup["s3"]["last_success_at"], Value::Null);
+    assert_ne!(backup["disk"]["last_success_at"], Value::Null);
 }
 
 #[tokio::test]

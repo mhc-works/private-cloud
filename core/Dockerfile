@@ -31,6 +31,8 @@ RUN --mount=type=cache,target=/root/.cargo/registry --mount=type=cache,target=/s
 # Image of the Backup (ADR 0018): docker build --target backup core
 # The same major version of Postgres as in deploy/docker-compose.yml: pg_dump must not be older than the server.
 FROM postgres:17-alpine AS backup
+# For the check of the S3 provider
+RUN apk add --no-cache curl
 COPY --from=restic/restic:0.19.1@sha256:136600b6ff6843d61d355f7f71f460a166429f35de6fd11b568fece3c9a4d510 /usr/bin/restic /usr/local/bin/restic
 COPY --from=build /core /usr/local/bin/private-cloud-core
 # For the dump and the cache of restic. A new volume takes over the owner.

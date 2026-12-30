@@ -1,11 +1,15 @@
 //! The Backup with its real image: the service, restic and the tools of Postgres. A file system in memory plays the USB
 //! disk. `deploy/backup-test.sh` builds the image and runs these tests; `cargo test` alone leaves them out.
 
+use std::fs::Permissions;
+use std::net::TcpListener;
+use std::os::unix::fs::PermissionsExt;
+use std::path::PathBuf;
 use std::process::{Command, Output, Stdio};
 
 use serde_json::{Value, json};
 
-use crate::backup::done;
+use crate::backup::{SECRET_ACCESS_KEY, done, provider};
 use crate::postgres::{TestDatabase, next_number, retry};
 use crate::sign_in::SignedInAda;
 
@@ -127,6 +131,177 @@ impl Drop for Disk {
     }
 }
 
+const BUCKET: &str = "backup";
+/// Of the S3 server
+const ROOT_USER: &str = "root-of-the-provider";
+/// The rights that the guide in `deploy/README.md` names. This server lets a key with the right to delete also delete
+/// versions, so here it takes a refusal.
+const KEY_RIGHTS: &str = r#"{"Version": "2012-10-17", "Statement": [
+  {"Effect": "Allow", "Action": ["s3:ListBucket", "s3:GetBucketLocation"], "Resource": "arn:aws:s3:::*"},
+  {"Effect": "Allow", "Action": ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"], "Resource": "arn:aws:s3:::*/private-cloud/*"},
+  {"Effect": "Deny", "Action": ["s3:DeleteObjectVersion"], "Resource": "arn:aws:s3:::*"}]}"#;
+const S3_IMAGE: &str = "bitnamilegacy/minio:2025.7.23-debian-12-r5@sha256:6dabb4a2088c9a79908de3bc05f4586c23ad2182c8908e7e3acbf61c1467fb20";
+
+/// An S3 server with a certificate of its own.
+struct Provider {
+    container: Container,
+    port: u16,
+    certificates: PathBuf,
+}
+
+impl Provider {
+    async fn start() -> Self {
+        let certificates = std::env::temp_dir().join(format!(
+            "private-cloud-backup-test-{}-{}",
+            std::process::id(),
+            next_number()
+        ));
+        std::fs::create_dir(&certificates).unwrap();
+        let created = Command::new("openssl")
+            .args([
+                "req",
+                "-x509",
+                "-newkey",
+                "ec",
+                "-pkeyopt",
+                "ec_paramgen_curve:prime256v1",
+                "-nodes",
+                "-days",
+                "1",
+            ])
+            .args([
+                "-subj",
+                "/CN=localhost",
+                "-addext",
+                "subjectAltName=DNS:localhost",
+            ])
+            .args(["-keyout", "private.key", "-out", "public.crt"])
+            .current_dir(&certificates)
+            .output()
+            .unwrap();
+        assert!(created.status.success());
+        for name in ["private.key", "public.crt"] {
+            std::fs::set_permissions(certificates.join(name), Permissions::from_mode(0o644))
+                .unwrap();
+        }
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        drop(listener);
+        let container = Container::start(&[
+            "--network",
+            "host",
+            "--volume",
+            &format!("{}:/certificates:ro", certificates.display()),
+            "--env",
+            &format!("MINIO_ROOT_USER={ROOT_USER}"),
+            "--env",
+            &format!("MINIO_ROOT_PASSWORD={SECRET_ACCESS_KEY}"),
+            "--entrypoint",
+            "minio",
+            S3_IMAGE,
+            "server",
+            "/tmp/data",
+            "--certs-dir",
+            "/certificates",
+            "--address",
+            &format!("127.0.0.1:{port}"),
+        ]);
+        let provider = Self {
+            container,
+            port,
+            certificates,
+        };
+        retry("the S3 server answers", async || {
+            let connect = format!("https://localhost:{port} {ROOT_USER} {SECRET_ACCESS_KEY}");
+            let script = format!("mc --insecure alias set s3 {connect}");
+            docker(&["exec", &provider.container.0, "sh", "-c", &script])
+                .status
+                .success()
+                .then_some(())
+        })
+        .await;
+        provider.mc(&format!("mb --with-versioning s3/{BUCKET}"));
+        provider.mc("mb s3/without-versions");
+        provider
+            .container
+            .sh(&format!("echo '{KEY_RIGHTS}' > /tmp/rights.json"));
+        provider.mc("admin policy create s3 backup /tmp/rights.json");
+        provider.mc(&format!("admin user add s3 backup-key {SECRET_ACCESS_KEY}"));
+        provider.mc("admin policy attach s3 backup --user backup-key");
+        provider
+    }
+
+    fn mc(&self, arguments: &str) -> String {
+        self.container.sh(&format!("mc --insecure {arguments}"))
+    }
+
+    /// What the Admin enters.
+    fn settings(&self, changes: Value) -> Value {
+        let mut settings = provider(json!({
+            "endpoint": format!("https://localhost:{}", self.port), "region": "us-east-1", "bucket": BUCKET,
+        }));
+        for (name, value) in changes.as_object().unwrap() {
+            settings[name] = value.clone();
+        }
+        settings
+    }
+
+    /// The service trusts the certificate.
+    fn trust(&self) -> Vec<String> {
+        vec![
+            "--volume".to_owned(),
+            format!(
+                "{}:/provider.crt:ro",
+                self.certificates.join("public.crt").display()
+            ),
+            "--env".to_owned(),
+            "SSL_CERT_FILE=/provider.crt".to_owned(),
+        ]
+    }
+
+    /// Runs restic as the owner of the password would, with the key of the Backup.
+    fn restic(&self, password: &str, arguments: &str) -> String {
+        let environment = [
+            format!("RESTIC_PASSWORD={password}"),
+            format!(
+                "RESTIC_REPOSITORY=s3:https://localhost:{}/{BUCKET}/private-cloud",
+                self.port
+            ),
+            "AWS_ACCESS_KEY_ID=backup-key".to_owned(),
+            format!("AWS_SECRET_ACCESS_KEY={SECRET_ACCESS_KEY}"),
+        ];
+        let mut command = vec![
+            "run".to_owned(),
+            "--rm".to_owned(),
+            "--network".to_owned(),
+            "host".to_owned(),
+        ];
+        command.extend(self.trust());
+        command.extend(
+            environment
+                .into_iter()
+                .flat_map(|variable| ["--env".to_owned(), variable]),
+        );
+        command.extend(["--entrypoint", "sh", &image(), "-c"].map(str::to_owned));
+        command.push(format!(
+            "restic --no-cache --no-lock --option s3.bucket-lookup=path {arguments}"
+        ));
+        docker_text(&command.iter().map(String::as_str).collect::<Vec<_>>())
+    }
+
+    fn snapshot_count(&self, password: &str) -> usize {
+        let snapshots: Value =
+            serde_json::from_str(&self.restic(password, "snapshots --json")).unwrap();
+        snapshots.as_array().unwrap().len()
+    }
+}
+
+impl Drop for Provider {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.certificates);
+    }
+}
+
 /// The service as in `deploy/docker-compose.yml`.
 fn start_service(test_database: &TestDatabase, additions: &[String]) -> Container {
     let database_url = format!("CORE_BACKUP_DATABASE_URL={}", test_database.backup_url());
@@ -165,10 +340,20 @@ impl SignedInAda {
     async fn finished_run(&self, earlier: &Value) -> Value {
         retry("the run ends", async || {
             let backup = self.backup().await;
-            let is_new = ["disk"]
+            let is_new = ["disk", "s3"]
                 .iter()
                 .any(|target| backup[target]["last_run_at"] != earlier[target]["last_run_at"]);
             (is_new && backup["is_running"] == false).then_some(backup)
+        })
+        .await
+    }
+
+    /// Enters the provider and returns the result of its check.
+    async fn checked_provider(&self, provider: &Value, secret_access_key: &str) -> Value {
+        assert_eq!(self.set_provider(provider, secret_access_key).await, done());
+        retry("the provider is checked", async || {
+            let check = self.backup().await["provider_check"].clone();
+            (check["state"] != "pending").then_some(check)
         })
         .await
     }
@@ -321,4 +506,171 @@ async fn repository_with_another_password_stays_as_it_is() {
         "wrong_password"
     );
     assert_eq!(disk.snapshot_count("another"), 0);
+}
+
+#[tokio::test]
+#[ignore = "needs the image of the Backup: deploy/backup-test.sh"]
+async fn check_of_the_provider_names_the_cause() {
+    let ada = SignedInAda::new(Value::Null).await;
+    let provider = Provider::start().await;
+    let service = start_service(&ada.test_database, &provider.trust());
+    let failed = |error: &str| json!({"state": "failed", "error": error, "keeps_versions": null, "key_deletes_versions": null});
+    let passed = |keeps_versions: bool, key_deletes_versions: bool| {
+        json!({
+            "state": "passed", "error": null, "keeps_versions": keeps_versions,
+            "key_deletes_versions": key_deletes_versions,
+        })
+    };
+    for (changes, secret_access_key, expected) in [
+        (json!({}), SECRET_ACCESS_KEY, passed(true, false)),
+        (
+            json!({"access_key_id": ROOT_USER}),
+            SECRET_ACCESS_KEY,
+            passed(true, true),
+        ),
+        (
+            json!({"bucket": "without-versions"}),
+            SECRET_ACCESS_KEY,
+            passed(false, false),
+        ),
+        (
+            json!({"endpoint": "https://localhost:1"}),
+            SECRET_ACCESS_KEY,
+            failed("unreachable"),
+        ),
+        (
+            json!({"bucket": "unknown", "access_key_id": ROOT_USER}),
+            SECRET_ACCESS_KEY,
+            failed("unknown_bucket"),
+        ),
+        (
+            json!({"access_key_id": "unknown"}),
+            SECRET_ACCESS_KEY,
+            failed("wrong_key"),
+        ),
+        (json!({}), "wrong\"secret\\", failed("wrong_key")),
+        (
+            json!({"folder": "foreign"}),
+            SECRET_ACCESS_KEY,
+            failed("missing_rights"),
+        ),
+    ] {
+        let check = ada
+            .checked_provider(&provider.settings(changes.clone()), secret_access_key)
+            .await;
+        assert_eq!(check, expected, "{changes}");
+    }
+    let log = service.log();
+    for secret in [SECRET_ACCESS_KEY, "localhost", "backup-key"] {
+        assert!(!log.contains(secret), "{log}");
+    }
+}
+
+#[tokio::test]
+#[ignore = "needs the image of the Backup: deploy/backup-test.sh"]
+async fn one_target_goes_on_without_the_other() {
+    let ada = SignedInAda::new(Value::Null).await;
+    let password = ada.set_backup_password().await;
+    let disk = Disk::new();
+    let provider = Provider::start().await;
+    let service = start_service(
+        &ada.test_database,
+        &[&disk.mount()[..], &provider.trust()].concat(),
+    );
+    ada.wait_for_disk().await;
+    let check = ada
+        .checked_provider(&provider.settings(json!({})), SECRET_ACCESS_KEY)
+        .await;
+    assert_eq!(check["state"], "passed");
+    let earlier = ada.backup().await;
+    let on = json!({
+        "enabled": true, "disk_enabled": true, "s3_enabled": true, "keep_days": 1, "keep_weeks": 0, "keep_months": 0,
+    });
+    assert_eq!(ada.change_settings(on).await, done());
+    let backup = ada.finished_run(&earlier).await;
+    assert_success(&backup["disk"]);
+    assert_success(&backup["s3"]);
+    // The key cannot delete a version, but old Backups go all the same.
+    assert_success(&ada.back_up_now().await["s3"]);
+    assert_eq!(provider.snapshot_count(&password), 1);
+    provider.restic(&password, "check --read-data");
+
+    // Without the disk
+    disk.container.sh(&format!("mv {FOLDER} {FOLDER}-away"));
+    let backup = ada.back_up_now().await;
+    assert_eq!(backup["disk"]["error"], "disk_missing");
+    assert_success(&backup["s3"]);
+    disk.container.sh(&format!("mv {FOLDER}-away {FOLDER}"));
+
+    // Without the provider
+    docker_text(&["stop", "--time", "1", &provider.container.0]);
+    let backup = ada.back_up_now().await;
+    assert_success(&backup["disk"]);
+    assert_eq!(backup["s3"]["error"], "target_failed");
+    docker_text(&["start", &provider.container.0]);
+    let backup = ada.back_up_now().await;
+    assert_success(&backup["disk"]);
+    assert_success(&backup["s3"]);
+    let log = service.log();
+    for secret in [SECRET_ACCESS_KEY, "localhost", "backup-key", &password] {
+        assert!(!log.contains(secret), "{log}");
+    }
+}
+
+/// The provider is the only target, and the Pi loses its power during the second upload.
+#[tokio::test]
+#[ignore = "needs the image of the Backup: deploy/backup-test.sh"]
+async fn broken_off_upload_leaves_the_older_backup_readable() {
+    let ada = SignedInAda::new(Value::Null).await;
+    let password = ada.set_backup_password().await;
+    let provider = Provider::start().await;
+    let service = start_service(&ada.test_database, &provider.trust());
+    ada.checked_provider(&provider.settings(json!({})), SECRET_ACCESS_KEY)
+        .await;
+    let earlier = ada.backup().await;
+    assert_eq!(earlier["disk_configured"], true);
+    assert_eq!(
+        ada.change_settings(json!({"enabled": true, "s3_enabled": true}))
+            .await,
+        done()
+    );
+    assert_success(&ada.finished_run(&earlier).await["s3"]);
+
+    ada.test_database
+        .execute_as_admin(
+            "CREATE TABLE core.ballast AS
+               SELECT sha512(random()::text::bytea) AS content FROM generate_series(1, 1000000)",
+        )
+        .await;
+    let (status, _) =
+        crate::http::send_with_token(&ada.core, "POST", "/backup/run", &ada.token).await;
+    assert_eq!(status, axum::http::StatusCode::NO_CONTENT);
+    let packs = || {
+        provider
+            .mc(&format!("find s3/{BUCKET}/private-cloud/data"))
+            .lines()
+            .count()
+    };
+    let packs_before = packs();
+    retry("the upload has begun", async || {
+        (packs() > packs_before).then_some(())
+    })
+    .await;
+    docker_text(&["kill", &service.0]);
+    assert_eq!(ada.backup().await["is_running"], true);
+    assert_eq!(provider.snapshot_count(&password), 1);
+    provider.restic(&password, "check --read-data");
+
+    let earlier = ada.backup().await;
+    let _service = start_service(&ada.test_database, &provider.trust());
+    let backup = retry("the repeated run ends", async || {
+        let backup = ada.backup().await;
+        (backup["is_running"] == false && backup["s3"]["error"] == Value::Null).then_some(backup)
+    })
+    .await;
+    assert_success(&backup["s3"]);
+    assert_ne!(
+        backup["s3"]["last_success_at"],
+        earlier["s3"]["last_success_at"]
+    );
 }

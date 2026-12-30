@@ -148,6 +148,80 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+  /backup/provider:
+    put:
+      summary: Set the S3 provider and its key
+      description: |-
+        The service checks it within a minute, as after `check_backup_provider`. A provider that is switched on stays so, but
+        gets no Backup until the check passes.
+      operationId: change_backup_provider
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChangeBackupProviderRequest'
+        required: true
+      responses:
+        '204':
+          description: The provider is set, and its check is requested
+        '400':
+          description: '`invalid_input`, also without `https`, or `unknown_ceremony`'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: '`not_signed_in`'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: '`admin_only` or `confirmation_rejected`'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: '`unavailable`: no database or no certificate of the Android App'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /backup/provider/check:
+    post:
+      summary: Check the connection to the S3 provider
+      description: |-
+        The service writes, reads and deletes a test file and tries whether the key can delete it for good. `get_backup` shows
+        the result in `provider_check`. During a run the check waits for its end.
+      operationId: check_backup_provider
+      responses:
+        '204':
+          description: The check is requested
+        '401':
+          description: '`not_signed_in`'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: '`admin_only`'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: '`backup_not_ready`: there is no provider'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: '`unavailable`: no database'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   /backup/run:
     post:
       summary: Back up now
@@ -213,7 +287,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         '409':
-          description: '`backup_not_ready`: it would be on without a confirmed password or without a target, or the Pi has no folder on a USB disk'
+          description: '`backup_not_ready`: it would be on without a confirmed password or without a target, the Pi has no folder on a USB disk, or the provider has not passed its check'
           content:
             application/json:
               schema:
@@ -699,6 +773,9 @@ components:
       - disk_configured
       - is_running
       - disk
+      - provider
+      - provider_check
+      - s3
       properties:
         disk:
           $ref: '#/components/schemas/BackupTargetStatus'
@@ -710,6 +787,18 @@ components:
           description: A run is going on or about to start.
         password:
           $ref: '#/components/schemas/BackupPasswordState'
+        provider:
+          oneOf:
+          - $ref: '#/components/schemas/BackupProvider'
+            description: '`null` until the Admin enters one.'
+          - type: 'null'
+        provider_check:
+          oneOf:
+          - $ref: '#/components/schemas/ProviderCheck'
+            description: '`null` without a provider.'
+          - type: 'null'
+        s3:
+          $ref: '#/components/schemas/BackupTargetStatus'
         settings:
           $ref: '#/components/schemas/BackupSettings'
     BackupError:
@@ -719,6 +808,7 @@ components:
       - dump_failed
       - disk_missing
       - target_failed
+      - provider_not_checked
       - wrong_password
       - cleanup_failed
       - interrupted
@@ -735,6 +825,30 @@ components:
       - missing
       - confirmed
       - in_use
+    BackupProvider:
+      type: object
+      description: Where the Backup leaves the house to. The folder belongs to the Backup alone.
+      required:
+      - endpoint
+      - region
+      - bucket
+      - folder
+      - access_key_id
+      properties:
+        access_key_id:
+          type: string
+        bucket:
+          type: string
+        endpoint:
+          type: string
+          description: '`https://` with a host name and, if needed, a port.'
+          example: https://s3.example.com
+        folder:
+          type: string
+          description: Folder in the bucket, also with subfolders.
+          example: private-cloud
+        region:
+          type: string
     BackupSettings:
       type: object
       required:
@@ -826,6 +940,20 @@ components:
         name:
           type: string
           description: Name of the first User, 1 to 64 characters without control characters. Outer spaces are removed.
+    ChangeBackupProviderRequest:
+      type: object
+      required:
+      - confirmation
+      - provider
+      - secret_access_key
+      properties:
+        confirmation:
+          $ref: '#/components/schemas/PasskeyConfirmation'
+        provider:
+          $ref: '#/components/schemas/BackupProvider'
+        secret_access_key:
+          type: string
+          description: The secret part of the key. No operation ever returns it.
     ChangeBackupSettingsRequest:
       type: object
       required:
@@ -1108,6 +1236,50 @@ components:
         options:
           type: string
           description: JSON text of the `PublicKeyCredentialRequestOptions`, for the Credential Manager of the device.
+    ProviderCheck:
+      type: object
+      description: The last check of the provider.
+      required:
+      - state
+      - error
+      - keeps_versions
+      - key_deletes_versions
+      properties:
+        error:
+          oneOf:
+          - $ref: '#/components/schemas/ProviderError'
+            description: '`null` unless the check failed.'
+          - type: 'null'
+        keeps_versions:
+          type:
+          - boolean
+          - 'null'
+          description: |-
+            Whether the bucket keeps deleted files. If it does not, a deleted Backup is gone, and the App warns. `null` unless
+            the check passed.
+        key_deletes_versions:
+          type:
+          - boolean
+          - 'null'
+          description: |-
+            Whether the key can delete a kept file for good. If it can, an attacker on the Pi can too, and the App warns.
+            `null` unless the check passed.
+        state:
+          $ref: '#/components/schemas/ProviderCheckState'
+    ProviderCheckState:
+      type: string
+      enum:
+      - pending
+      - passed
+      - failed
+    ProviderError:
+      type: string
+      description: Why the Backup does not work with the provider.
+      enum:
+      - unreachable
+      - unknown_bucket
+      - wrong_key
+      - missing_rights
     PushOutcome:
       type: string
       enum:

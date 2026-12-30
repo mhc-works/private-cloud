@@ -5,6 +5,7 @@
 mod dump;
 mod program;
 pub mod repository;
+mod s3;
 pub mod service;
 
 use serde::{Deserialize, Serialize};
@@ -12,6 +13,7 @@ use sqlx::types::Uuid;
 use sqlx::{FromRow, Postgres, Transaction};
 use utoipa::ToSchema;
 
+use self::s3::ProviderError;
 use crate::database::{Database, DatabaseError};
 use crate::secret;
 use crate::session::{TIMESTAMP_FORMAT, VerifiedSession};
@@ -108,6 +110,9 @@ pub enum BackupError {
     /// The target cannot be reached, read or written, or it is full.
     #[error("the Backup target failed")]
     TargetFailed,
+    /// The provider is switched on, but its last check failed.
+    #[error("the last check of the provider failed")]
+    ProviderNotChecked,
     /// The target holds Backups with another password.
     #[error("the Backup target has another password")]
     WrongPassword,
@@ -126,6 +131,7 @@ impl BackupError {
             Self::DumpFailed => "dump_failed",
             Self::DiskMissing => "disk_missing",
             Self::TargetFailed => "target_failed",
+            Self::ProviderNotChecked => "provider_not_checked",
             Self::WrongPassword => "wrong_password",
             Self::CleanupFailed => "cleanup_failed",
             Self::Interrupted => "interrupted",
@@ -146,6 +152,47 @@ struct BackupTargetStatus {
     error: Option<BackupError>,
 }
 
+/// Where the Backup leaves the house to. The folder belongs to the Backup alone.
+#[derive(Serialize, Deserialize, ToSchema, FromRow)]
+pub struct BackupProvider {
+    /// `https://` with a host name and, if needed, a port.
+    #[schema(example = "https://s3.example.com")]
+    endpoint: String,
+    region: String,
+    bucket: String,
+    /// Folder in the bucket, also with subfolders.
+    #[schema(example = "private-cloud")]
+    folder: String,
+    access_key_id: String,
+}
+
+#[derive(Serialize, ToSchema, sqlx::Type)]
+#[serde(rename_all = "snake_case")]
+#[sqlx(type_name = "text", rename_all = "snake_case")]
+enum ProviderCheckState {
+    /// The service has not finished it yet.
+    Pending,
+    Passed,
+    Failed,
+}
+
+/// The last check of the provider.
+#[derive(Serialize, ToSchema, FromRow)]
+struct ProviderCheck {
+    state: ProviderCheckState,
+    /// `null` unless the check failed.
+    #[schema(required)]
+    error: Option<ProviderError>,
+    /// Whether the bucket keeps deleted files. If it does not, a deleted Backup is gone, and the App warns. `null` unless
+    /// the check passed.
+    #[schema(required)]
+    keeps_versions: Option<bool>,
+    /// Whether the key can delete a kept file for good. If it can, an attacker on the Pi can too, and the App warns.
+    /// `null` unless the check passed.
+    #[schema(required)]
+    key_deletes_versions: Option<bool>,
+}
+
 #[derive(Serialize, ToSchema)]
 pub struct Backup {
     settings: BackupSettings,
@@ -155,6 +202,13 @@ pub struct Backup {
     /// A run is going on or about to start.
     is_running: bool,
     disk: BackupTargetStatus,
+    /// `null` until the Admin enters one.
+    #[schema(required)]
+    provider: Option<BackupProvider>,
+    /// `null` without a provider.
+    #[schema(required)]
+    provider_check: Option<ProviderCheck>,
+    s3: BackupTargetStatus,
 }
 
 /// The password of the Backup, shown only here.
@@ -200,7 +254,29 @@ pub async fn show(
     )
     .fetch_one(&mut *transaction)
     .await?;
+    let provider: Option<BackupProvider> = sqlx::query_as(
+        "SELECT s3_endpoint AS endpoint, s3_region AS region, s3_bucket AS bucket, s3_folder AS folder,
+                s3_access_key_id AS access_key_id
+           FROM core.backup_settings WHERE s3_endpoint IS NOT NULL",
+    )
+    .fetch_optional(&mut *transaction)
+    .await?;
+    // The result of an older request says nothing about the current provider.
+    let provider_check = sqlx::query_as(
+        "SELECT CASE WHEN NOT is_current THEN 'pending' WHEN s3_check_error IS NULL THEN 'passed' ELSE 'failed' END
+                  AS state,
+                CASE WHEN is_current THEN s3_check_error END AS error,
+                CASE WHEN is_current THEN s3_keeps_versions END AS keeps_versions,
+                CASE WHEN is_current THEN s3_key_deletes_versions END AS key_deletes_versions
+           FROM core.backup_state, LATERAL (SELECT s3_checked_request IS NOT DISTINCT FROM s3_check_requested_at) AS _ (is_current)
+          WHERE s3_check_requested_at IS NOT NULL",
+    )
+    .fetch_optional(&mut *transaction)
+    .await?;
     Ok(Backup {
+        provider,
+        provider_check,
+        s3: target_status(&mut transaction, "s3").await?,
         settings,
         password,
         disk_configured,
@@ -224,7 +300,8 @@ async fn target_status(
     .await?)
 }
 
-/// `NotReady` if the Backup would be on without a password or a target, or if a target is switched on that the Pi has not.
+/// `NotReady` if the Backup would be on without a password or a target, or if a target is switched on that does not
+/// work yet: a disk without a folder on the Pi, or a provider that did not pass its check.
 pub async fn change_settings(
     mut transaction: Transaction<'static, Postgres>,
     settings: &BackupSettings,
@@ -239,7 +316,8 @@ pub async fn change_settings(
     }
     let is_ready: bool = sqlx::query_scalar(
         "SELECT (NOT $1 OR (password_state <> 'missing' AND ($2 OR $3)))
-                AND (NOT $2 OR disk_enabled OR disk_configured) AND NOT $3
+                AND (NOT $2 OR disk_enabled OR disk_configured)
+                AND (NOT $3 OR s3_enabled OR coalesce(s3_checked_request = s3_check_requested_at AND s3_check_error IS NULL, false))
            FROM core.backup_settings, core.backup_secrets, core.backup_state",
     )
     .bind(settings.enabled)
@@ -306,6 +384,64 @@ pub async fn confirm_password(
     if !is_confirmed {
         return Err(BackupSettingsError::NotReady);
     }
+    Ok(transaction.commit().await?)
+}
+
+/// The service checks the new provider before it uses it.
+pub async fn change_provider(
+    mut transaction: Transaction<'static, Postgres>,
+    provider: &BackupProvider,
+    secret_access_key: &str,
+) -> Result<(), BackupSettingsError> {
+    // The results of another place say nothing about this one.
+    sqlx::query(
+        "UPDATE core.backup_targets SET last_run_at = NULL, last_success_at = NULL, error = NULL
+           FROM core.backup_settings
+          WHERE target = 's3' AND (s3_endpoint, s3_bucket, s3_folder) IS DISTINCT FROM ($1::text, $2::text, $3::text)",
+    )
+    .bind(&provider.endpoint)
+    .bind(&provider.bucket)
+    .bind(&provider.folder)
+    .execute(&mut *transaction)
+    .await?;
+    sqlx::query(
+        "UPDATE core.backup_settings
+            SET s3_endpoint = $1, s3_region = $2, s3_bucket = $3, s3_folder = $4, s3_access_key_id = $5",
+    )
+    .bind(&provider.endpoint)
+    .bind(&provider.region)
+    .bind(&provider.bucket)
+    .bind(&provider.folder)
+    .bind(&provider.access_key_id)
+    .execute(&mut *transaction)
+    .await?;
+    sqlx::query("UPDATE core.backup_secrets SET s3_secret_access_key = $1")
+        .bind(secret_access_key)
+        .execute(&mut *transaction)
+        .await?;
+    request_provider_check(transaction).await
+}
+
+/// `NotReady` without a provider.
+pub async fn check_provider(
+    mut transaction: Transaction<'static, Postgres>,
+) -> Result<(), BackupSettingsError> {
+    let has_provider: bool =
+        sqlx::query_scalar("SELECT s3_endpoint IS NOT NULL FROM core.backup_settings")
+            .fetch_one(&mut *transaction)
+            .await?;
+    if !has_provider {
+        return Err(BackupSettingsError::NotReady);
+    }
+    request_provider_check(transaction).await
+}
+
+async fn request_provider_check(
+    mut transaction: Transaction<'static, Postgres>,
+) -> Result<(), BackupSettingsError> {
+    sqlx::query("UPDATE core.backup_state SET s3_check_requested_at = now()")
+        .execute(&mut *transaction)
+        .await?;
     Ok(transaction.commit().await?)
 }
 

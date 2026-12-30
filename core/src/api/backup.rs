@@ -9,7 +9,9 @@ use utoipa::ToSchema;
 
 use super::confirmation::PasskeyConfirmation;
 use super::{AppState, ErrorCode, ErrorResponse, JsonBody};
-use crate::backup::{self, Backup, BackupSettings, BackupSettingsError, NewBackupPassword};
+use crate::backup::{
+    self, Backup, BackupProvider, BackupSettings, BackupSettingsError, NewBackupPassword,
+};
 use crate::session::VerifiedSession;
 
 impl From<BackupSettingsError> for ErrorCode {
@@ -39,6 +41,14 @@ pub struct ConfirmBackupPasswordRequest {
     confirmation: PasskeyConfirmation,
     /// The value from `create_backup_password`.
     password_id: Uuid,
+}
+
+#[derive(Deserialize, ToSchema)]
+pub struct ChangeBackupProviderRequest {
+    confirmation: PasskeyConfirmation,
+    provider: BackupProvider,
+    /// The secret part of the key. No operation ever returns it.
+    secret_access_key: String,
 }
 
 /// Settings and state of the Backup
@@ -74,7 +84,7 @@ pub async fn get_backup(
         (status = 400, description = "`invalid_input` or `unknown_ceremony`", body = ErrorResponse),
         (status = 401, description = "`not_signed_in`", body = ErrorResponse),
         (status = 403, description = "`admin_only` or `confirmation_rejected`", body = ErrorResponse),
-        (status = 409, description = "`backup_not_ready`: it would be on without a confirmed password or without a target, or the Pi has no folder on a USB disk", body = ErrorResponse),
+        (status = 409, description = "`backup_not_ready`: it would be on without a confirmed password or without a target, the Pi has no folder on a USB disk, or the provider has not passed its check", body = ErrorResponse),
         (status = 503, description = "`unavailable`: no database or no certificate of the Android App", body = ErrorResponse),
     )
 )]
@@ -135,6 +145,56 @@ pub async fn confirm_backup_password(
 ) -> Result<StatusCode, ErrorCode> {
     let transaction = begin_change(&state, session, &request.confirmation).await?;
     backup::confirm_password(transaction, request.password_id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Set the S3 provider and its key
+///
+/// The service checks it within a minute, as after `check_backup_provider`. A provider that is switched on stays so, but
+/// gets no Backup until the check passes.
+#[utoipa::path(
+    put,
+    path = "/backup/provider",
+    request_body = ChangeBackupProviderRequest,
+    responses(
+        (status = 204, description = "The provider is set, and its check is requested"),
+        (status = 400, description = "`invalid_input`, also without `https`, or `unknown_ceremony`", body = ErrorResponse),
+        (status = 401, description = "`not_signed_in`", body = ErrorResponse),
+        (status = 403, description = "`admin_only` or `confirmation_rejected`", body = ErrorResponse),
+        (status = 503, description = "`unavailable`: no database or no certificate of the Android App", body = ErrorResponse),
+    )
+)]
+pub async fn change_backup_provider(
+    State(state): State<AppState>,
+    session: VerifiedSession,
+    JsonBody(request): JsonBody<ChangeBackupProviderRequest>,
+) -> Result<StatusCode, ErrorCode> {
+    let transaction = begin_change(&state, session, &request.confirmation).await?;
+    backup::change_provider(transaction, &request.provider, &request.secret_access_key).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Check the connection to the S3 provider
+///
+/// The service writes, reads and deletes a test file and tries whether the key can delete it for good. `get_backup` shows
+/// the result in `provider_check`. During a run the check waits for its end.
+#[utoipa::path(
+    post,
+    path = "/backup/provider/check",
+    responses(
+        (status = 204, description = "The check is requested"),
+        (status = 401, description = "`not_signed_in`", body = ErrorResponse),
+        (status = 403, description = "`admin_only`", body = ErrorResponse),
+        (status = 409, description = "`backup_not_ready`: there is no provider", body = ErrorResponse),
+        (status = 503, description = "`unavailable`: no database", body = ErrorResponse),
+    )
+)]
+pub async fn check_backup_provider(
+    State(state): State<AppState>,
+    session: VerifiedSession,
+) -> Result<StatusCode, ErrorCode> {
+    let transaction = backup::begin_as_admin(&state.database, session).await?;
+    backup::check_provider(transaction).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
