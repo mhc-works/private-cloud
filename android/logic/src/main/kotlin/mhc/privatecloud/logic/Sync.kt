@@ -120,7 +120,7 @@ class Sync(
     }
 
     private suspend fun <T> ask(core: CoreConnection, token: String, call: (DefaultApi) -> T): Answer<T> =
-        when (val result = core.requestWithSession(token, sessions, items, call)) {
+        when (val result = core.requestWithSession(token, sessions, call)) {
             is AccountResult.Ok -> Answer.Value(result.value)
             is AccountResult.Failed -> Answer.Stop(SyncResult.Failed(result.failure))
             AccountResult.SessionEnded -> Answer.Stop(SyncResult.NoSession)

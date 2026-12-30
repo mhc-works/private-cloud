@@ -56,7 +56,7 @@ class Account(private val core: CoreConnection, private val sessions: SessionSto
             result
         } catch (e: CancellationException) {
             throw e
-        } catch (e: RuntimeException) { // see Sync.run
+        } catch (e: RuntimeException) { // see Sync.run; without their Session nobody sees the Items, and another User deletes them
             AccountResult.Failed(Failure.StorageFailed)
         } finally {
             if (sessions.read() == token) sessions.clear() // the User can have a new Session meanwhile
@@ -65,30 +65,23 @@ class Account(private val core: CoreConnection, private val sessions: SessionSto
 
     private suspend fun <T> request(call: (DefaultApi) -> T): AccountResult<T> {
         val token = sessions.read() ?: return AccountResult.SessionEnded
-        return core.requestWithSession(token, sessions, items, call)
+        return core.requestWithSession(token, sessions, call)
     }
 }
 
 /**
  * Calls the Core with a Session. If the Core answers 401, the token is forgotten, unless a new Session replaced it
- * meanwhile, and the Items are deleted, unless some of them wait for the Sync.
+ * meanwhile. The Items stay: a Core restored from a backup knows neither the Session nor the latest changes, and gets them
+ * after the next sign-in.
  */
 internal suspend fun <T> CoreConnection.requestWithSession(
     token: String,
     sessions: SessionStore,
-    items: LocalItems,
     call: (DefaultApi) -> T,
 ): AccountResult<T> = when (val answer = request(token, call)) {
     is CoreAnswer.Ok -> AccountResult.Ok(answer.value)
     is CoreAnswer.Failed -> if (answer.status == HTTP_UNAUTHORIZED) {
         if (sessions.read() == token) sessions.clear()
-        try {
-            items.deleteSyncedOf(fingerprint(token))
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: RuntimeException) {
-            // The storage is full. Without their Session nobody sees the Items, and another User deletes them.
-        }
         AccountResult.SessionEnded
     } else {
         AccountResult.Failed(answer.failure)

@@ -255,13 +255,15 @@ class SyncTest {
     }
 
     @Test
-    fun `an ended Session deletes the Items if nothing waits`() = runBlocking {
+    fun `an ended Session hides the Items but keeps them for the next sign-in`() = runBlocking {
         changesAnswers += { _ -> changes(item(ITEM_ID, "Trip")) }
         signedIn()
         assertEquals(listOf("Trip"), titles())
         changesAnswers += { _ -> errorResponse("not_signed_in", 401) }
         assertEquals(SyncResult.NoSession, sync.run())
-        assertEquals(emptyList(), titles())
+        sessions.token = "new-token"
+        assertEquals(false, items.areOpenIn(sessions).first())
+        assertEquals(listOf("Trip"), titles())
     }
 
     @Test

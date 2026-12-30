@@ -94,13 +94,10 @@ class LocalItems(private val database: ItemDatabase, internal val now: () -> Lon
     /** After a sign-out. The Items of a previous User stay if this Session never owned them. */
     internal suspend fun deleteAllOf(session: String) = deleteIf { it?.sessionFingerprint == session }
 
-    /** After the Core ended the Session, also if its answer to the sign-out was lost. What waits for the Sync stays. */
-    internal suspend fun deleteSyncedOf(session: String) = deleteIf { it?.sessionFingerprint == session && !dao.hasQueue() }
-
     /** After a change of the address: the Items belong to one Core. */
     suspend fun deleteUnlessFrom(address: CoreAddress) = deleteIf { it != null && it.coreAddress != address.text }
 
-    private suspend fun deleteIf(isAffected: suspend (LocalOwner?) -> Boolean) {
+    private suspend fun deleteIf(isAffected: (LocalOwner?) -> Boolean) {
         val isDeleted = transaction { isAffected(dao.owner()).also { if (it) deleteRows() } }
         if (!isDeleted) return
         // The rows are gone; this also removes their remains from the files.
