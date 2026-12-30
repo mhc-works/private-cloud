@@ -294,11 +294,22 @@ class ChecklistsTest {
     }
 
     @Test
+    fun `a text that another device changed is not deleted unseen`() = runBlocking {
+        val id = receivedTrip()
+        addVersion(id, "v-1", entryId = "a", field = null, content = null)
+        val seen = conflicts(id).single() as ChecklistConflict.Deletion
+        checklists.changeText(id, "a", seen = "Socks", text = "Wool socks")
+        assertEquals(TextResult.CHANGED_MEANWHILE, checklists.deleteEntry(id, "a", seen))
+        assertEquals(listOf("Wool socks", "Book"), texts(id))
+    }
+
+    @Test
     fun `versions of a newer App are marked and stay`() = runBlocking {
         val id = receivedTrip()
         addVersion(id, "v-1", entryId = "a", field = "due", content = "7")
         addVersion(id, "v-2", entryId = null, field = null, content = "{}")
-        assertEquals(listOf("v-2", "v-1"), conflicts(id).map { (it as ChecklistConflict.Unreadable).versionIds.single() })
+        addVersion(id, "v-3", entryId = "b", field = "text", content = "[".repeat(200_000))
+        assertEquals(listOf("v-2", "v-1", "v-3"), conflicts(id).map { (it as ChecklistConflict.Unreadable).versionIds.single() })
     }
 
     @Test

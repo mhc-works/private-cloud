@@ -1,15 +1,14 @@
 package mhc.privatecloud
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -38,7 +37,7 @@ import mhc.privatecloud.logic.TextResult
 fun ConflictIcon(description: String) =
     Icon(painterResource(R.drawable.ic_conflict), contentDescription = description, tint = PrivateCloudColors.warning)
 
-private class Choice(val text: String, val details: String? = null, val decide: suspend () -> TextResult)
+private class Choice(val text: String, val details: List<String> = emptyList(), val decide: suspend () -> TextResult)
 
 /** Shows the versions of one place; the User picks one and confirms. Works without a network. */
 @Composable
@@ -53,11 +52,11 @@ fun ConflictDialog(app: AppActions, checklist: Checklist, conflict: ChecklistCon
     val explanation = when (conflict) {
         is ChecklistConflict.Texts, is ChecklistConflict.Contents -> stringResource(R.string.checklist_conflict)
         is ChecklistConflict.Deletion -> {
-            val entry = checklist.entries.find { it.id == conflict.entryId }
-            if (entry == null) {
+            val entryText = conflict.shown
+            if (entryText == null) {
                 stringResource(R.string.conflict_checklist_deleted)
             } else {
-                stringResource(R.string.conflict_entry_deleted, entry.text)
+                stringResource(R.string.conflict_entry_deleted, entryText)
             }
         }
         is ChecklistConflict.Unreadable -> stringResource(R.string.conflict_unreadable)
@@ -70,14 +69,16 @@ fun ConflictDialog(app: AppActions, checklist: Checklist, conflict: ChecklistCon
         onDismissRequest = onDismiss,
         title = { Text(question) },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text(explanation, modifier = Modifier.padding(bottom = 12.dp), style = MaterialTheme.typography.bodyMedium)
-                Column(Modifier.selectableGroup()) {
-                    choices.forEachIndexed { index, choice ->
-                        ChoiceRow(choice, isSelected = index == selectedIndex, onSelect = { selectedIndex = index })
+            // Lazy: a Checklist that was too large to merge can have thousands of entries.
+            LazyColumn(Modifier.selectableGroup()) {
+                item { Text(explanation, modifier = Modifier.padding(bottom = 12.dp), style = MaterialTheme.typography.bodyMedium) }
+                choices.forEachIndexed { index, choice ->
+                    item { ChoiceRow(choice.text, isSelected = index == selectedIndex, onSelect = { selectedIndex = index }) }
+                    items(choice.details) {
+                        Text(it, modifier = Modifier.padding(start = 36.dp), style = MaterialTheme.typography.bodyMedium)
                     }
                 }
-                if (isTooLarge) Text(stringResource(R.string.text_too_large), color = MaterialTheme.colorScheme.error)
+                if (isTooLarge) item { Text(stringResource(R.string.text_too_large), color = MaterialTheme.colorScheme.error) }
             }
         },
         confirmButton = {
@@ -125,7 +126,7 @@ private fun choices(app: AppActions, checklist: Checklist, conflict: ChecklistCo
                 val hasOthers = checklist.conflicts.size > 1
                 Choice(
                     stringResource(R.string.delete),
-                    details = if (hasOthers) stringResource(R.string.checklist_delete_versions) else null,
+                    details = if (hasOthers) listOf(stringResource(R.string.checklist_delete_versions)) else emptyList(),
                 ) {
                     checklists.delete(id, seen = checklist.conflicts)
                     onDeleted()
@@ -135,7 +136,12 @@ private fun choices(app: AppActions, checklist: Checklist, conflict: ChecklistCo
             listOf(Choice(stringResource(R.string.conflict_keep)) { checklists.keep(id, conflict) }, delete)
         }
         is ChecklistConflict.Contents -> (listOf(conflict.shown) + conflict.others).map { content ->
-            Choice(content.title, details = content.entries.joinToString("\n") { (if (it.isChecked) "✓ " else "– ") + it.text }) {
+            Choice(
+                content.title,
+                details = content.entries.map {
+                    if (it.isChecked) stringResource(R.string.conflict_checked, it.text) else it.text
+                },
+            ) {
                 checklists.chooseContent(id, conflict, content.id)
             }
         }
@@ -144,7 +150,7 @@ private fun choices(app: AppActions, checklist: Checklist, conflict: ChecklistCo
 }
 
 @Composable
-private fun ChoiceRow(choice: Choice, isSelected: Boolean, onSelect: () -> Unit) {
+private fun ChoiceRow(text: String, isSelected: Boolean, onSelect: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -154,9 +160,6 @@ private fun ChoiceRow(choice: Choice, isSelected: Boolean, onSelect: () -> Unit)
         verticalAlignment = Alignment.CenterVertically,
     ) {
         RadioButton(selected = isSelected, onClick = null)
-        Column(Modifier.padding(vertical = 8.dp)) {
-            Text(choice.text, style = MaterialTheme.typography.bodyLarge)
-            if (choice.details != null) Text(choice.details, style = MaterialTheme.typography.bodyMedium)
-        }
+        Text(text, modifier = Modifier.padding(vertical = 8.dp), style = MaterialTheme.typography.bodyLarge)
     }
 }

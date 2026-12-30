@@ -26,7 +26,7 @@ data class Checklist(
 enum class TextResult {
     SAVED,
 
-    /** The Sync brought another text while the User was typing. Nothing was saved. */
+    /** The Sync brought something else before the User was done. Nothing was saved. */
     CHANGED_MEANWHILE,
 
     /** The Checklist would be larger than the Core allows. Nothing was saved. */
@@ -91,11 +91,12 @@ class Checklists(private val items: LocalItems, private val onChange: () -> Unit
 
     /** Keeps the shown text of an entry; each other one becomes an entry below it. */
     suspend fun keepAllTexts(id: String, conflict: ChecklistConflict.Texts): TextResult = decideContent(id, conflict) { content ->
-        val index = content.entries.indexOfFirst { it.id == conflict.entryId }
-        conflict.others.foldIndexed(content) { count, changed, other ->
+        val shownIndex = content.entries.indexOfFirst { it.id == conflict.entryId }
+        conflict.others.foldIndexed(content) { otherIndex, changed, other ->
             // With the ID of the version two devices that both keep all texts create the same entry, not two.
             val entryId = if (changed.entries.any { it.id == other.id }) newEntryId() else other.id
-            changed.withEntry(entryId, other.text, items.now()).moved(entryId, index + count + 1 - changed.entries.size, items.now())
+            val lastIndex = changed.entries.size // of the new entry, before it moves up
+            changed.withEntry(entryId, other.text, items.now()).moved(entryId, shownIndex + 1 + otherIndex - lastIndex, items.now())
         }
     }
 
@@ -108,12 +109,16 @@ class Checklists(private val items: LocalItems, private val onChange: () -> Unit
     suspend fun chooseContent(id: String, conflict: ChecklistConflict.Contents, versionId: String?): TextResult =
         decide(id, conflict) { item, versions ->
             val chosen = versions.find { it.id == versionId }
-            if (chosen == null) item else item.copy(encoding = chosen.encoding, content = checkNotNull(chosen.content))
+            when {
+                versionId == null -> item
+                chosen?.content == null -> null
+                else -> item.copy(encoding = chosen.encoding, content = chosen.content)
+            }
         }
 
     private suspend fun decideContent(id: String, conflict: ChecklistConflict, change: (ChecklistContent) -> ChecklistContent) =
         decide(id, conflict) { item, _ ->
-            ChecklistContent.parse(item.encoding, item.content)?.let { item.copy(content = change(it).toString()) }
+            item.withContent(change)
         }
 
     private suspend fun decide(
@@ -126,7 +131,7 @@ class Checklists(private val items: LocalItems, private val onChange: () -> Unit
     }
 
     private suspend fun change(id: String, change: (ChecklistContent) -> ChecklistContent?): TextResult = update(id) { item, _ ->
-        ChecklistContent.parse(item.encoding, item.content)?.let(change)?.let { item.copy(content = it.toString()) }
+        item.withContent(change)
     }
 
     /** `null` from [change] means that the Sync brought something else meanwhile. */
@@ -153,6 +158,9 @@ class Checklists(private val items: LocalItems, private val onChange: () -> Unit
     private companion object {
         const val MODULE = "checklists"
         const val ITEM_TYPE = "checklist"
+
+        fun LocalItem.withContent(change: (ChecklistContent) -> ChecklistContent?): LocalItem? =
+            ChecklistContent.parse(encoding, content)?.let(change)?.let { copy(content = it.toString()) }
 
         fun newEntryId() = UUID.randomUUID().toString()
 

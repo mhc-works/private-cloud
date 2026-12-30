@@ -65,9 +65,9 @@ fun ChecklistScreen(
     var isAskingToDelete by rememberSaveable { mutableStateOf(false) }
     var editedEntryId by rememberSaveable { mutableStateOf<String?>(null) }
     var isDeciding by rememberSaveable { mutableStateOf(false) }
-    var decidedEntryId by rememberSaveable { mutableStateOf<String?>(null) } // `null`: the title or the whole Checklist
+    var decidingEntryId by rememberSaveable { mutableStateOf<String?>(null) } // `null`: the title or the whole Checklist
     val decideOn = { entryId: String? ->
-        decidedEntryId = entryId
+        decidingEntryId = entryId
         isDeciding = true
     }
     val change = { action: suspend () -> Unit -> app.scope.launch { action() } }
@@ -154,7 +154,7 @@ fun ChecklistScreen(
         )
     }
     if (isDeciding) {
-        val conflict = checklist.conflictAt(decidedEntryId)
+        val conflict = checklist.conflictAt(decidingEntryId)
         if (conflict == null) {
             // Another device decided meanwhile.
             LaunchedEffect(Unit) { isDeciding = false }

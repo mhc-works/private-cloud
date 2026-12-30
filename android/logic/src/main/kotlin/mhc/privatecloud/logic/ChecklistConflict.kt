@@ -1,7 +1,5 @@
 package mhc.privatecloud.logic
 
-import kotlinx.serialization.SerializationException
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
 
 /** A place of a Checklist at which the User has to decide. The Core keeps all versions until then. */
@@ -17,8 +15,8 @@ sealed interface ChecklistConflict {
         override val versionIds get() = others.mapTo(mutableSetOf()) { it.id }
     }
 
-    /** One device deleted what another one changed: an entry or the whole Checklist. */
-    data class Deletion(override val entryId: String?, override val versionIds: Set<String>) : ChecklistConflict
+    /** One device deleted what another one changed: the entry with the text [shown], or the whole Checklist (`null`). */
+    data class Deletion(override val entryId: String?, val shown: String?, override val versionIds: Set<String>) : ChecklistConflict
 
     /** The Core could not merge the Checklist, for example because it would become too large. */
     data class Contents(val shown: Content, val others: List<Content>) : ChecklistConflict {
@@ -40,6 +38,7 @@ sealed interface ChecklistConflict {
  * deletion, so that the User knows them before deleting. [content] is `null` if this version of the App cannot read it.
  */
 internal fun checklistConflicts(content: ChecklistContent?, versions: List<LocalConflictVersion>): List<ChecklistConflict> {
+    if (versions.isEmpty()) return emptyList()
     val entries = content?.entries.orEmpty().associateBy { it.id }
     return versions
         // If the User already deleted an entry on this device, the Core asks again if necessary.
@@ -51,7 +50,7 @@ internal fun checklistConflicts(content: ChecklistContent?, versions: List<Local
             val versionIds = ofPlace.mapTo(mutableSetOf()) { it.id }
             val conflict = when {
                 entryId != null && content == null -> null
-                field == null && isDeletion -> ChecklistConflict.Deletion(entryId, versionIds)
+                field == null && isDeletion -> ChecklistConflict.Deletion(entryId, entries[entryId]?.text, versionIds)
                 field == null && entryId == null -> contents(content, ofPlace)
                 field == ChecklistContent.TITLE && entryId == null -> texts(entryId, content?.title, ofPlace)
                 field == ChecklistContent.TEXT && entryId != null -> texts(entryId, entries[entryId]?.text, ofPlace)
@@ -68,11 +67,8 @@ private fun texts(entryId: String?, shown: String?, versions: List<LocalConflict
 }
 
 /** `null` if it is not a text. */
-private fun LocalConflictVersion.text(): String? = try {
-    content?.let { Json.parseToJsonElement(it) as? JsonPrimitive }?.takeIf { it.isString }?.content
-} catch (e: SerializationException) {
-    null
-}
+private fun LocalConflictVersion.text(): String? =
+    content?.let { ChecklistContent.parseJson(it) as? JsonPrimitive }?.takeIf { it.isString }?.content
 
 private fun contents(shown: ChecklistContent?, versions: List<LocalConflictVersion>): ChecklistConflict? {
     val others = versions.map { version ->

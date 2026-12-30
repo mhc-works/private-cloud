@@ -117,6 +117,8 @@
     <string name="conflict_entry_deleted">One device deleted “%1$s”, another one changed it.</string>
     <string name="conflict_checklist_deleted">One device deleted this checklist, another one changed it.</string>
     <string name="conflict_unreadable">You need a newer version of the App to decide. Until then all versions are kept.</string>
+    <!-- %1$s is the text of an entry. -->
+    <string name="conflict_checked">%1$s (checked)</string>
     <string name="conflict_keep">Keep</string>
     <string name="conflict_keep_all">Keep all as entries</string>
     <string name="conflict_apply">Apply</string>

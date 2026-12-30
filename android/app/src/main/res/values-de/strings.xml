@@ -109,6 +109,7 @@
     <string name="conflict_entry_deleted">Ein Gerät hat „%1$s“ gelöscht, ein anderes hat den Eintrag geändert.</string>
     <string name="conflict_checklist_deleted">Ein Gerät hat diese Checkliste gelöscht, ein anderes hat sie geändert.</string>
     <string name="conflict_unreadable">Zum Entscheiden brauchst du eine neuere Version der App. Bis dahin bleiben alle Fassungen erhalten.</string>
+    <string name="conflict_checked">%1$s (abgehakt)</string>
     <string name="conflict_keep">Behalten</string>
     <string name="conflict_keep_all">Alle als Einträge behalten</string>
     <string name="conflict_apply">Übernehmen</string>

@@ -227,6 +227,9 @@ class LocalItems(private val database: ItemDatabase, internal val now: () -> Lon
     private companion object {
         const val MAXIMUM_REVISIONS_PER_PUSH = 100
 
+        /** In `QueuedRevision.resolves`. */
+        const val ID_SEPARATOR = " "
+
         /** The Core takes 1 MB. The JSON around a content can double its size, and a slow network must send it in time. */
         const val MAXIMUM_PUSH_CONTENT_BYTES = MAXIMUM_CONTENT_BYTES
 
@@ -240,9 +243,9 @@ class LocalItems(private val database: ItemDatabase, internal val now: () -> Lon
             resolves = joinIds(decidedVersionIds),
         )
 
-        fun joinIds(ids: Set<String>) = ids.joinToString(" ")
+        fun joinIds(ids: Set<String>) = ids.joinToString(ID_SEPARATOR)
 
-        fun QueuedRevision.resolvedIds() = resolves.split(" ").filterTo(mutableSetOf()) { it.isNotEmpty() }
+        fun QueuedRevision.resolvedIds() = resolves.split(ID_SEPARATOR).filterTo(mutableSetOf()) { it.isNotEmpty() }
 
         fun Conflict.toLocalVersions(itemId: String) = versions.map {
             LocalConflictVersion(

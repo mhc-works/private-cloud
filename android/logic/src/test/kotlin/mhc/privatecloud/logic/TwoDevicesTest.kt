@@ -211,13 +211,51 @@ class TwoDevicesTest {
         }
     }
 
-    @Test
-    fun `two titles become the chosen one`() = runBlocking {
+    private suspend fun checklistWithTwoTitles(): String {
         val id = sharedChecklist()
         for ((device, title) in listOf(phone to "Rome", tablet to "Paris")) {
             device.checklists.rename(id, seen = "Trip", title = title)
             device.synchronize()
         }
+        phone.synchronize()
+        return id
+    }
+
+    @Test
+    fun `two devices that choose different titles are asked again`() = runBlocking {
+        val id = checklistWithTwoTitles()
+        for ((device, title) in listOf(phone to "Paris", tablet to "Rome")) {
+            device.checklists.chooseText(id, device.conflict(id), title)
+            device.synchronize()
+        }
+        assertSameState(id)
+        val conflict = phone.conflict<ChecklistConflict.Texts>(id)
+        assertEquals(setOf("Rome", "Paris"), setOf(conflict.shown, conflict.others.single().text))
+    }
+
+    @Test
+    fun `if one device deletes an entry and the other keeps it, the text stays`() = runBlocking {
+        for ((deleting, keeping) in listOf(phone to tablet, tablet to phone)) {
+            val id = sharedChecklist("Passport")
+            val entryId = phone.entryId(id, "Passport")
+            phone.checklists.deleteEntry(id, entryId)
+            tablet.checklists.changeText(id, entryId, seen = "Passport", text = "Visa")
+            phone.synchronize()
+            tablet.synchronize()
+            phone.synchronize()
+            deleting.checklists.deleteEntry(id, entryId, deleting.conflict(id))
+            keeping.checklists.keep(id, keeping.conflict(id))
+            phone.synchronize()
+            tablet.synchronize()
+            assertSameState(id)
+            assertEquals(listOf("Visa"), texts(phone, id))
+            phone.conflict<ChecklistConflict.Deletion>(id)
+        }
+    }
+
+    @Test
+    fun `two titles become the chosen one`() = runBlocking {
+        val id = checklistWithTwoTitles()
         tablet.checklists.chooseText(id, tablet.conflict(id), "Paris")
         tablet.synchronize()
         assertSameState(id)
