@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 use serde_json::{Map, Value};
 use sqlx::FromRow;
 
-use super::MAXIMUM_CONTENT_BYTES;
+use super::{MAXIMUM_CONTENT_BYTES, MAXIMUM_IDENTIFIER_LENGTH};
 
 /// The only encoding that the Core reads.
 const READABLE_ENCODING: &str = "json";
@@ -30,11 +30,11 @@ impl ContentRules {
     }
 
     /// `None` if the content does not have the shape that a merge needs.
-    pub fn read(&self, snapshot: Snapshot<'_>) -> Option<State> {
-        if snapshot.encoding != READABLE_ENCODING {
+    pub fn read(&self, encoded: EncodedState<'_>) -> Option<State> {
+        if encoded.encoding != READABLE_ENCODING {
             return None;
         }
-        let mut fields: Map<String, Value> = serde_json::from_str(snapshot.content).ok()?;
+        let mut fields: Map<String, Value> = serde_json::from_str(encoded.content).ok()?;
         let Value::Array(list) = fields.remove(self.list_field)? else {
             return None;
         };
@@ -53,17 +53,19 @@ impl ContentRules {
                 return None;
             }
         }
-        // Names of places are stored on their own, and Postgres refuses this character.
+        // Every Conflict version stores the names of its place. Postgres refuses the character.
+        let is_storable =
+            |name: &String| name.len() <= MAXIMUM_IDENTIFIER_LENGTH && !name.contains('\0');
         let names = entries
             .iter()
             .flat_map(|(id, entry)| entry.keys().chain([id]));
-        if fields.keys().chain(names).any(|name| name.contains('\0')) {
+        if !fields.keys().chain(names).all(is_storable) {
             return None;
         }
         Some(State {
             fields,
             entries,
-            deleted: snapshot.deleted,
+            deleted: encoded.deleted,
         })
     }
 
@@ -116,14 +118,14 @@ fn changed_at(volatile_field: &Value) -> Option<i64> {
 
 /// A state as it is stored.
 #[derive(Clone, Copy, PartialEq)]
-pub struct Snapshot<'a> {
+pub struct EncodedState<'a> {
     pub encoding: &'a str,
     pub content: &'a str,
     pub deleted: bool,
 }
 
 /// A state that the Core can read. The order of the entries means nothing: each one carries its position.
-#[derive(Default, PartialEq)]
+#[derive(PartialEq)]
 pub struct State {
     /// Without the list.
     fields: Map<String, Value>,
@@ -167,7 +169,6 @@ impl Place {
     };
 }
 
-#[derive(Default)]
 pub struct Places {
     places: HashSet<Place>,
     entry_ids: HashSet<String>,
@@ -237,9 +238,9 @@ pub struct Push<'a> {
     pub rules: Option<&'static ContentRules>,
     /// The common ancestor. `None` if the current state does not have everything that the parent changed: compared with
     /// it, the pushed state would lose these changes.
-    pub parent: Option<Snapshot<'a>>,
-    pub current: Option<Snapshot<'a>>,
-    pub pushed: Snapshot<'a>,
+    pub parent: Option<EncodedState<'a>>,
+    pub current: Option<EncodedState<'a>>,
+    pub pushed: EncodedState<'a>,
     pub parent_is_current: bool,
     /// Where versions stay open after the push.
     pub open: Places,
@@ -258,7 +259,7 @@ impl Push<'_> {
         let Some(current) = self.current else {
             return self.accept();
         };
-        let read = |snapshot| self.rules?.read(snapshot);
+        let read = |encoded| self.rules?.read(encoded);
         let states = (
             self.rules,
             self.parent.and_then(read),
@@ -323,7 +324,7 @@ impl Push<'_> {
     }
 
     /// The current state stays, unless it deletes the Item.
-    fn whole_item_conflict(&self, current: Snapshot<'_>) -> Combined {
+    fn whole_item_conflict(&self, current: EncodedState<'_>) -> Combined {
         let pushed = self.pushed;
         if current == pushed || current.deleted && pushed.deleted {
             return Combined {

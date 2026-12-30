@@ -9,17 +9,24 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 use sqlx::types::Uuid;
 use sqlx::{FromRow, Postgres, Transaction};
+use tokio::sync::Mutex;
 use utoipa::ToSchema;
 
 use crate::database::{Database, DatabaseError};
 use crate::session::{TIMESTAMP_FORMAT, VerifiedSession};
-use merge::{Combined, ContentRules, Dispute, Place, Push, Shown, Side, Snapshot};
+use merge::{Combined, ContentRules, Dispute, EncodedState, Place, Push, Shown, Side};
 
 const MAXIMUM_CONTENT_BYTES: usize = 256 * 1024;
 const MAXIMUM_IDENTIFIER_LENGTH: usize = 64;
 const MAXIMUM_ITEMS_PER_PAGE: i64 = 100;
 /// A page ends with the first Item that reaches this size.
 const PAGE_CONTENT_BYTES: i64 = 1024 * 1024;
+/// Of the open versions of an Item. Every push to the Item and every fetch of it reads all of them.
+const MAXIMUM_CONFLICT_BYTES: i64 = 2 * 1024 * 1024;
+
+/// One Revision after the other, for all Users. Otherwise the pushes of one User, which wait for each other in the
+/// database, could take every connection, and simultaneous merges too much memory.
+static STORING: Mutex<()> = Mutex::const_new(());
 
 /// A Revision as a device sends it.
 #[derive(Deserialize, ToSchema)] // no `Debug`: it carries content
@@ -49,8 +56,9 @@ pub struct PushedRevision {
     /// - The order of `entries` and of the fields means nothing and can change.
     /// - The device keeps every field that it does not know, in the Item and in the entries. Numbers are 64-bit integers
     ///   or doubles.
-    /// - Without an array `entries`, with two entries of the same `id` or with a Volatile Field of another form the Core
-    ///   cannot merge the content: two simultaneous changes are then a Conflict of the whole Item.
+    /// - Without an array `entries`, with two entries of the same `id`, with a Volatile Field of another form or with an
+    ///   `id` or a name of a field over 64 bytes the Core cannot merge the content: two simultaneous changes are then a
+    ///   Conflict of the whole Item.
     content: String,
     /// Whether this Revision deletes the Item.
     deleted: bool,
@@ -88,6 +96,8 @@ pub enum Rejection {
     UnknownParent,
     /// The ID already belongs to something else.
     IdTaken,
+    /// The Item has too many or too large open Conflicts. The User has to decide on some of them first.
+    TooManyConflicts,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -168,8 +178,8 @@ pub struct ConflictVersion {
 }
 
 impl PushedRevision {
-    fn snapshot(&self) -> Snapshot<'_> {
-        Snapshot {
+    fn encoded_state(&self) -> EncodedState<'_> {
+        EncodedState {
             encoding: &self.encoding,
             content: &self.content,
             deleted: self.deleted,
@@ -228,6 +238,7 @@ async fn store(
     if let Err(rejection) = pushed.check() {
         return Ok(Err(rejection));
     }
+    let _guard = STORING.lock().await;
     let mut transaction = database.begin_for_user(session.user_id()).await?;
     // First, because its lock lets the changes of a User happen one after the other.
     let change_number = next_change_number(&mut transaction, session).await?;
@@ -314,6 +325,11 @@ async fn store(
             .await?;
     }
     update_conflicts(&mut transaction, pushed, current_revision_id, &changes).await?;
+    if !changes.new_versions.is_empty()
+        && conflict_bytes(&mut transaction, pushed.item_id).await? > MAXIMUM_CONFLICT_BYTES
+    {
+        return Ok(Err(Rejection::TooManyConflicts));
+    }
     transaction.commit().await?;
     Ok(Ok(changes.outcome))
 }
@@ -337,8 +353,8 @@ impl ItemChanges {
         versions: &[StoredVersion],
     ) -> Self {
         let rules = ContentRules::of(&pushed.module, &pushed.item_type);
-        let read = |snapshot| rules?.read(snapshot);
-        let pushed_state = read(pushed.snapshot());
+        let read = |state| rules?.read(state);
+        let pushed_state = read(pushed.encoded_state());
         let parent_is_current = pushed.parent_id == current_revision_id;
 
         // A successor replaces what its parent has at a place.
@@ -352,7 +368,16 @@ impl ItemChanges {
                         .is_some_and(|state| state.content_at(&version.place) != version.content)
                 }
         };
-        let is_decided = |version: &StoredVersion| pushed.resolves.contains(&version.id);
+        // The same version from another device has its own row, but the User sees it only once.
+        let decided_open: HashSet<_> = versions
+            .iter()
+            .filter(|version| !version.is_resolved && pushed.resolves.contains(&version.id))
+            .map(StoredVersion::shown_to_user)
+            .collect();
+        let is_decided = |version: &StoredVersion| {
+            pushed.resolves.contains(&version.id)
+                || !version.is_resolved && decided_open.contains(&version.shown_to_user())
+        };
         let places = |filter: &dyn Fn(&StoredVersion) -> bool| {
             let versions = versions.iter().filter(|version| filter(version));
             versions.map(|version| version.place.clone()).collect()
@@ -367,9 +392,9 @@ impl ItemChanges {
             parent: parent
                 .as_ref()
                 .filter(|parent| parent.merged)
-                .map(StoredState::snapshot),
-            current: current.as_ref().map(StoredState::snapshot),
-            pushed: pushed.snapshot(),
+                .map(StoredState::encoded_state),
+            current: current.as_ref().map(StoredState::encoded_state),
+            pushed: pushed.encoded_state(),
             parent_is_current,
             open: places(&|version| {
                 !version.is_resolved && !is_decided(version) && !is_replaced(version)
@@ -382,16 +407,16 @@ impl ItemChanges {
                 version.is_resolved
                     && is_decided(version)
                     && version.place == Place::WHOLE_ITEM
-                    && version.content.is_some()
+                    && !version.is_deletion
             }) && !parent_is_current,
             received_at: milliseconds_since_epoch(),
         }
         .combine();
 
         let merged_state = match &shown {
-            Shown::Merged { content, .. } => read(Snapshot {
+            Shown::Merged { content, .. } => read(EncodedState {
                 content,
-                ..pushed.snapshot()
+                ..pushed.encoded_state()
             }),
             _ => None,
         };
@@ -417,18 +442,28 @@ impl ItemChanges {
         let open: HashSet<_> = open
             .into_iter()
             .filter(|version| version.encoding == pushed.encoding)
-            .map(|version| (&version.place, &version.content))
+            .map(|version| (version.revision_id, &version.place, &version.content))
             .collect();
-        let current = current.as_ref().map(StoredState::snapshot);
+        let is_open = |dispute: &Dispute| {
+            let revision_ids = match dispute.hidden_side {
+                Side::Current => [current_revision_id, None],
+                Side::Pushed => [Some(pushed.id), pushed.parent_id],
+            };
+            revision_ids
+                .into_iter()
+                .flatten()
+                .any(|id| open.contains(&(id, &dispute.place, &dispute.hidden_content)))
+        };
+        let current = current.as_ref().map(StoredState::encoded_state);
         Self {
             outcome,
-            is_merged: !matches!(shown, Shown::Current) || current == Some(pushed.snapshot()),
+            is_merged: !matches!(shown, Shown::Current) || current == Some(pushed.encoded_state()),
             drops_current,
             shown,
             closed_version_ids: closed.into_iter().map(|version| version.id).collect(),
             new_versions: disputes
                 .into_iter()
-                .filter(|dispute| !open.contains(&(&dispute.place, &dispute.hidden_content)))
+                .filter(|dispute| !is_open(dispute))
                 .collect(),
         }
     }
@@ -450,8 +485,8 @@ struct StoredState {
 }
 
 impl StoredState {
-    fn snapshot(&self) -> Snapshot<'_> {
-        Snapshot {
+    fn encoded_state(&self) -> EncodedState<'_> {
+        EncodedState {
             encoding: &self.encoding,
             content: &self.content,
             deleted: self.deleted,
@@ -477,11 +512,20 @@ struct StoredVersion {
     #[sqlx(flatten)]
     place: Place,
     encoding: String,
+    /// `None` also if the User has decided: nothing needs it any more, and a push can name every old version.
     content: Option<String>,
+    is_deletion: bool,
     revision_id: Uuid,
     is_resolved: bool,
     /// Of its Revision.
     is_merged: bool,
+}
+
+impl StoredVersion {
+    /// What makes a version different from others for the User.
+    fn shown_to_user(&self) -> (&Place, &str, &Option<String>) {
+        (&self.place, &self.encoding, &self.content)
+    }
 }
 
 /// The open ones, and the ones on which the User decided.
@@ -491,7 +535,9 @@ async fn conflict_versions(
 ) -> Result<Vec<StoredVersion>, DatabaseError> {
     let decided: Vec<Uuid> = pushed.resolves.iter().copied().collect();
     Ok(sqlx::query_as(
-        "SELECT versions.id, entry_id, field, encoding, versions.content, revision_id,
+        "SELECT versions.id, entry_id, field, encoding, revision_id,
+                CASE WHEN resolved_by_revision_id IS NULL THEN versions.content END AS content,
+                versions.content IS NULL AS is_deletion,
                 resolved_by_revision_id IS NOT NULL AS is_resolved,
                 merged AS is_merged
            FROM core.conflict_versions AS versions JOIN core.revisions ON revisions.id = revision_id
@@ -556,6 +602,19 @@ async fn update_conflicts(
     .execute(&mut **transaction)
     .await?;
     Ok(())
+}
+
+async fn conflict_bytes(
+    transaction: &mut Transaction<'static, Postgres>,
+    item_id: Uuid,
+) -> Result<i64, DatabaseError> {
+    Ok(sqlx::query_scalar(
+        "SELECT coalesce(sum(bytes), 0) FROM core.conflict_versions
+          WHERE item_id = $1 AND resolved_by_revision_id IS NULL",
+    )
+    .bind(item_id)
+    .fetch_one(&mut **transaction)
+    .await?)
 }
 
 async fn next_change_number(
@@ -676,7 +735,7 @@ pub async fn changes(
            SELECT * FROM core.items WHERE change_number > $1 ORDER BY change_number LIMIT $2
          ), sized AS (
            SELECT changed.*, octet_length(revisions.content) + coalesce((
-                    SELECT sum(octet_length(content)) FROM core.conflict_versions
+                    SELECT sum(conflict_versions.bytes) FROM core.conflict_versions
                      WHERE item_id = changed.id AND resolved_by_revision_id IS NULL), 0) AS bytes
              FROM changed JOIN core.revisions ON revisions.id = changed.current_revision_id
          ), page AS (
@@ -745,7 +804,13 @@ async fn open_conflicts(
         let of_item = conflicts.entry(item_id).or_default();
         match of_item.last_mut() {
             Some(conflict) if (&conflict.entry_id, &conflict.field) == (&entry_id, &field) => {
-                conflict.versions.push(version);
+                // Devices can send the same version. The User sees it once.
+                let is_same = |other: &ConflictVersion| {
+                    (&other.encoding, &other.content) == (&version.encoding, &version.content)
+                };
+                if !conflict.versions.iter().any(is_same) {
+                    conflict.versions.push(version);
+                }
             }
             _ => of_item.push(Conflict {
                 entry_id,

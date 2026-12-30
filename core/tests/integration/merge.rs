@@ -1,4 +1,4 @@
-//! What the Core makes of simultaneous changes to one Item. The first tests follow the table in ADR 0002.
+//! What the Core makes of simultaneous changes to one Item. The first tests follow the table of the merge rules in issue 15.
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -333,6 +333,8 @@ async fn content_that_the_core_cannot_read_is_a_conflict_of_the_whole_item() {
     let twice = json!({"title": "", "entries": [entry("a", ""), entry("a", "")]});
     let nul = json!({"title": "", "entries": [entry("\0", "")]});
     let nul_field = json!({"\0": "", "entries": []});
+    let long_id = json!({"entries": [entry(&"a".repeat(65), "")]});
+    let long_field = json!({"a".repeat(65): "", "entries": []});
     let text_as_time =
         json!({"entries": [{"id": "a", "checked": volatile(true, 1), "position": 1}]});
     // Merged with the new title it is too large.
@@ -345,6 +347,8 @@ async fn content_that_the_core_cannot_read_is_a_conflict_of_the_whole_item() {
         revision("", None, &twice.to_string()),
         revision("", None, &nul.to_string()),
         revision("", None, &nul_field.to_string()),
+        revision("", None, &long_id.to_string()),
+        revision("", None, &long_field.to_string()),
         revision("", None, &text_as_time.to_string()),
         revision("", None, &large.to_string()),
     ];
@@ -683,6 +687,31 @@ async fn version_that_the_user_did_not_see_stays_open() {
 }
 
 #[tokio::test]
+async fn item_with_too_large_conflicts_takes_no_further_version_until_the_user_decides() {
+    let trip = Trip::new().await;
+    trip.push(&trip.stale(set_title("Rome"))).await;
+    let large = || {
+        let content = "a".repeat(MAXIMUM_CONTENT_BYTES - 36) + &new_id();
+        let item_id = trip.base["item_id"].as_str().unwrap();
+        revision(item_id, Some(&trip.base), &content)
+    };
+    for _ in 0..7 {
+        assert_eq!(trip.push(&large()).await, "conflict");
+    }
+    let rejected = large();
+    assert_eq!(trip.push(&rejected).await, "too_many_conflicts");
+    let state = trip.state().await;
+    let versions = state.0["conflicts"][0]["versions"].as_array().unwrap();
+    assert_eq!(versions.len(), 7);
+
+    // What opens no Conflict is still possible, a decision too.
+    assert_eq!(trip.resolve(&[], set_title("Paris")).await, "accepted");
+    let decided = versions[0]["id"].as_str().unwrap();
+    assert_eq!(trip.resolve(&[decided], nothing).await, "accepted");
+    assert_eq!(trip.push(&rejected).await, "conflict");
+}
+
+#[tokio::test]
 async fn different_decisions_on_two_devices_are_a_new_conflict() {
     let kept = "Wool socks";
     let other = "Thin socks";
@@ -796,6 +825,29 @@ async fn successor_replaces_the_version_of_its_parent() {
 }
 
 /// Compared with its parent, the restored Item has no change of its own.
+#[tokio::test]
+async fn successor_does_not_replace_the_same_version_of_another_device() {
+    let trip = Trip::new().await;
+    trip.push(&trip.stale(set_text(0, "Y"))).await;
+    let [one, other] = [(); 2].map(|()| trip.stale(set_text(0, "X")));
+    assert_eq!(trip.push(&one).await, "conflict");
+    assert_eq!(trip.push(&other).await, "conflict");
+    let state = trip.state().await;
+    assert_eq!(state.conflicts(), json!([["a", "text", ["X"]]]));
+
+    let next = successor(&one, set_text(0, "X2"));
+    assert_eq!(trip.push(&next).await, "conflict");
+    let conflicts = trip.state().await.conflicts();
+    assert_eq!(conflicts, json!([["a", "text", ["X", "X2"]]]));
+
+    // One decision is enough for both devices with the same version.
+    trip.push(&successor(&next, set_text(0, "X"))).await;
+    let state = trip.state().await;
+    assert_eq!(state.conflicts(), json!([["a", "text", ["X"]]]));
+    trip.resolve(&[state.version_id()], nothing).await;
+    assert_eq!(trip.state().await.conflicts(), json!([]));
+}
+
 #[tokio::test]
 async fn changes_before_a_deletion_come_back_with_the_item() {
     let trip = trip_with_a_deletion().await;

@@ -51,10 +51,10 @@ CREATE TABLE core.revisions (
   FOREIGN KEY (item_id, merged_parent_id) REFERENCES core.revisions (item_id, id)
 );
 ALTER TABLE core.revisions ENABLE ROW LEVEL SECURITY;
--- The policy of core.items limits the subquery to the Items of the User.
+-- The policy of core.items limits the subquery to the Items of the User. EXISTS looks up one Item; IN would read all.
 CREATE POLICY revisions_own ON core.revisions FOR ALL TO core_user
-  USING (item_id IN (SELECT id FROM core.items))
-  WITH CHECK (item_id IN (SELECT id FROM core.items) AND author_id = core.current_user_id());
+  USING (EXISTS (SELECT FROM core.items WHERE items.id = item_id))
+  WITH CHECK (EXISTS (SELECT FROM core.items WHERE items.id = item_id) AND author_id = core.current_user_id());
 GRANT SELECT, INSERT ON core.revisions TO core_user;
 GRANT UPDATE (merged) ON core.revisions TO core_user;
 
@@ -78,12 +78,16 @@ CREATE TABLE core.conflict_versions (
   revision_id             uuid NOT NULL,
   -- NULL as long as the User has not decided.
   resolved_by_revision_id uuid,
+  -- What the version costs in an answer: its texts, and about 256 bytes for the rest.
+  bytes                   integer NOT NULL GENERATED ALWAYS AS (
+    256 + octet_length(coalesce(content, '')) + octet_length(coalesce(entry_id, '')) + octet_length(coalesce(field, ''))
+  ) STORED,
   UNIQUE (item_id, position),
   FOREIGN KEY (item_id, revision_id) REFERENCES core.revisions (item_id, id),
   FOREIGN KEY (item_id, resolved_by_revision_id) REFERENCES core.revisions (item_id, id)
 );
 ALTER TABLE core.conflict_versions ENABLE ROW LEVEL SECURITY;
 CREATE POLICY conflict_versions_own ON core.conflict_versions FOR ALL TO core_user
-  USING (item_id IN (SELECT id FROM core.items));
+  USING (EXISTS (SELECT FROM core.items WHERE items.id = item_id));
 GRANT SELECT, INSERT ON core.conflict_versions TO core_user;
 GRANT UPDATE (revision_id, resolved_by_revision_id) ON core.conflict_versions TO core_user;

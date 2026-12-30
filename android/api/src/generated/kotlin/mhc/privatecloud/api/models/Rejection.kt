@@ -22,7 +22,7 @@ import kotlinx.serialization.Serializable
 /**
  * 
  *
- * Values: INVALID,TOO_LARGE,UNKNOWN_PARENT,ID_TAKEN
+ * Values: INVALID,TOO_LARGE,UNKNOWN_PARENT,ID_TAKEN,TOO_MANY_CONFLICTS
  */
 @Serializable
 enum class Rejection(val value: kotlin.String) {
@@ -37,7 +37,10 @@ enum class Rejection(val value: kotlin.String) {
     UNKNOWN_PARENT("unknown_parent"),
 
     @SerialName(value = "id_taken")
-    ID_TAKEN("id_taken");
+    ID_TAKEN("id_taken"),
+
+    @SerialName(value = "too_many_conflicts")
+    TOO_MANY_CONFLICTS("too_many_conflicts");
 
     /**
      * Override [toString()] to avoid using the enum variable name as the value, and instead use
