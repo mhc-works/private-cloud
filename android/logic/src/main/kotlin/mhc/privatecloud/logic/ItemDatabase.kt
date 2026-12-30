@@ -134,6 +134,9 @@ interface ItemDao {
     @Query("SELECT COUNT(DISTINCT itemId) FROM queued_revisions")
     fun waitingCount(): Flow<Int>
 
+    @Query("SELECT COUNT(*) FROM items WHERE NOT deleted OR id IN (SELECT itemId FROM queued_revisions)")
+    fun storedCount(): Flow<Int>
+
     /** How many Items the Core may lack: those that wait for the Sync, or with [includeSynced] all that are not deleted. */
     @Query("SELECT COUNT(*) FROM items WHERE (:includeSynced AND NOT deleted) OR id IN (SELECT itemId FROM queued_revisions)")
     suspend fun countAtRisk(includeSynced: Boolean): Int

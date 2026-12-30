@@ -20,8 +20,10 @@
         <meta-data
             android:name="asset_statements"
             android:resource="@string/asset_statements" />
+        <!-- A rotation or a split screen must not lose the new password of the Backup, which is only in memory. -->
         <activity
             android:name=".MainActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden"
             android:exported="true"
             android:launchMode="singleTask">
             <intent-filter>

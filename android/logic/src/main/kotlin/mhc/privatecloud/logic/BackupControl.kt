@@ -14,6 +14,7 @@ import kotlinx.coroutines.sync.withLock
 import mhc.privatecloud.api.apis.DefaultApi
 import mhc.privatecloud.api.models.Backup
 import mhc.privatecloud.api.models.BackupInterval
+import mhc.privatecloud.api.models.BackupPasswordState
 import mhc.privatecloud.api.models.BackupSettings
 import mhc.privatecloud.api.models.BackupTargetStatus
 import mhc.privatecloud.api.models.ChangeBackupProviderRequest
@@ -27,7 +28,12 @@ import java.time.ZoneId
 import java.util.UUID
 
 /** The new password of the Backup, until the Admin has stored it. No data class: its text must never reach a log. */
-class NewPassword(val text: String, internal val id: UUID)
+class NewPassword(
+    val text: String,
+    internal val id: UUID,
+    /** There was no password before, so if the Core has one afterwards, it is this one. */
+    internal val isFirst: Boolean,
+)
 
 /** Everything the page "Backup" shows. */
 data class BackupView(
@@ -69,7 +75,8 @@ val Backup.suggestsDisk: Boolean get() = if (hasTarget) settings.diskEnabled els
 val Backup.suggestsProvider: Boolean get() = if (hasTarget) settings.s3Enabled else canUseProvider
 private val Backup.hasTarget get() = settings.diskEnabled || settings.s3Enabled
 
-private val Backup.isInProgress get() = isRunning || providerCheck?.state == ProviderCheckState.PENDING
+/** The service on the Pi can change something at any time: it runs by schedule, and shortly after the Backup is turned on. */
+private val Backup.canChangeByItself get() = settings.enabled || isRunning || providerCheck?.state == ProviderCheckState.PENDING
 
 /**
  * The Backup of the Core for the Admin (ADR 0018). One object belongs to one visit of the page: it holds the new password
@@ -86,11 +93,11 @@ class BackupControl(
     private val mutableView = MutableStateFlow(BackupView())
     val view: StateFlow<BackupView> = mutableView.asStateFlow()
 
-    /** Loads the Backup, and again every few seconds while a run or a check is going on. It never returns. */
+    /** Loads the Backup, and again every few seconds while the service on the Pi can change something. It never returns. */
     suspend fun watch(reloadMilliseconds: Long = RELOAD_MILLISECONDS) {
         load()
-        view.map { it.backup?.isInProgress == true }.distinctUntilChanged().collectLatest { isInProgress ->
-            while (isInProgress) {
+        view.map { it.backup?.canChangeByItself == true }.distinctUntilChanged().collectLatest { canChangeByItself ->
+            while (canChangeByItself) {
                 delay(reloadMilliseconds)
                 load()
             }
@@ -135,13 +142,16 @@ class BackupControl(
         }
 
     private suspend fun changeSettings(change: (BackupSettings) -> BackupSettings): Boolean {
-        val settings = change(view.value.backup?.settings ?: return false)
+        val seen = view.value.backup?.settings ?: return false
+        val settings = change(seen)
         return act {
-            if (settings.enabled && !settings.diskEnabled &&
-                !settings.s3Enabled
-            ) {
+            if (settings.enabled && !settings.diskEnabled && !settings.s3Enabled) {
                 return@act AccountResult.Failed(Failure.BackupTargetMissing)
             }
+            // The Core takes all settings at once, so older ones would undo what another device changed.
+            val latest = request { it.getBackup() }
+            if (latest !is AccountResult.Ok) return@act latest
+            if (latest.value.settings != seen) return@act AccountResult.Failed(Failure.BackupChangedMeanwhile)
             val result = confirmed { api, confirmation -> api.changeBackupSettings(ChangeBackupSettingsRequest(confirmation, settings)) }
             // The page offers only values that the Core takes. The name of the time zone comes from the device.
             if (result == INVALID_INPUT) AccountResult.Failed(Failure.UnknownTimeZone(settings.timeZone)) else result
@@ -152,7 +162,12 @@ class BackupControl(
 
     suspend fun createPassword(): Boolean = act {
         val result = confirmed { api, confirmation -> api.createBackupPassword(CreateBackupPasswordRequest(confirmation)) }
-        if (result is AccountResult.Ok) mutableView.update { it.copy(newPassword = NewPassword(result.value.password, result.value.id)) }
+        if (result is AccountResult.Ok) {
+            mutableView.update {
+                val isFirst = it.backup?.password == BackupPasswordState.MISSING
+                it.copy(newPassword = NewPassword(result.value.password, result.value.id, isFirst))
+            }
+        }
         result
     }
 
@@ -162,6 +177,15 @@ class BackupControl(
         return act {
             val result =
                 confirmed { api, confirmation -> api.confirmBackupPassword(ConfirmBackupPasswordRequest(confirmation, password.id)) }
+            // The answer to an earlier attempt can be lost although the Core took the password.
+            if (result == NOT_READY && password.isFirst) {
+                val latest = request { it.getBackup() }
+                if (latest !is AccountResult.Ok) return@act latest
+                if (latest.value.password != BackupPasswordState.MISSING) {
+                    forgetPassword()
+                    return@act latest
+                }
+            }
             val isExpired = result == NOT_READY
             if (isExpired || result is AccountResult.Ok) forgetPassword()
             if (isExpired) AccountResult.Failed(Failure.BackupPasswordExpired) else result

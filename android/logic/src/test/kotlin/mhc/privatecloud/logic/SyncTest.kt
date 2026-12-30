@@ -297,6 +297,21 @@ class SyncTest {
     }
 
     @Test
+    fun `after a restore the Items of the same User wait before anybody can sign out`() = runBlocking {
+        changesAnswers += { _ -> changes(item(ITEM_ID, "Trip"), lastChange = 5) }
+        signedIn()
+        assertEquals(0, waiting())
+        sessions.token = "new-token"
+        changesAnswers += { _ -> changes(dataState = OTHER_DATA_STATE) }
+        pushAnswers += { _ -> errorResponse("unavailable", 503) }
+
+        assertTrue(sync.run() is SyncResult.Failed)
+        assertEquals(true, items.areOpenIn(sessions).first())
+        assertEquals(1, waiting())
+        assertEquals(1, items.storedCount.first())
+    }
+
+    @Test
     fun `after a Setup of the Core from scratch another person can only delete the Items`() = runBlocking {
         val previousName = userName
         userName = "Robin"

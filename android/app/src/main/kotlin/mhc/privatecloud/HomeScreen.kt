@@ -46,7 +46,7 @@ import mhc.privatecloud.logic.SignInForm
  * [HomeFlow].
  */
 @Composable
-fun HomeScreen(viewState: MutableState<HomeView>, app: AppActions, waitingCount: Int) {
+fun HomeScreen(viewState: MutableState<HomeView>, app: AppActions, storedCount: Int) {
     var view by viewState
     val flow = app.flow
     val scope = rememberCoroutineScope()
@@ -112,14 +112,14 @@ fun HomeScreen(viewState: MutableState<HomeView>, app: AppActions, waitingCount:
                 view = view,
                 hasDefault = flow.defaultAddress != null,
                 onChange = { view = flow.addressChanged(view, it) },
-                onSave = { view = flow.saveAddress(view, waitingCount) },
-                onUseDefault = { view = flow.useDefaultAddress(view, waitingCount) },
+                onSave = { view = flow.saveAddress(view, storedCount) },
+                onUseDefault = { view = flow.useDefaultAddress(view, storedCount) },
             )
             view.addressWarning?.let { count ->
                 ConfirmationDialog(
                     text = pluralStringResource(R.plurals.address_warning, count, count),
                     confirmation = stringResource(R.string.delete_and_continue),
-                    onConfirm = { view = flow.saveAddress(view, waitingCount) },
+                    onConfirm = { view = flow.saveAddress(view, storedCount) },
                     onDismiss = { view = flow.addressChanged(view, view.address?.text.orEmpty()) },
                 )
             }

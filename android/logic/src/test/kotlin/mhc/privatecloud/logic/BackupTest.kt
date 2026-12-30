@@ -67,8 +67,9 @@ class BackupTest {
         isRunning: Boolean = false,
         providerCheck: String = "null",
         disk: String = target(),
+        password: String = "confirmed",
     ) = jsonResponse(
-        """{"settings":${settings(enabled, timeZone, diskEnabled, s3Enabled)},"password":"confirmed","disk_configured":true,
+        """{"settings":${settings(enabled, timeZone, diskEnabled, s3Enabled)},"password":"$password","disk_configured":true,
             "is_running":$isRunning,"disk":$disk,"s3":${target()},"provider":null,"provider_check":$providerCheck}""",
     )
 
@@ -142,16 +143,14 @@ class BackupTest {
     @Test
     fun `switching on needs the passkey and takes the time zone of the device`() = runBlocking {
         val control = loadedControl()
-        answers[GET] = backupResponse(enabled = true, timeZone = "Europe/Berlin", diskEnabled = true)
 
         assertTrue(control.switchOn(usesDisk = true, usesProvider = false))
 
-        assertEquals(listOf(GET, BEGIN, PUT_SETTINGS, GET), requests.map { it.line })
+        assertEquals(listOf(GET, GET, BEGIN, PUT_SETTINGS, GET), requests.map { it.line })
         assertEquals(listOf(confirmationOptions), device.signInOptions)
         val confirmation = """{"ceremony":"c-1","answer":${Json.encodeToString(deviceAnswer)}}"""
         assertEquals(Json.parseToJsonElement(confirmation), sent(PUT_SETTINGS)?.get("confirmation"))
         assertSentSettings(settings(enabled = true, timeZone = "Europe/Berlin", diskEnabled = true))
-        assertEquals(true, control.view.value.backup?.settings?.enabled)
     }
 
     @Test
@@ -261,6 +260,44 @@ class BackupTest {
         assertFalse(control.confirmPassword())
         assertNull(control.view.value.newPassword)
         assertEquals(Failure.BackupPasswordExpired, control.view.value.failure)
+    }
+
+    @Test
+    fun `after a lost answer the first password counts, also at the second attempt`() = runBlocking {
+        answers[GET] = backupResponse(password = "missing")
+        answers[CREATE] = newPassword
+        answers[CONFIRM] = answerLost
+        val control = loadedControl()
+        control.createPassword()
+        assertFalse(control.confirmPassword())
+        assertNotNull(control.view.value.newPassword)
+
+        answers[GET] = backupResponse(password = "confirmed")
+        answers[CONFIRM] = errorResponse("backup_not_ready", 409)
+        assertTrue(control.confirmPassword())
+        assertNull(control.view.value.newPassword)
+        assertNull(control.view.value.failure)
+    }
+
+    @Test
+    fun `settings that another device changed meanwhile stay`() = runBlocking {
+        answers[GET] = backupResponse(enabled = true, diskEnabled = true)
+        val control = loadedControl()
+        answers[GET] = backupResponse(enabled = true, diskEnabled = true, s3Enabled = true)
+        assertFalse(control.switchOff())
+        assertEquals(Failure.BackupChangedMeanwhile, control.view.value.failure)
+        assertNull(sent(PUT_SETTINGS))
+
+        assertTrue(control.switchOff(), "now the Admin has seen them")
+    }
+
+    @Test
+    fun `the page follows a Backup that is on, because a run starts by itself`() = runBlocking {
+        val control = control()
+        answers[GET] = backupResponse(enabled = true, diskEnabled = true)
+        val watching = async { control.watch(reloadMilliseconds = 10) }
+        awaitLoads(3)
+        watching.cancelAndJoin()
     }
 
     @Test

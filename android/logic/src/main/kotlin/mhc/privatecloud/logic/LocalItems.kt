@@ -28,6 +28,9 @@ class LocalItems(private val database: ItemDatabase, internal val now: () -> Lon
     /** How many Items wait for the Sync. */
     val waitingCount: Flow<Int> = dao.waitingCount()
 
+    /** How many Items another address of the Core would delete. */
+    val storedCount: Flow<Int> = dao.storedCount()
+
     /** Whether the Items belong to the User of the current Session. Until the Core has said so, nobody may see them. */
     fun areOpenIn(sessions: SessionStore): Flow<Boolean> =
         dao.ownerFlow()
@@ -83,19 +86,22 @@ class LocalItems(private val database: ItemDatabase, internal val now: () -> Lon
 
     // --- Owner ---
 
-    /** Whether the Items are those of another User of this Core. Only then [claim] needs the state of its data. */
-    internal suspend fun belongToOtherUser(address: CoreAddress, userId: String): Boolean =
-        dao.owner().let { it != null && it.coreAddress == address.text && it.userId != userId }
+    /** Whether there are Items from this Core. Only then [claim] needs the state of its data. */
+    internal suspend fun areFrom(address: CoreAddress): Boolean = dao.owner()?.coreAddress == address.text
 
     /**
      * Gives the Items to the User of a new Session. The Items of another User or another Core are deleted, unless the Core
      * may lack some of them: because they still wait for the Sync, or because the Core has lost data since then
      * ([dataState] is another one). Then nothing changes, and the result says what the User has to decide.
+     *
+     * If the Core has lost data of the same User, all Items wait for the Sync from now on, so a sign-out warns.
      */
     internal suspend fun claim(user: LocalOwner, dataState: String? = null): SyncResult.OtherUser? = transaction {
         val owner = dao.owner()
         if (owner != null && owner.userId == user.userId && owner.coreAddress == user.coreAddress) {
-            dao.putOwner(owner.copy(sessionFingerprint = user.sessionFingerprint, userName = user.userName))
+            val current = owner.copy(sessionFingerprint = user.sessionFingerprint, userName = user.userName)
+            dao.putOwner(current)
+            if (dataState != null && owner.dataState != null && dataState != owner.dataState) queueAllOf(current, dataState)
             return@transaction null
         }
         if (owner != null) {
@@ -114,8 +120,7 @@ class LocalItems(private val database: ItemDatabase, internal val now: () -> Lon
     /** After the User decided on [SyncResult.OtherUser]: the Items become those of [user], and the next Sync sends all of them. */
     suspend fun takeOver(user: LocalOwner) = transaction {
         if (dao.owner()?.canPassTo(user) == true) {
-            queueAll()
-            dao.putOwner(user)
+            queueAllOf(user, dataState = null)
         }
     }
 
@@ -195,14 +200,14 @@ class LocalItems(private val database: ItemDatabase, internal val now: () -> Lon
      * a later change must not take its ID.
      */
     internal suspend fun reload(session: String, dataState: String): Unit? = ownedTransaction(session) { owner ->
-        queueAll()
-        dao.putOwner(owner.copy(lastChange = 0, dataState = dataState))
+        queueAllOf(owner, dataState)
     }
 
-    private suspend fun queueAll() {
+    private suspend fun queueAllOf(owner: LocalOwner, dataState: String?) {
         for (item in dao.itemsWithoutQueue()) {
             if (item.revisionId != null) dao.enqueue(item.asRevision(item.revisionId, parentId = null).copy(isSending = true))
         }
+        dao.putOwner(owner.copy(lastChange = 0, dataState = dataState))
     }
 
     // --- Fetching ---

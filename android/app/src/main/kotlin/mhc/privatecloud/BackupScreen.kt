@@ -23,7 +23,6 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -93,7 +92,6 @@ fun BackupScreen(app: AppActions, address: CoreAddress, hasNetwork: Boolean) {
     LaunchedEffect(control, hasNetwork) { lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { control.watch() } }
     // The Sync notices that the Session is gone, and the App leads to the sign-in.
     LaunchedEffect(view.isSessionEnded) { if (view.isSessionEnded) app.sync.request() }
-    DisposableEffect(control) { onDispose(control::forgetPassword) }
 
     val canChange = hasNetwork && view.loadFailure == null && !view.isBusy
     BackupContent(view, hasNetwork, address, BackupActions(control, scope, canChange))

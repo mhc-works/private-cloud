@@ -136,7 +136,7 @@ class Sync(
         val core = connect(address)
         if (items.owner(session)?.userName == null) {
             val user = ask(core, token) { it.getMe() }.valueOr { return it }
-            val dataState = if (items.belongToOtherUser(address, user.id)) {
+            val dataState = if (items.areFrom(address)) {
                 ask(core, token) { it.listChanges(0) }.valueOr { return it }.dataState.toString()
             } else {
                 null

@@ -78,8 +78,8 @@
     </plurals>
     <string name="sign_out_anyway">Delete and sign out</string>
     <plurals name="address_warning">
-        <item quantity="one">%1$d checklist on this device has changes that its Core does not have yet. Another address deletes them for good.</item>
-        <item quantity="other">%1$d checklists on this device have changes that their Core does not have yet. Another address deletes them for good.</item>
+        <item quantity="one">%1$d checklist is still on this device, and its Core may lack it. Another address deletes it here for good.</item>
+        <item quantity="other">%1$d checklists are still on this device, and their Core may lack them. Another address deletes them here for good.</item>
     </plurals>
     <string name="owner_checking">Checking whose data is on this device …</string>
     <plurals name="owner_other_user">
@@ -140,18 +140,18 @@
     <string name="text_changed_meanwhile">Another device changed this to “%1$s” in the meantime. Save again to replace it.</string>
     <string name="text_too_large">The checklist would become too large.</string>
 
-    <string name="backup_title" translatable="false">Backup</string>
+    <string name="backup_title">Backup</string>
     <string name="backup_loading">Loading the Backup …</string>
     <string name="backup_offline">No connection to the Core. You can change something again as soon as it is back.</string>
     <string name="backup_action_failed">That did not work</string>
     <string name="backup_intro">The Pi saves everything in the Core by itself, encrypted. Three steps turn it on. Each change needs your passkey.</string>
     <!-- Number and name of a step of the first setup. -->
-    <string name="backup_step" translatable="false">%1$d. %2$s</string>
+    <string name="backup_step">%1$d. %2$s</string>
     <string name="backup_password_title">Password</string>
     <string name="backup_targets_title">Targets</string>
     <string name="backup_switch_on_title">Turn on</string>
     <string name="backup_password_missing">The App creates a strong password. You see it only once, so keep your password manager ready.</string>
-    <string name="backup_password_confirmed">A password is set. You can still replace it until the first Backup.</string>
+    <string name="backup_password_confirmed">A password is set: the last one for which you confirmed “I have stored it”. If you are not sure which one that is, create another one. After the first Backup you cannot replace it any more.</string>
     <string name="backup_password_in_use">A password is set. The Backups are encrypted with it, so it stays.</string>
     <string name="backup_password_create">Create password</string>
     <string name="backup_password_replace">Create another password</string>
@@ -300,8 +300,9 @@
     <string name="failure_session_not_stored_setup">The Core created the first User, but this device could not store the Session. The Setup cannot be repeated; please sign in with the passkey you just created.</string>
     <string name="failure_session_not_stored_sign_in">This device could not store the Session. Please sign in again.</string>
     <string name="failure_session_not_stored_recovery">The new passkey is registered, but this device could not store the Session; please sign in with the new passkey.</string>
+    <string name="failure_backup_changed">Another device has changed the settings meanwhile. The page now shows the new ones. Your change is not saved.</string>
     <string name="failure_backup_target_missing">The Backup needs at least one target. To stop it, turn off the Backup as a whole.</string>
-    <string name="failure_backup_password_expired">This password does not count: it is older than 15 minutes, or another one replaced it. Create a new one, and store that one instead.</string>
+    <string name="failure_backup_password_expired">It is unclear whether this password counts: it is older than 15 minutes, another one replaced it, or an answer of the Core was lost. Create a new one, and store that one instead.</string>
     <string name="failure_unknown_time_zone">The Core does not know the time zone of this device (%1$s). Please choose a city in the date and time settings of the device.</string>
     <string name="failure_session_ended">The Session of this device is no longer valid: signed out, ended on another device, or not used for 90 days. Please sign in again with the passkey.</string>
     <string name="failure_change_rejected">The Core did not accept a change. It stays on this device, and the App sends it again with the next sync.</string>

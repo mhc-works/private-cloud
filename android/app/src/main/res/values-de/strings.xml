@@ -71,8 +71,8 @@
     </plurals>
     <string name="sign_out_anyway">Löschen und abmelden</string>
     <plurals name="address_warning">
-        <item quantity="one">%1$d Checkliste auf diesem Gerät hat Änderungen, die ihr Core noch nicht hat. Eine andere Adresse löscht sie endgültig.</item>
-        <item quantity="other">%1$d Checklisten auf diesem Gerät haben Änderungen, die ihr Core noch nicht hat. Eine andere Adresse löscht sie endgültig.</item>
+        <item quantity="one">%1$d Checkliste liegt noch auf diesem Gerät, und ihr Core hat sie vielleicht nicht. Eine andere Adresse löscht sie hier endgültig.</item>
+        <item quantity="other">%1$d Checklisten liegen noch auf diesem Gerät, und ihr Core hat sie vielleicht nicht. Eine andere Adresse löscht sie hier endgültig.</item>
     </plurals>
     <string name="owner_checking">Prüfe, wem die Daten auf diesem Gerät gehören …</string>
     <plurals name="owner_other_user">
@@ -80,8 +80,8 @@
         <item quantity="other">Vorher hat jemand anderes dieses Gerät genutzt. %1$d Checklisten dieser Person fehlen vielleicht im Core. Wenn du fortfährst, werden sie endgültig gelöscht. Wenn du dich abmeldest, bleiben sie für diese Person erhalten.</item>
     </plurals>
     <plurals name="owner_same_name">
-        <item quantity="one">Dein Account wurde neu eingerichtet. Auf diesem Gerät ist noch %1$d Checkliste von vorher, die dem Core vielleicht fehlt. In deinen Account übernehmen oder endgültig löschen?</item>
-        <item quantity="other">Dein Account wurde neu eingerichtet. Auf diesem Gerät sind noch %1$d Checklisten von vorher, die dem Core vielleicht fehlen. In deinen Account übernehmen oder endgültig löschen?</item>
+        <item quantity="one">Dein Konto wurde neu eingerichtet. Auf diesem Gerät ist noch %1$d Checkliste von vorher, die dem Core vielleicht fehlt. In dein Konto übernehmen oder endgültig löschen?</item>
+        <item quantity="other">Dein Konto wurde neu eingerichtet. Auf diesem Gerät sind noch %1$d Checklisten von vorher, die dem Core vielleicht fehlen. In dein Konto übernehmen oder endgültig löschen?</item>
     </plurals>
     <string name="take_over">Übernehmen</string>
     <string name="try_again">Erneut versuchen</string>
@@ -137,8 +137,10 @@
     <string name="backup_password_title">Passwort</string>
     <string name="backup_targets_title">Ziele</string>
     <string name="backup_switch_on_title">Einschalten</string>
+    <string name="backup_title">Backup</string>
+    <string name="backup_step">%1$d. %2$s</string>
     <string name="backup_password_missing">Die App erzeugt ein starkes Passwort. Du siehst es nur einmal, also halte deinen Passwortmanager bereit.</string>
-    <string name="backup_password_confirmed">Ein Passwort ist gesetzt. Bis zum ersten Backup kannst du es noch ersetzen.</string>
+    <string name="backup_password_confirmed">Ein Passwort ist gesetzt: das letzte, bei dem du „Ich habe es abgelegt“ bestätigt hast. Bist du unsicher, welches das ist, erzeuge ein anderes. Nach dem ersten Backup geht das nicht mehr.</string>
     <string name="backup_password_in_use">Ein Passwort ist gesetzt. Die Backups sind damit verschlüsselt, deshalb bleibt es.</string>
     <string name="backup_password_create">Passwort erzeugen</string>
     <string name="backup_password_replace">Anderes Passwort erzeugen</string>
@@ -280,8 +282,9 @@
     <string name="failure_session_not_stored_setup">Der Core hat den ersten User angelegt, aber dieses Gerät konnte die Session nicht speichern. Das Setup lässt sich nicht wiederholen; bitte mit dem eben angelegten Passkey anmelden.</string>
     <string name="failure_session_not_stored_sign_in">Dieses Gerät konnte die Session nicht speichern. Bitte erneut anmelden.</string>
     <string name="failure_session_not_stored_recovery">Der neue Passkey ist registriert, aber dieses Gerät konnte die Session nicht speichern; bitte mit dem neuen Passkey anmelden.</string>
+    <string name="failure_backup_changed">Ein anderes Gerät hat die Einstellungen inzwischen geändert. Die Seite zeigt jetzt den neuen Stand. Deine Änderung ist nicht gespeichert.</string>
     <string name="failure_backup_target_missing">Das Backup braucht mindestens ein Ziel. Willst du es stoppen, schalte das ganze Backup aus.</string>
-    <string name="failure_backup_password_expired">Dieses Passwort gilt nicht: Es ist älter als 15 Minuten, oder ein anderes hat es ersetzt. Erzeuge ein neues und lege stattdessen das ab.</string>
+    <string name="failure_backup_password_expired">Es ist unklar, ob dieses Passwort gilt: Es ist älter als 15 Minuten, ein anderes hat es ersetzt, oder eine Antwort des Core ging verloren. Erzeuge ein neues und lege stattdessen das ab.</string>
     <string name="failure_unknown_time_zone">Der Core kennt die Zeitzone dieses Geräts nicht (%1$s). Bitte wähle in den Einstellungen für Datum und Uhrzeit eine Stadt.</string>
     <string name="failure_session_ended">Die Session dieses Geräts gilt nicht mehr: abgemeldet, auf einem anderen Gerät beendet oder 90 Tage nicht genutzt. Bitte erneut mit dem Passkey anmelden.</string>
     <string name="failure_change_rejected">Der Core hat eine Änderung nicht angenommen. Sie bleibt auf diesem Gerät, und die App sendet sie beim nächsten Abgleich erneut.</string>

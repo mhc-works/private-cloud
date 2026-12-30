@@ -80,6 +80,7 @@ fun App(app: AppActions) {
     var view by viewState
     val status by app.sync.status.collectAsState()
     val waitingCount by app.items.waitingCount.collectAsState(initial = 0)
+    val storedCount by app.items.storedCount.collectAsState(initial = 0)
 
     LaunchedEffect(view.address) { view.address?.let { app.items.deleteUnlessFrom(it) } }
     LaunchedEffect(view.isSignedIn) { if (view.isSignedIn) app.sync.request() }
@@ -87,7 +88,7 @@ fun App(app: AppActions) {
 
     val address = view.address
     if (view.section != HomeSection.ACCOUNT || address == null) {
-        HomeScreen(viewState, app, waitingCount)
+        HomeScreen(viewState, app, storedCount)
         return
     }
     val areItemsOpen by remember { app.items.areOpenIn(app.sessions) }.collectAsState(initial = null)
