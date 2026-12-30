@@ -1,7 +1,10 @@
 //! Items and their Revisions, and how devices exchange them (ADR 0002, 0008, 0016). Row-Level-Security limits every
 //! query here to the Items of the User.
 
-use std::collections::HashMap;
+mod merge;
+
+use std::collections::{HashMap, HashSet};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use sqlx::types::Uuid;
@@ -10,6 +13,7 @@ use utoipa::ToSchema;
 
 use crate::database::{Database, DatabaseError};
 use crate::session::{TIMESTAMP_FORMAT, VerifiedSession};
+use merge::{Combined, ContentRules, Dispute, Place, Push, Shown, Side, Snapshot};
 
 const MAXIMUM_CONTENT_BYTES: usize = 256 * 1024;
 const MAXIMUM_IDENTIFIER_LENGTH: usize = 64;
@@ -34,18 +38,40 @@ pub struct PushedRevision {
     /// Names the format of `content`. The Core also keeps content in a format that it does not know.
     #[schema(max_length = 64)]
     encoding: String,
-    /// The complete state of the Item, at most 256 KB.
+    /// The complete state of the Item, at most 256 KB, also if the Revision deletes the Item.
+    ///
+    /// Module `checklists`, type `checklist`, encoding `json`:
+    /// `{"title": "Trip", "entries": [{"id": "<unique in the Item>", "text": "Passport", "checked": {"value": false,
+    /// "changed_at": 1767225600000}, "position": {"value": 1, "changed_at": 1767225600000}}]}`
+    ///
+    /// - `checked` and `position` are Volatile Fields. `changed_at` is the time at which the User made the change, as an
+    ///   integer in milliseconds since the epoch. The Core replaces a time in the future with its own.
+    /// - The order of `entries` and of the fields means nothing and can change.
+    /// - The device keeps every field that it does not know, in the Item and in the entries. Numbers are 64-bit integers
+    ///   or doubles.
+    /// - Without an array `entries`, with two entries of the same `id` or with a Volatile Field of another form the Core
+    ///   cannot merge the content: two simultaneous changes are then a Conflict of the whole Item.
     content: String,
     /// Whether this Revision deletes the Item.
     deleted: bool,
+    /// The IDs of the Conflict versions on which the User decided. `content` has the result: the version that the Item
+    /// shows, another one, or both, the second one as a new entry. The parent is the Revision with which the device
+    /// fetched the versions. A version that is not named stays open. The Core ignores an ID that is not a version of
+    /// this Item.
+    #[serde(default)]
+    resolves: HashSet<Uuid>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema, sqlx::Type)]
 #[serde(rename_all = "snake_case")]
+#[sqlx(type_name = "text", rename_all = "snake_case")]
 pub enum PushOutcome {
     /// The Revision is the new state of the Item.
     Accepted,
-    /// Another device changed the Item first. The Core keeps both versions in a Conflict.
+    /// The Core combined the Revision with the state that it had, or corrected a time in the future. The device fetches
+    /// the result.
+    Merged,
+    /// Like `merged`, but the User has to decide at one place or more. The device fetches the Conflicts.
     Conflict,
     /// The Core did not store the Revision; `rejection` says why.
     Rejected,
@@ -102,23 +128,54 @@ pub struct Revision {
     /// `null` for the first Revision of the Item.
     #[schema(required)]
     parent_id: Option<Uuid>,
+    /// The Revision of a device that the Core merged into `parent_id`; `null` without a merge.
+    #[schema(required)]
+    merged_parent_id: Option<Uuid>,
     encoding: String,
     content: String,
     deleted: bool,
-    /// When the Core received it.
+    /// When the Core received or made it.
     #[schema(format = DateTime)]
     created_at: String,
 }
 
-/// Versions of the whole Item between which the User decides.
+/// A place at which the User decides between what the current Revision has there and the other versions.
 #[derive(Serialize, ToSchema)]
 pub struct Conflict {
+    /// The entry of the place; `null` for a field of the Item and for the whole Item.
+    #[schema(required)]
+    entry_id: Option<String>,
+    /// The field of the place; `null` for the whole entry and for the whole Item.
+    #[schema(required)]
+    field: Option<String>,
+    /// What the current Revision does not show, at least one, in the order in which the Core received them.
+    versions: Vec<ConflictVersion>,
+}
+
+#[derive(Serialize, ToSchema, FromRow)]
+pub struct ConflictVersion {
+    /// For `resolves`.
     id: Uuid,
-    /// At least two, in the order in which the Core received them.
-    versions: Vec<Revision>,
+    /// The format of `content`.
+    encoding: String,
+    /// The JSON value of the field, or the complete content for the whole Item; `null` if the version deletes the
+    /// place.
+    #[schema(required)]
+    content: Option<String>,
+    /// When the Core received the latest Revision with this version.
+    #[schema(format = DateTime)]
+    created_at: String,
 }
 
 impl PushedRevision {
+    fn snapshot(&self) -> Snapshot<'_> {
+        Snapshot {
+            encoding: &self.encoding,
+            content: &self.content,
+            deleted: self.deleted,
+        }
+    }
+
     /// What the Core can refuse without the database. A constraint of the database must never refuse a content: Postgres
     /// would write the whole row into its log.
     fn check(&self) -> Result<(), Rejection> {
@@ -179,7 +236,13 @@ async fn store(
         if item_id != pushed.item_id {
             return Ok(Err(Rejection::IdTaken));
         }
-        return Ok(Ok(stored_outcome(&mut transaction, pushed.id).await?));
+        // The device missed the answer. Without an outcome it is the ID of a Revision that the Core made.
+        let outcome: Option<PushOutcome> =
+            sqlx::query_scalar("SELECT outcome FROM core.revisions WHERE id = $1")
+                .bind(pushed.id)
+                .fetch_one(&mut *transaction)
+                .await?;
+        return Ok(outcome.ok_or(Rejection::IdTaken));
     }
 
     let item: Option<(String, String, Uuid)> = sqlx::query_as(
@@ -203,39 +266,296 @@ async fn store(
         return Ok(Err(Rejection::UnknownParent));
     }
 
+    let parent = stored_state(&mut transaction, pushed.parent_id).await?;
+    let current = stored_state(&mut transaction, current_revision_id).await?;
+    let versions = conflict_versions(&mut transaction, pushed).await?;
+    let changes = ItemChanges::by(pushed, parent, current, current_revision_id, &versions);
+
     // An ID that another User already uses is invisible here, so only the insert finds it.
     if current_revision_id.is_none()
         && !insert_item(&mut transaction, session, pushed, change_number).await?
-        || !insert_revision(&mut transaction, session, pushed).await?
+        || !insert_revision(&mut transaction, session, pushed, &changes).await?
     {
         return Ok(Err(Rejection::IdTaken));
     }
-
-    let outcome = match current_revision_id {
-        Some(current_revision_id) if pushed.parent_id != Some(current_revision_id) => {
-            add_to_conflict(&mut transaction, pushed, current_revision_id).await?;
-            sqlx::query("UPDATE core.items SET change_number = $2 WHERE id = $1")
-                .bind(pushed.item_id)
-                .bind(change_number)
-                .execute(&mut *transaction)
-                .await?;
-            PushOutcome::Conflict
-        }
-        _ => {
-            replace_parent_in_conflict(&mut transaction, pushed).await?;
-            sqlx::query(
-                "UPDATE core.items SET current_revision_id = $2, change_number = $3 WHERE id = $1",
+    let new_revision_id = match &changes.shown {
+        Shown::Current => None,
+        Shown::Pushed => Some(pushed.id),
+        Shown::Merged { content, deleted } => Some(
+            sqlx::query_scalar(
+                "INSERT INTO core.revisions
+                   (item_id, parent_id, merged_parent_id, encoding, content, deleted, merged, author_id)
+                 VALUES ($1, $2, $3, $4, $5, $6, true, $7) RETURNING id",
             )
             .bind(pushed.item_id)
-            .bind(pushed.id)
-            .bind(change_number)
+            .bind(current_revision_id.unwrap_or(pushed.id))
+            .bind(current_revision_id.map(|_| pushed.id))
+            .bind(&pushed.encoding)
+            .bind(content)
+            .bind(deleted)
+            .bind(session.user_id().0)
+            .fetch_one(&mut *transaction)
+            .await?,
+        ),
+    };
+    sqlx::query(
+        "UPDATE core.items SET current_revision_id = coalesce($2, current_revision_id), change_number = $3
+          WHERE id = $1",
+    )
+    .bind(pushed.item_id)
+    .bind(new_revision_id)
+    .bind(change_number)
+    .execute(&mut *transaction)
+    .await?;
+    if changes.drops_current {
+        sqlx::query("UPDATE core.revisions SET merged = false WHERE id = $1")
+            .bind(current_revision_id)
             .execute(&mut *transaction)
             .await?;
-            PushOutcome::Accepted
-        }
-    };
+    }
+    update_conflicts(&mut transaction, pushed, current_revision_id, &changes).await?;
     transaction.commit().await?;
-    Ok(Ok(outcome))
+    Ok(Ok(changes.outcome))
+}
+
+/// What a pushed Revision changes at its Item.
+struct ItemChanges {
+    outcome: PushOutcome,
+    is_merged: bool,
+    drops_current: bool,
+    shown: Shown,
+    closed_version_ids: Vec<Uuid>,
+    new_versions: Vec<Dispute>,
+}
+
+impl ItemChanges {
+    fn by(
+        pushed: &PushedRevision,
+        parent: Option<StoredState>,
+        current: Option<StoredState>,
+        current_revision_id: Option<Uuid>,
+        versions: &[StoredVersion],
+    ) -> Self {
+        let rules = ContentRules::of(&pushed.module, &pushed.item_type);
+        let read = |snapshot| rules?.read(snapshot);
+        let pushed_state = read(pushed.snapshot());
+        let parent_is_current = pushed.parent_id == current_revision_id;
+
+        // A successor replaces what its parent has at a place.
+        let is_replaced = |version: &StoredVersion| {
+            Some(version.revision_id) == pushed.parent_id
+                && if version.place == Place::WHOLE_ITEM {
+                    !version.is_merged || !pushed.deleted
+                } else {
+                    pushed_state
+                        .as_ref()
+                        .is_some_and(|state| state.content_at(&version.place) != version.content)
+                }
+        };
+        let is_decided = |version: &StoredVersion| pushed.resolves.contains(&version.id);
+        let places = |filter: &dyn Fn(&StoredVersion) -> bool| {
+            let versions = versions.iter().filter(|version| filter(version));
+            versions.map(|version| version.place.clone()).collect()
+        };
+
+        let Combined {
+            shown,
+            drops_current,
+            disputes,
+        } = Push {
+            rules,
+            parent: parent
+                .as_ref()
+                .filter(|parent| parent.merged)
+                .map(StoredState::snapshot),
+            current: current.as_ref().map(StoredState::snapshot),
+            pushed: pushed.snapshot(),
+            parent_is_current,
+            open: places(&|version| {
+                !version.is_resolved && !is_decided(version) && !is_replaced(version)
+            }),
+            decided: places(&is_decided),
+            already_decided: places(&|version| {
+                !parent_is_current && version.is_resolved && is_decided(version)
+            }),
+            other_content_was_chosen: versions.iter().any(|version| {
+                version.is_resolved
+                    && is_decided(version)
+                    && version.place == Place::WHOLE_ITEM
+                    && version.content.is_some()
+            }) && !parent_is_current,
+            received_at: milliseconds_since_epoch(),
+        }
+        .combine();
+
+        let merged_state = match &shown {
+            Shown::Merged { content, .. } => read(Snapshot {
+                content,
+                ..pushed.snapshot()
+            }),
+            _ => None,
+        };
+        let shown_state = match &shown {
+            Shown::Current => None,
+            Shown::Pushed => pushed_state.as_ref(),
+            Shown::Merged { .. } => merged_state.as_ref(),
+        };
+        let is_shown = |version: &StoredVersion| {
+            version.place != Place::WHOLE_ITEM
+                && shown_state
+                    .is_some_and(|state| state.content_at(&version.place) == version.content)
+        };
+        let (closed, open): (Vec<_>, Vec<_>) = versions
+            .iter()
+            .filter(|version| !version.is_resolved)
+            .partition(|version| is_decided(version) || is_replaced(version) || is_shown(version));
+        let outcome = match shown {
+            _ if !disputes.is_empty() => PushOutcome::Conflict,
+            Shown::Pushed => PushOutcome::Accepted,
+            _ => PushOutcome::Merged,
+        };
+        let open: HashSet<_> = open
+            .into_iter()
+            .filter(|version| version.encoding == pushed.encoding)
+            .map(|version| (&version.place, &version.content))
+            .collect();
+        let current = current.as_ref().map(StoredState::snapshot);
+        Self {
+            outcome,
+            is_merged: !matches!(shown, Shown::Current) || current == Some(pushed.snapshot()),
+            drops_current,
+            shown,
+            closed_version_ids: closed.into_iter().map(|version| version.id).collect(),
+            new_versions: disputes
+                .into_iter()
+                .filter(|dispute| !open.contains(&(&dispute.place, &dispute.hidden_content)))
+                .collect(),
+        }
+    }
+}
+
+fn milliseconds_since_epoch() -> i64 {
+    let since_epoch = SystemTime::now().duration_since(UNIX_EPOCH);
+    since_epoch.map_or(0, |duration| {
+        i64::try_from(duration.as_millis()).unwrap_or(i64::MAX)
+    })
+}
+
+#[derive(FromRow)]
+struct StoredState {
+    encoding: String,
+    content: String,
+    deleted: bool,
+    merged: bool,
+}
+
+impl StoredState {
+    fn snapshot(&self) -> Snapshot<'_> {
+        Snapshot {
+            encoding: &self.encoding,
+            content: &self.content,
+            deleted: self.deleted,
+        }
+    }
+}
+
+async fn stored_state(
+    transaction: &mut Transaction<'static, Postgres>,
+    revision_id: Option<Uuid>,
+) -> Result<Option<StoredState>, DatabaseError> {
+    Ok(sqlx::query_as(
+        "SELECT encoding, content, deleted, merged FROM core.revisions WHERE id = $1",
+    )
+    .bind(revision_id)
+    .fetch_optional(&mut **transaction)
+    .await?)
+}
+
+#[derive(FromRow)]
+struct StoredVersion {
+    id: Uuid,
+    #[sqlx(flatten)]
+    place: Place,
+    encoding: String,
+    content: Option<String>,
+    revision_id: Uuid,
+    is_resolved: bool,
+    /// Of its Revision.
+    is_merged: bool,
+}
+
+/// The open ones, and the ones on which the User decided.
+async fn conflict_versions(
+    transaction: &mut Transaction<'static, Postgres>,
+    pushed: &PushedRevision,
+) -> Result<Vec<StoredVersion>, DatabaseError> {
+    let decided: Vec<Uuid> = pushed.resolves.iter().copied().collect();
+    Ok(sqlx::query_as(
+        "SELECT versions.id, entry_id, field, encoding, versions.content, revision_id,
+                resolved_by_revision_id IS NOT NULL AS is_resolved,
+                merged AS is_merged
+           FROM core.conflict_versions AS versions JOIN core.revisions ON revisions.id = revision_id
+          WHERE versions.item_id = $1 AND (resolved_by_revision_id IS NULL OR versions.id = ANY($2))",
+    )
+    .bind(pushed.item_id)
+    .bind(decided)
+    .fetch_all(&mut **transaction)
+    .await?)
+}
+
+async fn update_conflicts(
+    transaction: &mut Transaction<'static, Postgres>,
+    pushed: &PushedRevision,
+    current_revision_id: Option<Uuid>,
+    changes: &ItemChanges,
+) -> Result<(), DatabaseError> {
+    sqlx::query(
+        "UPDATE core.conflict_versions SET resolved_by_revision_id = $2 WHERE id = ANY($1)",
+    )
+    .bind(&changes.closed_version_ids)
+    .bind(pushed.id)
+    .execute(&mut **transaction)
+    .await?;
+    // The pushed Revision still has what its parent has at these places.
+    if !matches!(changes.shown, Shown::Current) {
+        sqlx::query(
+            "UPDATE core.conflict_versions SET revision_id = $1
+              WHERE item_id = $2 AND revision_id = $3 AND resolved_by_revision_id IS NULL",
+        )
+        .bind(pushed.id)
+        .bind(pushed.item_id)
+        .bind(pushed.parent_id)
+        .execute(&mut **transaction)
+        .await?;
+    }
+    let versions = || changes.new_versions.iter();
+    let entry_ids: Vec<_> = versions()
+        .map(|version| version.place.entry_id.as_deref())
+        .collect();
+    let fields: Vec<_> = versions()
+        .map(|version| version.place.field.as_deref())
+        .collect();
+    let contents: Vec<_> = versions()
+        .map(|version| version.hidden_content.as_deref())
+        .collect();
+    let revision_ids: Vec<_> = versions()
+        .map(|version| match version.hidden_side {
+            Side::Current => current_revision_id,
+            Side::Pushed => Some(pushed.id),
+        })
+        .collect();
+    sqlx::query(
+        "INSERT INTO core.conflict_versions (item_id, entry_id, field, content, revision_id)
+         SELECT $1, * FROM unnest($2::text[], $3::text[], $4::text[], $5::uuid[])",
+    )
+    .bind(pushed.item_id)
+    .bind(entry_ids)
+    .bind(fields)
+    .bind(contents)
+    .bind(revision_ids)
+    .execute(&mut **transaction)
+    .await?;
+    Ok(())
 }
 
 async fn next_change_number(
@@ -262,25 +582,6 @@ async fn item_of_revision(
             .fetch_optional(&mut **transaction)
             .await?,
     )
-}
-
-/// The outcome of a Revision that the Core already has: a device asks again if it missed the answer.
-async fn stored_outcome(
-    transaction: &mut Transaction<'static, Postgres>,
-    revision_id: Uuid,
-) -> Result<PushOutcome, DatabaseError> {
-    let is_in_conflict: bool = sqlx::query_scalar(
-        "SELECT EXISTS (SELECT FROM core.conflict_versions WHERE revision_id = $1)
-            AND NOT EXISTS (SELECT FROM core.items WHERE current_revision_id = $1)",
-    )
-    .bind(revision_id)
-    .fetch_one(&mut **transaction)
-    .await?;
-    Ok(if is_in_conflict {
-        PushOutcome::Conflict
-    } else {
-        PushOutcome::Accepted
-    })
 }
 
 /// `false` if the ID is taken.
@@ -310,10 +611,11 @@ async fn insert_revision(
     transaction: &mut Transaction<'static, Postgres>,
     session: VerifiedSession,
     pushed: &PushedRevision,
+    changes: &ItemChanges,
 ) -> Result<bool, DatabaseError> {
     let inserted = sqlx::query(
-        "INSERT INTO core.revisions (id, item_id, parent_id, encoding, content, deleted, author_id)
-         VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (id) DO NOTHING",
+        "INSERT INTO core.revisions (id, item_id, parent_id, encoding, content, deleted, outcome, merged, author_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) ON CONFLICT (id) DO NOTHING",
     )
     .bind(pushed.id)
     .bind(pushed.item_id)
@@ -321,65 +623,12 @@ async fn insert_revision(
     .bind(&pushed.encoding)
     .bind(&pushed.content)
     .bind(pushed.deleted)
+    .bind(changes.outcome)
+    .bind(changes.is_merged)
     .bind(session.user_id().0)
     .execute(&mut **transaction)
     .await?;
     Ok(inserted.rows_affected() > 0)
-}
-
-/// A Revision contains what its parent says, so it takes the place of the parent in an open Conflict.
-async fn replace_parent_in_conflict(
-    transaction: &mut Transaction<'static, Postgres>,
-    pushed: &PushedRevision,
-) -> Result<bool, DatabaseError> {
-    let replaced =
-        sqlx::query("UPDATE core.conflict_versions SET revision_id = $1 WHERE revision_id = $2")
-            .bind(pushed.id)
-            .bind(pushed.parent_id)
-            .execute(&mut **transaction)
-            .await?;
-    Ok(replaced.rows_affected() > 0)
-}
-
-async fn add_to_conflict(
-    transaction: &mut Transaction<'static, Postgres>,
-    pushed: &PushedRevision,
-    current_revision_id: Uuid,
-) -> Result<(), DatabaseError> {
-    if replace_parent_in_conflict(transaction, pushed).await? {
-        return Ok(());
-    }
-    let open_conflict_id: Option<Uuid> =
-        sqlx::query_scalar("SELECT id FROM core.conflicts WHERE item_id = $1")
-            .bind(pushed.item_id)
-            .fetch_optional(&mut **transaction)
-            .await?;
-    let conflict_id = match open_conflict_id {
-        Some(conflict_id) => conflict_id,
-        None => {
-            let conflict_id =
-                sqlx::query_scalar("INSERT INTO core.conflicts (item_id) VALUES ($1) RETURNING id")
-                    .bind(pushed.item_id)
-                    .fetch_one(&mut **transaction)
-                    .await?;
-            insert_conflict_version(transaction, conflict_id, current_revision_id).await?;
-            conflict_id
-        }
-    };
-    insert_conflict_version(transaction, conflict_id, pushed.id).await
-}
-
-async fn insert_conflict_version(
-    transaction: &mut Transaction<'static, Postgres>,
-    conflict_id: Uuid,
-    revision_id: Uuid,
-) -> Result<(), DatabaseError> {
-    sqlx::query("INSERT INTO core.conflict_versions (conflict_id, revision_id) VALUES ($1, $2)")
-        .bind(conflict_id)
-        .bind(revision_id)
-        .execute(&mut **transaction)
-        .await?;
-    Ok(())
 }
 
 #[derive(FromRow)]
@@ -395,9 +644,10 @@ struct ItemRow {
 #[derive(FromRow)]
 struct ConflictVersionRow {
     item_id: Uuid,
-    conflict_id: Uuid,
     #[sqlx(flatten)]
-    revision: Revision,
+    place: Place,
+    #[sqlx(flatten)]
+    version: ConflictVersion,
 }
 
 /// A page of the Items that changed after the number `since`.
@@ -426,17 +676,14 @@ pub async fn changes(
            SELECT * FROM core.items WHERE change_number > $1 ORDER BY change_number LIMIT $2
          ), sized AS (
            SELECT changed.*, octet_length(revisions.content) + coalesce((
-                    SELECT sum(octet_length(versions.content))
-                      FROM core.conflicts
-                      JOIN core.conflict_versions ON conflict_versions.conflict_id = conflicts.id
-                      JOIN core.revisions AS versions ON versions.id = conflict_versions.revision_id
-                     WHERE conflicts.item_id = changed.id), 0) AS bytes
+                    SELECT sum(octet_length(content)) FROM core.conflict_versions
+                     WHERE item_id = changed.id AND resolved_by_revision_id IS NULL), 0) AS bytes
              FROM changed JOIN core.revisions ON revisions.id = changed.current_revision_id
          ), page AS (
            SELECT *, sum(bytes) OVER (ORDER BY change_number) - bytes AS bytes_before FROM sized
          )
-         SELECT page.id AS item_id, module, item_type, change_number, revisions.id, parent_id, encoding, content,
-                deleted, to_char(created_at AT TIME ZONE 'UTC', $4) AS created_at
+         SELECT page.id AS item_id, module, item_type, change_number, revisions.id, parent_id, merged_parent_id,
+                encoding, content, deleted, to_char(created_at AT TIME ZONE 'UTC', $4) AS created_at
            FROM page JOIN core.revisions ON revisions.id = page.current_revision_id
           WHERE bytes_before < $3
           ORDER BY change_number",
@@ -478,28 +725,32 @@ async fn open_conflicts(
     item_ids: &[Uuid],
 ) -> Result<HashMap<Uuid, Vec<Conflict>>, DatabaseError> {
     let rows: Vec<ConflictVersionRow> = sqlx::query_as(
-        "SELECT conflicts.item_id, conflict_id, revisions.id, parent_id, encoding, content, deleted,
+        "SELECT conflict_versions.item_id, entry_id, field, conflict_versions.id, encoding, conflict_versions.content,
                 to_char(created_at AT TIME ZONE 'UTC', $2) AS created_at
-           FROM core.conflicts
-           JOIN core.conflict_versions ON conflict_versions.conflict_id = conflicts.id
-           JOIN core.revisions ON revisions.id = conflict_versions.revision_id
-          WHERE conflicts.item_id = ANY($1)
-          ORDER BY conflict_id, position",
+           FROM core.conflict_versions JOIN core.revisions ON revisions.id = conflict_versions.revision_id
+          WHERE conflict_versions.item_id = ANY($1) AND resolved_by_revision_id IS NULL
+          ORDER BY conflict_versions.item_id, entry_id, field, position",
     )
     .bind(item_ids)
     .bind(TIMESTAMP_FORMAT)
     .fetch_all(&mut **transaction)
     .await?;
     let mut conflicts: HashMap<Uuid, Vec<Conflict>> = HashMap::new();
-    for row in rows {
-        let of_item = conflicts.entry(row.item_id).or_default();
+    for ConflictVersionRow {
+        item_id,
+        place: Place { entry_id, field },
+        version,
+    } in rows
+    {
+        let of_item = conflicts.entry(item_id).or_default();
         match of_item.last_mut() {
-            Some(conflict) if conflict.id == row.conflict_id => {
-                conflict.versions.push(row.revision)
+            Some(conflict) if (&conflict.entry_id, &conflict.field) == (&entry_id, &field) => {
+                conflict.versions.push(version);
             }
             _ => of_item.push(Conflict {
-                id: row.conflict_id,
-                versions: vec![row.revision],
+                entry_id,
+                field,
+                versions: vec![version],
             }),
         }
     }

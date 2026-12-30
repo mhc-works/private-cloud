@@ -131,7 +131,7 @@ A complete state of an Item at a point in time, with a reference to its predeces
 _Avoid_: Version, Diff, Snapshot
 
 **Volatile Field**:
-A field of an Item whose latest state wins without a Conflict, because asking the User would be pointless (e.g. the check mark of a Shopping List entry). The Module declares which fields these are.
+A field of an Item without Conflicts, because asking the User would be pointless (e.g. the check mark of a Shopping List entry). The state that the User made last wins, not the one that arrived last; a time in the future counts as the time of the arrival. The Module declares which fields these are.
 _Avoid_: Status, Flag
 
 **Attachment**:
@@ -143,7 +143,7 @@ Where a deleted Item lies with its Revisions until the period set in the Module 
 _Avoid_: Recycle Bin, Archive
 
 **Conflict**:
-Two devices changed the same part of an Item differently, or one deleted what the other edited. Both versions are kept until the User decides; changes to different parts are merged without a Conflict.
+Two devices changed the same part of an Item differently, or one deleted what the other edited. All versions are kept until the User decides; changes to different parts are merged without a Conflict. If the Core cannot read or merge the content, the part is the whole Item.
 _Avoid_: Sync Error, Collision
 
 **Link**:

@@ -7,6 +7,8 @@ mod contract;
 mod database;
 mod http;
 mod logs;
+mod merge;
+mod merge_random;
 mod postgres;
 mod recovery;
 mod sessions;

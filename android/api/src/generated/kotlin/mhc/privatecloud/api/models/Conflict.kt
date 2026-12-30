@@ -15,28 +15,34 @@
 
 package mhc.privatecloud.api.models
 
-import mhc.privatecloud.api.models.Revision
+import mhc.privatecloud.api.models.ConflictVersion
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Contextual
 
 /**
- * Versions of the whole Item between which the User decides.
+ * A place at which the User decides between what the current Revision has there and the other versions.
  *
- * @param id 
- * @param versions At least two, in the order in which the Core received them.
+ * @param entryId The entry of the place; `null` for a field of the Item and for the whole Item.
+ * @param `field` The field of the place; `null` for the whole entry and for the whole Item.
+ * @param versions What the current Revision does not show, at least one, in the order in which the Core received them.
  */
 @Serializable
 
 data class Conflict (
 
-    @Contextual @SerialName(value = "id")
-    val id: java.util.UUID,
+    /* The entry of the place; `null` for a field of the Item and for the whole Item. */
+    @SerialName(value = "entry_id")
+    val entryId: kotlin.String?,
 
-    /* At least two, in the order in which the Core received them. */
+    /* The field of the place; `null` for the whole entry and for the whole Item. */
+    @SerialName(value = "field")
+    val `field`: kotlin.String?,
+
+    /* What the current Revision does not show, at least one, in the order in which the Core received them. */
     @SerialName(value = "versions")
-    val versions: kotlin.collections.List<Revision>
+    val versions: kotlin.collections.List<ConflictVersion>
 
 ) {
 
