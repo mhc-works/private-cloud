@@ -11,8 +11,13 @@ sealed interface Page {
         override val area = Area.TODAY
     }
 
-    /** The devices, the Session and the state of the Core. */
+    /** The User, the devices, the Session and the state of the Core. */
     data object Account : Page {
+        override val area = Area.TODAY
+    }
+
+    /** Only for the Admin. */
+    data object Backup : Page {
         override val area = Area.TODAY
     }
 
@@ -55,7 +60,7 @@ data class Navigation(val history: List<Page> = listOf(Page.Today)) {
 
     companion object {
         private const val CHECKLIST_PREFIX = "checklist:"
-        private val PAGES_WITHOUT_ID = listOf(Page.Today, Page.Account, Page.AllChecklists)
+        private val PAGES_WITHOUT_ID = listOf(Page.Today, Page.Account, Page.Backup, Page.AllChecklists)
 
         private fun startOf(area: Area) = when (area) {
             Area.TODAY -> Page.Today

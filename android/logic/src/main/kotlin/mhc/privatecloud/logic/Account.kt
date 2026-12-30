@@ -3,14 +3,15 @@ package mhc.privatecloud.logic
 import kotlinx.coroutines.CancellationException
 import mhc.privatecloud.api.apis.DefaultApi
 import mhc.privatecloud.api.models.ErrorCode
+import mhc.privatecloud.api.models.UserRole
 import java.net.HttpURLConnection.HTTP_UNAUTHORIZED
 import java.time.OffsetDateTime
 
 /** A device on which the User has a Session. `name` is `null` if the device gave none; `isCurrent`: this device. */
 data class Device(val id: String, val name: String?, val lastUsedAt: OffsetDateTime, val isCurrent: Boolean)
 
-/** Who is signed in, and on which devices. */
-data class Overview(val userName: String, val devices: List<Device>)
+/** Who is signed in, and on which devices. `isAdmin` only shows the page "Backup"; the Core checks the role again. */
+data class Overview(val userName: String, val isAdmin: Boolean, val devices: List<Device>)
 
 /** Result of a request with the Session of this device. */
 sealed interface AccountResult<out T> {
@@ -30,6 +31,7 @@ class Account(private val core: CoreConnection, private val sessions: SessionSto
         is AccountResult.Ok -> request { api ->
             Overview(
                 userName = user.value.name,
+                isAdmin = user.value.role == UserRole.ADMIN,
                 devices = api.listSessions().map { Device(it.id, it.deviceName, it.lastUsedAt, it.isCurrent) },
             )
         }
@@ -63,10 +65,12 @@ class Account(private val core: CoreConnection, private val sessions: SessionSto
         }
     }
 
-    private suspend fun <T> request(call: (DefaultApi) -> T): AccountResult<T> {
-        val token = sessions.read() ?: return AccountResult.SessionEnded
-        return core.requestWithSession(token, sessions, call)
-    }
+    private suspend fun <T> request(call: (DefaultApi) -> T): AccountResult<T> = core.requestWithSession(sessions, call)
+}
+
+internal suspend fun <T> CoreConnection.requestWithSession(sessions: SessionStore, call: (DefaultApi) -> T): AccountResult<T> {
+    val token = sessions.read() ?: return AccountResult.SessionEnded
+    return requestWithSession(token, sessions, call)
 }
 
 /**

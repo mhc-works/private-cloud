@@ -21,6 +21,7 @@ class HomeFlowTest {
     private val failure = Failure.Unreachable(TEST_ADDRESS)
     private val overview = Overview(
         userName = "Alex",
+        isAdmin = true,
         devices = listOf(Device("s-1", "Pixel", OffsetDateTime.parse("2026-11-14T09:30:00Z"), isCurrent = true)),
     )
 

@@ -245,11 +245,11 @@ A begun Setup or recovery lives only in the memory of the Core, for five minutes
 
 ## Backup
 
-The service `core_backup` backs up the whole database, encrypted with restic (ADR 0018). The Admin turns it on in the Superapp and sets the time, how long Backups are kept, and the targets there. The defaults: every night at 1 o'clock UTC until the Admin sets another time zone, kept for 7 days, 4 weeks and 6 months. All Backups of the last 7 days stay, whatever the settings say. The service makes up for a missed run as soon as it runs again. Once a week it restores the newest Backup from the disk for a trial, once a month the one from the provider.
+The service `core_backup` backs up the whole database, encrypted with restic (ADR 0018). The Admin turns it on in the Superapp and sets the time, how long Backups are kept, and the targets there. The defaults: every night at 1 o'clock in the time zone of the device that turns it on, kept for 7 days, 4 weeks and 6 months. All Backups of the last 7 days stay, whatever the settings say. The service makes up for a missed run as soon as it runs again. Once a week it restores the newest Backup from the disk for a trial, once a month the one from the provider.
 
 **Keep the password of the Backup and the access to the provider in the password manager.** The Superapp shows the password only once. Without it nobody can read the Backups, and there is no way to reset it.
 
-Until the page in the Superapp exists (#31), only the API can turn on the Backup. You can prepare the targets already.
+The page "Backup" in the Android App turns it on: Today › Account › Backup, only for the Admin. It creates the password, takes the targets and shows the state of each one. Every change needs the passkey. Prepare the targets first:
 
 ### USB disk
 

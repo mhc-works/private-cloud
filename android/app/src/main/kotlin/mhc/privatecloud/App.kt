@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import mhc.privatecloud.logic.Account
+import mhc.privatecloud.logic.BackupControl
 import mhc.privatecloud.logic.Checklists
 import mhc.privatecloud.logic.CoreAddress
 import mhc.privatecloud.logic.HomeFlow
@@ -52,6 +53,7 @@ class AppActions(
     val scope: CoroutineScope,
     val passkeyAccess: (CoreAddress) -> PasskeyAccess,
     val account: (CoreAddress) -> Account,
+    val backup: (CoreAddress) -> BackupControl,
 ) {
     fun signOut(viewState: MutableState<HomeView>, address: CoreAddress) {
         scope.launch {
@@ -90,7 +92,13 @@ fun App(app: AppActions) {
     }
     val areItemsOpen by remember { app.items.areOpenIn(app.sessions) }.collectAsState(initial = null)
     when (areItemsOpen) {
-        true -> Areas(app, status, waitingCount, account = { AccountScreen(viewState, app, address, waitingCount) })
+        true -> Areas(
+            app,
+            status,
+            waitingCount,
+            account = { onOpenBackup -> AccountScreen(viewState, app, address, waitingCount, onOpenBackup) },
+            backup = { BackupScreen(app, address, status.hasNetwork) },
+        )
         false -> OwnerCheckScreen(app, view, status, onSignOut = { app.signOut(viewState, address) })
         null -> Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {} // some milliseconds
     }

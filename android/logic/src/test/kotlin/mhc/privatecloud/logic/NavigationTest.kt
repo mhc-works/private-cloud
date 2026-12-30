@@ -49,7 +49,7 @@ class NavigationTest {
 
     @Test
     fun `the history survives a restart of the Activity`() {
-        val navigation = start.open(Page.Account).openArea(Area.CHECKLISTS).open(trip)
+        val navigation = start.open(Page.Account).open(Page.Backup).openArea(Area.CHECKLISTS).open(trip)
 
         assertEquals(navigation, Navigation.restore(navigation.save()))
         assertEquals(start, Navigation.restore(listOf("unknown")))

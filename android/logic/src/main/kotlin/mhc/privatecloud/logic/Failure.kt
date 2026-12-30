@@ -57,6 +57,15 @@ sealed interface Failure {
     /** The Core completed the operation, but the keystore of the device did not store the Session. */
     data class SessionNotStored(val purpose: PasskeyPurpose) : Failure
 
+    /** The Backup would be on without a target. */
+    data object BackupTargetMissing : Failure
+
+    /** The Admin confirmed the password of the Backup too late, or another one replaced it. */
+    data object BackupPasswordExpired : Failure
+
+    /** The Core cannot plan the Backup in the time zone of this device. */
+    data class UnknownTimeZone(val timeZone: String) : Failure
+
     /** Signed out, ended on another device, or expired. */
     data object SessionEnded : Failure
 
