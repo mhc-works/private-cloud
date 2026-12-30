@@ -38,20 +38,29 @@ class ItemDatabaseTest {
         connection.execSQL(
             "INSERT INTO queued_revisions (id, itemId, encoding, content, deleted, isSending) VALUES ('r', 'i', 'json', '{}', 0, 0)",
         )
+        connection.execSQL(
+            """INSERT INTO items (id, module, itemType, revisionId, encoding, content, deleted, editedAt, hasConflict)
+               VALUES ('i', 'checklists', 'checklist', 'p', 'json', '{}', 0, 5, 1)""",
+        )
         connection.execSQL("PRAGMA user_version = 1")
         connection.close()
     }
 
     @Test
-    fun `an update from version 1 keeps the owner and the queue`() = runBlocking {
+    fun `an update from version 1 keeps the owner, the Items and the queue`() = runBlocking {
         val databaseFile = File(directory, "items.db")
         createFirstVersion(databaseFile)
 
         val database = fileDatabase(databaseFile)
         val owner = checkNotNull(database.items().owner())
-        assertEquals(7, owner.lastChange)
+        assertEquals(0, owner.lastChange, "the next Sync fetches the versions of the open Conflicts")
         assertNull(owner.dataState)
-        assertEquals("r", database.items().queueOf("i").single().id)
+        val queued = database.items().queueOf("i").single()
+        assertEquals("r" to "", queued.id to queued.resolves)
+        assertEquals(
+            LocalItem("i", "checklists", "checklist", "p", "json", "{}", deleted = false, editedAt = 5),
+            database.items().item("i"),
+        )
         database.close()
     }
 }

@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import mhc.privatecloud.api.apis.DefaultApi
@@ -33,10 +34,15 @@ sealed interface SyncResult {
     val isWorthRepeating get() = this is Failed && failure != Failure.ChangeRejected
 }
 
-/** `result` is that of the last Sync, or `null` before the first. */
-data class SyncStatus(val isRunning: Boolean = false, val result: SyncResult? = null) {
+/** `result` is that of the last Sync, or `null` before the first. `hasNetwork` is what the device says, for the open App. */
+data class SyncStatus(val isRunning: Boolean = false, val result: SyncResult? = null, val hasNetwork: Boolean = true) {
     /** The state in one word. A running Sync does not change it, so that it does not flicker each time the App opens. */
-    fun summary(waitingCount: Int): SyncSummary = when (result) {
+    fun summary(waitingCount: Int): SyncSummary {
+        val summary = resultSummary(waitingCount)
+        return if (hasNetwork || summary == SyncSummary.PROBLEM) summary else SyncSummary.OFFLINE
+    }
+
+    private fun resultSummary(waitingCount: Int): SyncSummary = when (result) {
         is SyncResult.Failed -> when {
             result.failure is Failure.Unreachable || result.failure is Failure.TimedOut -> SyncSummary.OFFLINE
             result.failure.isTemporary -> SyncSummary.WAITING
@@ -82,6 +88,9 @@ class Sync(
     private val mutableStatus = MutableStateFlow(SyncStatus())
     val status: StateFlow<SyncStatus> = mutableStatus.asStateFlow()
 
+    /** The device lost its last network or has one again. */
+    fun networkChanged(isAvailable: Boolean) = mutableStatus.update { it.copy(hasNetwork = isAvailable) }
+
     /** Asks for a Sync. Several requests shortly after each other start one. */
     fun request() {
         requests.trySend(Unit)
@@ -103,16 +112,17 @@ class Sync(
     }
 
     suspend fun run(): SyncResult = oneAtATime.withLock {
-        mutableStatus.value = status.value.copy(isRunning = true)
+        mutableStatus.update { it.copy(isRunning = true) }
         val result = try {
             exchange()
         } catch (e: CancellationException) {
-            mutableStatus.value = status.value.copy(isRunning = false)
+            mutableStatus.update { it.copy(isRunning = false) }
             throw e
         } catch (e: RuntimeException) { // for example, the storage is full; SQLite has another exception on the JVM than on Android
             SyncResult.Failed(Failure.StorageFailed)
         }
-        mutableStatus.value = SyncStatus(result = result)
+        // After a success there is a network, also if the device has not reported it yet.
+        mutableStatus.update { SyncStatus(result = result, hasNetwork = it.hasNetwork || result == SyncResult.Done) }
         result
     }
 

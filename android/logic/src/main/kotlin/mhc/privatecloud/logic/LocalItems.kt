@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import mhc.privatecloud.api.models.Changes
+import mhc.privatecloud.api.models.Conflict
 import mhc.privatecloud.api.models.PushOutcome
 import mhc.privatecloud.api.models.PushResult
 import mhc.privatecloud.api.models.PushedRevision
@@ -46,22 +47,36 @@ class LocalItems(private val database: ItemDatabase, internal val now: () -> Lon
         id
     }
 
-    /** Changes the current state of an Item; `null` from [change] leaves it as it is. */
-    internal suspend fun change(id: String, change: (LocalItem) -> LocalItem?) = transaction {
+    /**
+     * Changes the current state of an Item; `null` from [change] leaves it as it is. With [decidedVersionIds] the new state
+     * is what the User decided on these Conflict versions, also if it is the old one.
+     */
+    internal suspend fun change(
+        id: String,
+        decidedVersionIds: Set<String> = emptySet(),
+        change: (LocalItem, List<LocalConflictVersion>) -> LocalItem?,
+    ) = transaction {
         val item = dao.item(id) ?: return@transaction
-        val changed = change(item)
-        if (changed != null && changed != item) saveAndQueue(changed.copy(editedAt = now()))
+        val changed = change(item, dao.conflictVersionsOf(id)) ?: return@transaction
+        if (changed == item && decidedVersionIds.isEmpty()) return@transaction
+        saveAndQueue(changed.copy(editedAt = now()), decidedVersionIds)
+        for (versionId in decidedVersionIds) dao.removeConflictVersion(versionId)
     }
 
     /** Changes that were never sent become one Revision. */
-    private suspend fun saveAndQueue(item: LocalItem) {
+    private suspend fun saveAndQueue(item: LocalItem, decidedVersionIds: Set<String> = emptySet()) {
         dao.putItem(item)
         val last = dao.queueOf(item.id).lastOrNull()
         dao.putQueued(
             if (last == null || last.isSending) {
-                item.asRevision(id = UUID.randomUUID().toString(), parentId = last?.id ?: item.revisionId)
+                item.asRevision(id = UUID.randomUUID().toString(), parentId = last?.id ?: item.revisionId, decidedVersionIds)
             } else {
-                last.copy(encoding = item.encoding, content = item.content, deleted = item.deleted)
+                last.copy(
+                    encoding = item.encoding,
+                    content = item.content,
+                    deleted = item.deleted,
+                    resolves = joinIds(last.resolvedIds() + decidedVersionIds),
+                )
             },
         )
     }
@@ -108,6 +123,7 @@ class LocalItems(private val database: ItemDatabase, internal val now: () -> Lon
 
     private suspend fun deleteRows() {
         dao.deleteQueue()
+        dao.deleteConflictVersions()
         dao.deleteItems()
         dao.deleteOwner()
     }
@@ -121,7 +137,7 @@ class LocalItems(private val database: ItemDatabase, internal val now: () -> Lon
         var bytes = 0
         val queue = dao.queueAfter(after, MAXIMUM_REVISIONS_PER_PUSH)
         val batch = queue.filterIndexed { index, revision ->
-            bytes += revision.content.toByteArray().size
+            bytes += revision.content.toByteArray().size + revision.resolves.length
             index == 0 || bytes <= MAXIMUM_PUSH_CONTENT_BYTES
         }
         val revisions = batch.mapNotNull { revision ->
@@ -149,8 +165,9 @@ class LocalItems(private val database: ItemDatabase, internal val now: () -> Lon
                 rejections += result.rejection
                 // The Core did not store the Revision, so it may change again.
                 val parentId = if (result.rejection == Rejection.UNKNOWN_PARENT) null else revision.parentId
+                val decidedVersionIds = dao.queueOf(item.id).flatMap { it.resolvedIds() }.toSet()
                 dao.removeQueueOf(item.id)
-                dao.enqueue(item.asRevision(revision.id, parentId).copy(number = revision.number))
+                dao.enqueue(item.asRevision(revision.id, parentId, decidedVersionIds).copy(number = revision.number))
             }
         }
         rejections
@@ -192,9 +209,10 @@ class LocalItems(private val database: ItemDatabase, internal val now: () -> Lon
                     content = revision.content,
                     deleted = revision.deleted,
                     editedAt = revision.createdAt.toInstant().toEpochMilli(),
-                    hasConflict = changed.conflicts.isNotEmpty(),
                 ),
             )
+            dao.removeConflictVersionsOf(id)
+            dao.addConflictVersions(changed.conflicts.flatMap { it.toLocalVersions(id) })
         }
         dao.putOwner(owner.copy(lastChange = page.lastChange, dataState = page.dataState.toString()))
     }
@@ -209,11 +227,36 @@ class LocalItems(private val database: ItemDatabase, internal val now: () -> Lon
     private companion object {
         const val MAXIMUM_REVISIONS_PER_PUSH = 100
 
+        /** In `QueuedRevision.resolves`. */
+        const val ID_SEPARATOR = " "
+
         /** The Core takes 1 MB. The JSON around a content can double its size, and a slow network must send it in time. */
         const val MAXIMUM_PUSH_CONTENT_BYTES = MAXIMUM_CONTENT_BYTES
 
-        fun LocalItem.asRevision(id: String, parentId: String?) =
-            QueuedRevision(id = id, itemId = this.id, parentId = parentId, encoding = encoding, content = content, deleted = deleted)
+        fun LocalItem.asRevision(id: String, parentId: String?, decidedVersionIds: Set<String> = emptySet()) = QueuedRevision(
+            id = id,
+            itemId = this.id,
+            parentId = parentId,
+            encoding = encoding,
+            content = content,
+            deleted = deleted,
+            resolves = joinIds(decidedVersionIds),
+        )
+
+        fun joinIds(ids: Set<String>) = ids.joinToString(ID_SEPARATOR)
+
+        fun QueuedRevision.resolvedIds() = resolves.split(ID_SEPARATOR).filterTo(mutableSetOf()) { it.isNotEmpty() }
+
+        fun Conflict.toLocalVersions(itemId: String) = versions.map {
+            LocalConflictVersion(
+                id = it.id.toString(),
+                itemId = itemId,
+                entryId = entryId,
+                field = field,
+                encoding = it.encoding,
+                content = it.content,
+            )
+        }
 
         fun QueuedRevision.toPushedRevision(item: LocalItem) = PushedRevision(
             id = UUID.fromString(id),
@@ -224,7 +267,8 @@ class LocalItems(private val database: ItemDatabase, internal val now: () -> Lon
             encoding = encoding,
             content = content,
             deleted = deleted,
-            resolves = emptySet(), // the client would send `null`, which the Core refuses
+            // Never `null`, which the Core refuses.
+            resolves = resolvedIds().mapTo(mutableSetOf(), UUID::fromString),
         )
     }
 }

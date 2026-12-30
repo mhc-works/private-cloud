@@ -93,9 +93,9 @@
     <string name="checklist_new">New checklist</string>
     <string name="checklist_title">Title</string>
     <string name="checklist_progress">%1$d of %2$d checked</string>
-    <string name="checklist_waiting">Waiting for the sync</string>
-    <string name="checklist_conflict">Changed differently on two devices. The Core keeps all versions; this App cannot let you choose yet.</string>
-    <string name="checklist_conflict_short">Changed differently on two devices</string>
+    <string name="item_synced">Synced</string>
+    <string name="item_waiting">Waiting for the sync</string>
+    <string name="item_conflict">Changed differently on two devices</string>
     <string name="checklist_unreadable">This checklist needs a newer version of the App.</string>
     <string name="checklist_missing">This checklist does not exist any more.</string>
     <string name="checklist_no_entries">No entries yet.</string>
@@ -109,6 +109,21 @@
     <string name="checklist_delete">Delete checklist</string>
     <string name="checklist_delete_question">Delete “%1$s” on all your devices?</string>
     <string name="checklist_delete_unreadable_question">Delete this checklist on all your devices?</string>
+    <string name="checklist_delete_versions">All versions still to be decided on are deleted too.</string>
+    <string name="conflict_which_title">Which title is right?</string>
+    <string name="conflict_which_text">Which text is right?</string>
+    <string name="conflict_which_version">Which version is right?</string>
+    <string name="conflict_keep_or_delete">Keep or delete?</string>
+    <!-- %1$s is the text of the entry. -->
+    <string name="conflict_entry_deleted">One device deleted “%1$s”, another one changed it.</string>
+    <string name="conflict_checklist_deleted">One device deleted this checklist, another one changed it.</string>
+    <string name="conflict_unreadable">You need a newer version of the App to decide. Until then all versions are kept.</string>
+    <!-- %1$s is the text of an entry. -->
+    <string name="conflict_checked">%1$s (checked)</string>
+    <string name="conflict_keep">Keep</string>
+    <string name="conflict_keep_all">Keep all as entries</string>
+    <string name="conflict_apply">Apply</string>
+    <string name="conflict_later">Later</string>
     <string name="entry_new">New entry</string>
     <string name="entry_add">Add</string>
     <string name="entry_edit">Edit entry</string>
@@ -117,6 +132,7 @@
     <string name="entry_edit_named">Edit %1$s</string>
     <string name="entry_move_up">Move %1$s up</string>
     <string name="entry_move_down">Move %1$s down</string>
+    <string name="entry_conflict">%1$s: changed differently on two devices, decide</string>
     <string name="text_changed_meanwhile">Another device changed this to “%1$s” in the meantime. Save again to replace it.</string>
     <string name="text_too_large">The checklist would become too large.</string>
 

@@ -21,7 +21,14 @@ import kotlin.time.Duration.Companion.minutes
 
 class MainActivity : ComponentActivity() {
     private val connectivity by lazy { getSystemService(ConnectivityManager::class.java) }
-    private val networkReturn = NetworkReturn { (application as PrivateCloudApplication).sync.request() }
+    private val sync get() = (application as PrivateCloudApplication).sync
+    private val networkWatch = NetworkWatch(
+        onReturn = {
+            sync.networkChanged(isAvailable = true)
+            sync.request()
+        },
+        onNoNetwork = { sync.networkChanged(isAvailable = false) },
+    )
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -36,7 +43,7 @@ class MainActivity : ComponentActivity() {
             flow = HomeFlow(application.addresses, sessions, CoreAddress.parse(BuildConfig.CORE_DEFAULT_ADDRESS)),
             sessions = sessions,
             items = items,
-            sync = application.sync,
+            sync = sync,
             checklists = application.checklists,
             scope = application.scope,
             passkeyAccess = { address -> PasskeyAccess(CoreConnection(address), passkeys, sessions, deviceName) },
@@ -45,10 +52,10 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             // Also the Core can be back while the network stays the same, for example after a restart.
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                application.sync.status.collectLatest {
+                sync.status.collectLatest {
                     while (it.result?.isWorthRepeating == true) {
                         delay(RETRY_DELAY)
-                        application.sync.request()
+                        sync.request()
                     }
                 }
             }
@@ -63,12 +70,13 @@ class MainActivity : ComponentActivity() {
     /** Every time the User opens the App. */
     override fun onStart() {
         super.onStart()
-        (application as PrivateCloudApplication).sync.request()
-        connectivity.registerDefaultNetworkCallback(networkReturn)
+        sync.networkChanged(isAvailable = connectivity.activeNetwork != null)
+        sync.request()
+        connectivity.registerDefaultNetworkCallback(networkWatch)
     }
 
     override fun onStop() {
-        connectivity.unregisterNetworkCallback(networkReturn)
+        connectivity.unregisterNetworkCallback(networkWatch)
         WaitingChangesJob.schedule(this)
         super.onStop()
     }

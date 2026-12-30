@@ -19,27 +19,39 @@ import kotlin.time.Duration.Companion.minutes
 /**
  * For the open App: reports a new network, for example after the flight mode or when a VPN starts, and also when Android
  * has found the internet in it. A network without internet counts too, because the Core can be in the home network.
+ * [onNoNetwork]: the last network is gone. Without one at the start Android reports nothing.
  */
-class NetworkReturn(private val onReturn: () -> Unit) : ConnectivityManager.NetworkCallback() {
+class NetworkWatch(private val onReturn: () -> Unit, private val onNoNetwork: () -> Unit) : ConnectivityManager.NetworkCallback() {
     private var lastState: List<Any>? = null
 
     /** Android calls it directly after `onAvailable`, and for every change, for example of the signal strength. */
     override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
+        val transports = PHYSICAL_TRANSPORTS.filter(networkCapabilities::hasTransport)
         val state = listOf(
             network,
             networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED),
             networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_SUSPENDED),
             // A VPN that is always on stays the same network. Only what it runs over comes back.
-            networkCapabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI),
-            networkCapabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR),
+            transports,
         )
         if (state == lastState) return
         lastState = state
-        onReturn()
+        val isVpnOverNothing = networkCapabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN) && transports.isEmpty()
+        if (isVpnOverNothing) onNoNetwork() else onReturn()
     }
 
     override fun onLost(network: Network) {
         lastState = null
+        onNoNetwork()
+    }
+
+    private companion object {
+        val PHYSICAL_TRANSPORTS = listOf(
+            NetworkCapabilities.TRANSPORT_WIFI,
+            NetworkCapabilities.TRANSPORT_CELLULAR,
+            NetworkCapabilities.TRANSPORT_ETHERNET,
+            NetworkCapabilities.TRANSPORT_BLUETOOTH,
+        )
     }
 }
 

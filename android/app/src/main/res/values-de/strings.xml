@@ -86,9 +86,9 @@
     <string name="checklist_new">Neue Checkliste</string>
     <string name="checklist_title">Titel</string>
     <string name="checklist_progress">%1$d von %2$d abgehakt</string>
-    <string name="checklist_waiting">Wartet auf den Abgleich</string>
-    <string name="checklist_conflict">Auf zwei Geräten verschieden geändert. Der Core bewahrt alle Fassungen auf; auswählen kannst du in dieser App noch nicht.</string>
-    <string name="checklist_conflict_short">Auf zwei Geräten verschieden geändert</string>
+    <string name="item_synced">Abgeglichen</string>
+    <string name="item_waiting">Wartet auf den Abgleich</string>
+    <string name="item_conflict">Auf zwei Geräten verschieden geändert</string>
     <string name="checklist_unreadable">Diese Checkliste braucht eine neuere Version der App.</string>
     <string name="checklist_missing">Diese Checkliste gibt es nicht mehr.</string>
     <string name="checklist_no_entries">Noch keine Einträge.</string>
@@ -102,6 +102,19 @@
     <string name="checklist_delete">Checkliste löschen</string>
     <string name="checklist_delete_question">„%1$s“ auf allen deinen Geräten löschen?</string>
     <string name="checklist_delete_unreadable_question">Diese Checkliste auf allen deinen Geräten löschen?</string>
+    <string name="checklist_delete_versions">Alle noch offenen Fassungen werden mit gelöscht.</string>
+    <string name="conflict_which_title">Welcher Titel gilt?</string>
+    <string name="conflict_which_text">Welcher Text gilt?</string>
+    <string name="conflict_which_version">Welche Fassung gilt?</string>
+    <string name="conflict_keep_or_delete">Behalten oder löschen?</string>
+    <string name="conflict_entry_deleted">Ein Gerät hat „%1$s“ gelöscht, ein anderes hat den Eintrag geändert.</string>
+    <string name="conflict_checklist_deleted">Ein Gerät hat diese Checkliste gelöscht, ein anderes hat sie geändert.</string>
+    <string name="conflict_unreadable">Zum Entscheiden brauchst du eine neuere Version der App. Bis dahin bleiben alle Fassungen erhalten.</string>
+    <string name="conflict_checked">%1$s (abgehakt)</string>
+    <string name="conflict_keep">Behalten</string>
+    <string name="conflict_keep_all">Alle als Einträge behalten</string>
+    <string name="conflict_apply">Übernehmen</string>
+    <string name="conflict_later">Später</string>
     <string name="entry_new">Neuer Eintrag</string>
     <string name="entry_add">Hinzufügen</string>
     <string name="entry_edit">Eintrag bearbeiten</string>
@@ -109,6 +122,7 @@
     <string name="entry_edit_named">%1$s bearbeiten</string>
     <string name="entry_move_up">%1$s nach oben</string>
     <string name="entry_move_down">%1$s nach unten</string>
+    <string name="entry_conflict">%1$s: auf zwei Geräten verschieden geändert, entscheiden</string>
     <string name="text_changed_meanwhile">Ein anderes Gerät hat das inzwischen in „%1$s“ geändert. Speichere noch einmal, um es zu ersetzen.</string>
     <string name="text_too_large">Die Checkliste würde zu groß.</string>
 

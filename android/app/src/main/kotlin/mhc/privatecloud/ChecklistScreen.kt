@@ -27,7 +27,9 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -62,6 +64,12 @@ fun ChecklistScreen(
     var isAskingToReset by rememberSaveable { mutableStateOf(false) }
     var isAskingToDelete by rememberSaveable { mutableStateOf(false) }
     var editedEntryId by rememberSaveable { mutableStateOf<String?>(null) }
+    var isDeciding by rememberSaveable { mutableStateOf(false) }
+    var decidingEntryId by rememberSaveable { mutableStateOf<String?>(null) } // `null`: the title or the whole Checklist
+    val decideOn = { entryId: String? ->
+        decidingEntryId = entryId
+        isDeciding = true
+    }
     val change = { action: suspend () -> Unit -> app.scope.launch { action() } }
 
     Column(Modifier.fillMaxSize()) {
@@ -81,6 +89,11 @@ fun ChecklistScreen(
             item {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.weight(1f)) { Heading(checklist.title) }
+                    if (checklist.conflictAt(entryId = null) != null) {
+                        IconButton(onClick = { decideOn(null) }) { ConflictIcon(stringResource(R.string.item_conflict)) }
+                    } else {
+                        ItemStateIcon(checklist.isWaiting)
+                    }
                     if (isReordering) {
                         Button(onClick = { isReordering = false }) { Text(stringResource(R.string.checklist_reorder_done)) }
                     } else {
@@ -94,18 +107,6 @@ fun ChecklistScreen(
                     }
                 }
             }
-            if (checklist.isWaiting) {
-                item { Text(stringResource(R.string.checklist_waiting), style = MaterialTheme.typography.bodyMedium) }
-            }
-            if (checklist.hasConflict) {
-                item {
-                    Text(
-                        stringResource(R.string.checklist_conflict),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                }
-            }
             if (!checklist.isReadable) {
                 item { Text(stringResource(R.string.checklist_unreadable), style = MaterialTheme.typography.bodyLarge) }
             } else if (checklist.entries.isEmpty()) {
@@ -115,11 +116,13 @@ fun ChecklistScreen(
                 EntryRow(
                     entry = entry,
                     isReordering = isReordering,
+                    hasConflict = checklist.conflictAt(entry.id) != null,
                     isFirst = entry == checklist.entries.first(),
                     isLast = entry == checklist.entries.last(),
                     onCheck = { isChecked -> change { app.checklists.setChecked(id, entry.id, isChecked) } },
                     onMove = { steps -> change { app.checklists.move(id, entry.id, steps) } },
                     onEdit = { editedEntryId = entry.id },
+                    onDecide = { decideOn(entry.id) },
                 )
             }
         }
@@ -149,6 +152,16 @@ fun ChecklistScreen(
             onDelete = { change { app.checklists.deleteEntry(id, entryId) } },
         )
     }
+    if (isDeciding) {
+        val conflict = checklist.conflictAt(decidingEntryId)
+        if (conflict == null) {
+            // Another device decided meanwhile.
+            LaunchedEffect(Unit) { isDeciding = false }
+        } else {
+            // Other versions are another question.
+            key(conflict) { ConflictDialog(app, checklist, conflict, onDeleted, onDismiss = { isDeciding = false }) }
+        }
+    }
     if (isAskingToReset) {
         ConfirmationDialog(
             text = stringResource(R.string.checklist_reset_question),
@@ -159,14 +172,17 @@ fun ChecklistScreen(
     }
     if (isAskingToDelete) {
         ConfirmationDialog(
-            text = if (checklist.isReadable) {
-                stringResource(R.string.checklist_delete_question, checklist.title)
-            } else {
-                stringResource(R.string.checklist_delete_unreadable_question)
-            },
+            text = listOfNotNull(
+                if (checklist.isReadable) {
+                    stringResource(R.string.checklist_delete_question, checklist.title)
+                } else {
+                    stringResource(R.string.checklist_delete_unreadable_question)
+                },
+                if (checklist.conflicts.isNotEmpty()) stringResource(R.string.checklist_delete_versions) else null,
+            ).joinToString(" "),
             confirmation = stringResource(R.string.delete),
             onConfirm = {
-                change { app.checklists.delete(id) }
+                change { app.checklists.delete(id, seen = checklist.conflicts) }
                 onDeleted()
             },
             onDismiss = { isAskingToDelete = false },
@@ -198,16 +214,21 @@ private fun ChecklistMenu(canChange: Boolean, onRename: () -> Unit, onReorder: (
     }
 }
 
-/** A tap on the row checks the entry. While reordering, arrows replace the button for editing; they work with TalkBack too. */
+/**
+ * A tap on the row checks the entry. While reordering, arrows replace the button for editing; they work with TalkBack too.
+ * An entry with a Conflict has the button for the decision instead: until then nobody can edit or delete it.
+ */
 @Composable
 private fun EntryRow(
     entry: ChecklistEntry,
     isReordering: Boolean,
+    hasConflict: Boolean,
     isFirst: Boolean,
     isLast: Boolean,
     onCheck: (Boolean) -> Unit,
     onMove: (steps: Int) -> Unit,
     onEdit: () -> Unit,
+    onDecide: () -> Unit,
 ) {
     Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Row(
@@ -228,6 +249,8 @@ private fun EntryRow(
             IconButton(onClick = { onMove(1) }, enabled = !isLast) {
                 Icon(painterResource(R.drawable.ic_move_down), stringResource(R.string.entry_move_down, entry.text))
             }
+        } else if (hasConflict) {
+            IconButton(onClick = onDecide) { ConflictIcon(stringResource(R.string.entry_conflict, entry.text)) }
         } else {
             IconButton(onClick = onEdit) {
                 Icon(painterResource(R.drawable.ic_edit), stringResource(R.string.entry_edit_named, entry.text))

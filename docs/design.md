@@ -44,7 +44,9 @@ The numbers are dp in the Android App and CSS pixels in the Web App. The Web App
 ## Every screen
 
 - Has a state for loading, empty, offline and failure. Offline names what still waits for the Sync.
-- The start of each area shows the Sync as a small icon at the edge of the heading: green for synced, yellow for waiting or offline, red for a problem, each with its own sign. A tap explains it. The Sync itself runs without the User.
+- The start of each area shows the Sync as a small icon at the edge of the heading: green for synced, yellow for waiting or offline, red for a problem, each with its own sign. If the device loses its network, the icon changes at once. A tap explains it. The Sync itself runs without the User.
+- Every Item of every Module shows its own state as a small icon, in lists and beside its heading: synced, waiting for the Sync, or to be decided on. It is never a text in the list. The Android App uses `ItemStateIcon` for all of them.
+- Marks what the User has to decide (a Conflict) with one small yellow sign at its place, never with a text or a question that comes by itself. A tap shows the versions. Everything else stays usable.
 - Works with a screen reader, with the largest font of the system, and in the Web App with the keyboard alone. Icons without text have a label.
 - Touch targets are at least 48 dp. Text has at least the contrast of WCAG AA, and color is never the only sign.
 

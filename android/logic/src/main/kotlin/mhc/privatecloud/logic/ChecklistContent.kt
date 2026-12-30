@@ -80,10 +80,10 @@ internal class ChecklistContent private constructor(private val json: JsonObject
     companion object {
         const val ENCODING = "json"
 
-        private const val TITLE = "title"
+        const val TITLE = "title"
         private const val ENTRIES = "entries"
         private const val ID = "id"
-        private const val TEXT = "text"
+        const val TEXT = "text"
         private const val CHECKED = "checked"
         private const val POSITION = "position"
         private const val VALUE = "value"
@@ -93,17 +93,20 @@ internal class ChecklistContent private constructor(private val json: JsonObject
 
         /** `null` if this version of the App cannot read the content; it must not change such an Item. */
         fun parse(encoding: String, content: String): ChecklistContent? {
-            val json = try {
-                Json.parseToJsonElement(content) as? JsonObject
-            } catch (e: SerializationException) {
-                null
-            } catch (e: StackOverflowError) { // nested too deeply; the Core does not check the content
-                null
-            }
+            val json = parseJson(content) as? JsonObject
             val entries = json?.get(ENTRIES) as? JsonArray
             val ids = entries?.map { ((it as? JsonObject)?.get(ID) as? JsonPrimitive)?.contentOrNull }
             val isReadable = encoding == ENCODING && ids != null && null !in ids && ids.toSet().size == ids.size
             return if (isReadable) ChecklistContent(json!!) else null
+        }
+
+        /** `null` if it is no JSON. */
+        fun parseJson(text: String): JsonElement? = try {
+            Json.parseToJsonElement(text)
+        } catch (e: SerializationException) {
+            null
+        } catch (e: StackOverflowError) { // nested too deeply; the Core does not check the content
+            null
         }
 
         private fun JsonObject.entries() = (getValue(ENTRIES) as JsonArray).map { it as JsonObject }

@@ -116,7 +116,7 @@ class SyncTest {
         assertTrue("Rome" in revision.text("content") && "Passport" in revision.text("content"))
         assertEquals(0, waiting())
 
-        checklists.delete(id)
+        checklists.delete(id, seen = emptyList())
         sync.run()
         assertEquals("true", pushes.last().single().text("deleted"))
         assertEquals(revision["id"], pushes.last().single()["parent_id"])
@@ -180,15 +180,41 @@ class SyncTest {
     }
 
     @Test
-    fun `an open Conflict is marked`() = runBlocking {
+    fun `an open Conflict is marked, and the decision names its version`() = runBlocking {
         val version = """{"id":"$OTHER_ITEM_ID","encoding":"json","content":"\"Rome\"","created_at":"2026-12-01T10:00:00Z"}"""
         changesAnswers += { _ -> changes(item(ITEM_ID, "Trip", conflicts = """{"entry_id":null,"field":"title","versions":[$version]}""")) }
         sync.run()
-        assertTrue(checklists.all.first().single().hasConflict)
+        val conflict = checklists.all.first().single().conflicts.single() as ChecklistConflict.Texts
+        assertEquals("Rome", conflict.others.single().text)
 
+        // The decision survives a lost answer and a rejection.
+        checklists.chooseText(ITEM_ID, conflict, "Rome")
+        pushAnswers += { _ -> lost }
+        sync.run()
+        checklists.addEntry(ITEM_ID, "Passport")
+        pushAnswers += { answer(it, "too_many_conflicts") }
+        sync.run()
+        sync.run()
+        val last = pushes.last().single()
+        assertEquals(listOf(OTHER_ITEM_ID), last.getValue("resolves").jsonArray.map { it.jsonPrimitive.content })
+        assertTrue("Passport" in last.text("content"))
+    }
+
+    @Test
+    fun `a Conflict that another device decided disappears, and a sign-out deletes the versions`() = runBlocking {
+        val version = """{"id":"$OTHER_ITEM_ID","encoding":"json","content":null,"created_at":"2026-12-01T10:00:00Z"}"""
+        val open = item(ITEM_ID, "Trip", conflicts = """{"entry_id":null,"field":null,"versions":[$version]}""")
+        changesAnswers += { _ -> changes(open) }
+        sync.run()
+        assertEquals(1, checklists.all.first().single().conflicts.size)
         changesAnswers += { _ -> changes(item(ITEM_ID, "Trip")) }
         sync.run()
-        assertEquals(false, checklists.all.first().single().hasConflict)
+        assertEquals(emptyList(), checklists.all.first().single().conflicts)
+
+        changesAnswers += { _ -> changes(open) }
+        sync.run()
+        items.deleteAll()
+        assertEquals(emptyList(), database.items().conflictVersionsOf(ITEM_ID))
     }
 
     // --- Session and User ---
@@ -423,6 +449,21 @@ class SyncTest {
         assertEquals(SyncSummary.WAITING, failed(Failure.HttpError("core.example.org", 502)).summary(waitingCount = 1))
         assertEquals(SyncSummary.PROBLEM, failed(Failure.HttpError("core.example.org", 404)).summary(waitingCount = 0))
         assertEquals(SyncSummary.PROBLEM, failed(Failure.ChangeRejected).summary(waitingCount = 1))
+    }
+
+    @Test
+    fun `without a network the summary says so at once, until a Sync succeeds`() = runBlocking {
+        signedIn()
+        sync.networkChanged(isAvailable = false)
+        assertEquals(SyncSummary.OFFLINE, sync.status.value.summary(waitingCount = 0))
+        changesAnswers += { _ -> errorResponse("unavailable", 503) }
+        sync.run()
+        assertEquals(SyncSummary.OFFLINE, sync.status.value.summary(waitingCount = 0))
+        sync.run()
+        assertEquals(SyncSummary.DONE, sync.status.value.summary(waitingCount = 0))
+
+        val rejected = SyncStatus(result = SyncResult.Failed(Failure.ChangeRejected), hasNetwork = false)
+        assertEquals(SyncSummary.PROBLEM, rejected.summary(waitingCount = 1), "only the User can solve it")
     }
 
     @Test

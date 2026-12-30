@@ -1,16 +1,23 @@
 package mhc.privatecloud.logic
 
 import androidx.room.AutoMigration
+import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Database
+import androidx.room.DeleteColumn
 import androidx.room.Embedded
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.Insert
 import androidx.room.PrimaryKey
 import androidx.room.Query
+import androidx.room.Relation
 import androidx.room.RoomDatabase
+import androidx.room.Transaction
 import androidx.room.Upsert
+import androidx.room.migration.AutoMigrationSpec
+import androidx.sqlite.SQLiteConnection
+import androidx.sqlite.execSQL
 import kotlinx.coroutines.flow.Flow
 
 /** An Item as this device shows it, with the changes that still wait for the Sync. */
@@ -26,8 +33,20 @@ data class LocalItem(
     val deleted: Boolean,
     /** Milliseconds since the epoch. */
     val editedAt: Long,
-    /** The Core has open Conflicts. Their content stays there: Android cannot read rows of more than 2 MB. */
-    val hasConflict: Boolean = false,
+)
+
+/** What another device has at a place of an Item, until the User decides (`Conflict` in the contract). */
+@Entity(tableName = "conflict_versions", indices = [Index("itemId")])
+data class LocalConflictVersion(
+    /** The order in which the Core received them. */
+    @PrimaryKey(autoGenerate = true) val number: Long = 0,
+    val id: String,
+    val itemId: String,
+    val entryId: String?,
+    val field: String?,
+    val encoding: String,
+    /** `null` if the version deletes the place. */
+    val content: String?,
 )
 
 /** A Revision that the Core does not have yet, as far as the device knows. */
@@ -46,6 +65,8 @@ data class QueuedRevision(
      * the same ID. A further change becomes the next Revision.
      */
     val isSending: Boolean = false,
+    /** The IDs of the Conflict versions on which the User decided with this Revision, separated by spaces. */
+    @ColumnInfo(defaultValue = "") val resolves: String = "",
 )
 
 /** Whose Items these are, and how far the device has fetched them. There is at most one row. */
@@ -62,7 +83,12 @@ data class LocalOwner(
     @PrimaryKey val number: Int = 0,
 )
 
-data class ListedItem(@Embedded val item: LocalItem, val isWaiting: Boolean)
+data class ListedItem(
+    @Embedded val item: LocalItem,
+    val isWaiting: Boolean,
+    /** In no particular order. */
+    @Relation(parentColumn = "id", entityColumn = "itemId") val conflictVersions: List<LocalConflictVersion>,
+)
 
 @Dao
 interface ItemDao {
@@ -84,11 +110,24 @@ interface ItemDao {
     @Query("SELECT * FROM items WHERE id NOT IN (SELECT itemId FROM queued_revisions)")
     suspend fun itemsWithoutQueue(): List<LocalItem>
 
+    @Transaction
     @Query(
         """SELECT *, EXISTS (SELECT 1 FROM queued_revisions WHERE itemId = items.id) AS isWaiting FROM items
            WHERE module = :module AND itemType = :itemType AND NOT deleted ORDER BY editedAt DESC""",
     )
     fun listedItems(module: String, itemType: String): Flow<List<ListedItem>>
+
+    @Query("SELECT * FROM conflict_versions WHERE itemId = :itemId")
+    suspend fun conflictVersionsOf(itemId: String): List<LocalConflictVersion>
+
+    @Insert
+    suspend fun addConflictVersions(versions: List<LocalConflictVersion>)
+
+    @Query("DELETE FROM conflict_versions WHERE itemId = :itemId")
+    suspend fun removeConflictVersionsOf(itemId: String)
+
+    @Query("DELETE FROM conflict_versions WHERE id = :id")
+    suspend fun removeConflictVersion(id: String)
 
     @Query("SELECT COUNT(DISTINCT itemId) FROM queued_revisions")
     fun waitingCount(): Flow<Int>
@@ -120,6 +159,9 @@ interface ItemDao {
     @Query("DELETE FROM queued_revisions")
     suspend fun deleteQueue()
 
+    @Query("DELETE FROM conflict_versions")
+    suspend fun deleteConflictVersions()
+
     @Query("DELETE FROM items")
     suspend fun deleteItems()
 
@@ -129,10 +171,16 @@ interface ItemDao {
 
 /** The local database of the App: the user interface reads only from here and never waits for the network. */
 @Database(
-    entities = [LocalItem::class, QueuedRevision::class, LocalOwner::class],
-    version = 2,
-    autoMigrations = [AutoMigration(from = 1, to = 2)],
+    entities = [LocalItem::class, LocalConflictVersion::class, QueuedRevision::class, LocalOwner::class],
+    version = 3,
+    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3, spec = FetchConflictVersions::class)],
 )
 abstract class ItemDatabase : RoomDatabase() {
     abstract fun items(): ItemDao
+}
+
+/** Version 2 knew only that an Item has Conflicts. The next Sync fetches every Item again, now with the versions. */
+@DeleteColumn(tableName = "items", columnName = "hasConflict")
+internal class FetchConflictVersions : AutoMigrationSpec {
+    override fun onPostMigrate(connection: SQLiteConnection) = connection.execSQL("UPDATE owner SET lastChange = 0")
 }
