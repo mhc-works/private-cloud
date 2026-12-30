@@ -1,5 +1,6 @@
 package mhc.privatecloud
 
+import android.net.ConnectivityManager
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
@@ -12,6 +13,9 @@ import mhc.privatecloud.logic.HomeFlow
 import mhc.privatecloud.logic.PasskeyAccess
 
 class MainActivity : ComponentActivity() {
+    private val connectivity by lazy { getSystemService(ConnectivityManager::class.java) }
+    private val networkReturn = NetworkReturn { (application as PrivateCloudApplication).sync.request() }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val application = application as PrivateCloudApplication
@@ -42,5 +46,12 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         (application as PrivateCloudApplication).sync.request()
+        connectivity.registerDefaultNetworkCallback(networkReturn)
+    }
+
+    override fun onStop() {
+        connectivity.unregisterNetworkCallback(networkReturn)
+        WaitingChangesJob.schedule(this)
+        super.onStop()
     }
 }

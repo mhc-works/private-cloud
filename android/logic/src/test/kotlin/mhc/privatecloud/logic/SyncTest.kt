@@ -1,7 +1,11 @@
 package mhc.privatecloud.logic
 
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
@@ -417,6 +421,48 @@ class SyncTest {
         delay(700) // a second Sync would start after 500 ms
         syncs.cancel()
         assertEquals(1, changesCount)
+    }
+
+    @Test
+    fun `the closed App syncs only what waits and tries again only when it can help`() = runBlocking {
+        signedIn()
+        assertEquals(false, sync.runForWaiting())
+        assertEquals(1, changesCount)
+
+        checklists.create("Trip")
+        pushAnswers += { _ -> lost }
+        assertEquals(true, sync.runForWaiting())
+        pushAnswers += { revisions -> answer(revisions, "too_large") }
+        assertEquals(false, sync.runForWaiting())
+        assertEquals(1, waiting())
+        assertEquals(false, sync.runForWaiting())
+        assertEquals(0, waiting())
+    }
+
+    @Test
+    fun `two Syncs at the same time send a change once`() = runBlocking {
+        signedIn()
+        checklists.create("Trip")
+        val syncs = List(2) { launch(Dispatchers.Default) { sync.run() } }
+        syncs.joinAll()
+        assertEquals(1, pushes.size)
+    }
+
+    @Test
+    fun `a stopped Sync is no longer running and the next one sends the change`() = runBlocking {
+        signedIn()
+        checklists.create("Trip")
+        val isAsked = CompletableDeferred<Unit>()
+        pushAnswers += { _ ->
+            isAsked.complete(Unit)
+            lost
+        }
+        val stopped = launch(Dispatchers.Default) { sync.run() }
+        isAsked.await()
+        stopped.cancelAndJoin()
+        assertEquals(false, sync.status.value.isRunning)
+        assertEquals(SyncResult.Done, sync.run())
+        assertEquals(0, waiting())
     }
 
     private companion object {

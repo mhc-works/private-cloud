@@ -6,6 +6,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import mhc.privatecloud.api.apis.DefaultApi
 import mhc.privatecloud.api.models.PushRequest
 import mhc.privatecloud.api.models.Rejection
@@ -36,6 +39,7 @@ class Sync(
     private val sessions: SessionStore,
     private val connect: (CoreAddress) -> CoreConnection = ::CoreConnection,
 ) {
+    private val oneAtATime = Mutex()
     private val requests = Channel<Unit>(Channel.CONFLATED)
     private val mutableStatus = MutableStateFlow(SyncStatus())
     val status: StateFlow<SyncStatus> = mutableStatus.asStateFlow()
@@ -54,17 +58,25 @@ class Sync(
         }
     }
 
-    suspend fun run(): SyncResult {
+    /** For the closed App: a Sync if changes wait. Returns whether trying again later can still help them. */
+    suspend fun runForWaiting(): Boolean {
+        if (items.waitingCount.first() == 0) return false
+        val result = run()
+        return result is SyncResult.Failed && result.failure != Failure.ChangeRejected
+    }
+
+    suspend fun run(): SyncResult = oneAtATime.withLock {
         mutableStatus.value = status.value.copy(isRunning = true)
         val result = try {
             exchange()
         } catch (e: CancellationException) {
+            mutableStatus.value = status.value.copy(isRunning = false)
             throw e
         } catch (e: RuntimeException) { // for example, the storage is full; SQLite has another exception on the JVM than on Android
             SyncResult.Failed(Failure.StorageFailed)
         }
         mutableStatus.value = SyncStatus(result = result)
-        return result
+        result
     }
 
     private suspend fun exchange(): SyncResult {
