@@ -131,22 +131,39 @@ Android offers passkeys only to an app that the domain names with its signature.
      -keyalg RSA -keysize 4096 -validity 10000 -dname "CN=Private Cloud"
    ```
 
-2. Store it as secrets of the repository. `gh` asks for the password without showing it. The names are those in `.github/workflows/android.yml`:
+2. Create the GitHub environment `release`, which admits only the branch `main`. Do this before the first merge: a workflow that finds no such environment creates it without protection. If the second command answers that the rule already exists, continue.
 
    ```bash
-   base64 -w0 ~/privatecloud-release.jks | gh secret set ANDROID_KEYSTORE_BASE64 -R mhc-works/private-cloud
-   gh secret set ANDROID_KEYSTORE_PASSWORD -R mhc-works/private-cloud
+   gh api -X PUT repos/mhc-works/private-cloud/environments/release \
+     -F 'deployment_branch_policy[protected_branches]=false' -F 'deployment_branch_policy[custom_branch_policies]=true'
+   gh api -X POST repos/mhc-works/private-cloud/environments/release/deployment-branch-policies -f name=main -f type=branch
    ```
 
-   After that, the workflow `Android` builds the signed package `privatecloud-release-apk` on every push to `main`. A pull request is never signed. The package does not contain the address of your Core: the App asks for it at the first start.
+   This must show `branch main` and nothing else:
 
-3. Print the fingerprint. Then run `deploy/deploy.sh` on the Pi, which asks for it:
+   ```bash
+   gh api repos/mhc-works/private-cloud/environments/release/deployment-branch-policies \
+     --jq '.branch_policies[] | "\(.type) \(.name)"'
+   ```
+
+3. Store the keystore as secrets of this environment, never as secrets of the repository: any workflow on any branch can read those. `gh` asks for the password without showing it. The names are those in `.github/workflows/android.yml` and `release.yml`:
+
+   ```bash
+   base64 -w0 ~/privatecloud-release.jks | gh secret set ANDROID_KEYSTORE_BASE64 -R mhc-works/private-cloud --env release
+   gh secret set ANDROID_KEYSTORE_PASSWORD -R mhc-works/private-cloud --env release
+   ```
+
+   If the repository itself still holds secrets with these names or `PLAY_SERVICE_ACCOUNT_JSON`, delete them with `gh secret delete <name> -R mhc-works/private-cloud`, once a run has signed the App. If you use Google Play, wait for the first release that succeeds. Before you delete them, `gh secret list -R mhc-works/private-cloud --env release` must show all the names. GitHub takes a secret of the repository if the environment lacks it, so only the next run proves that the values in the environment are right.
+
+   After that, the workflow `Android` builds the signed package `privatecloud-release-apk` on every push to `main` that changes the App. A pull request is never signed. The package does not contain the address of your Core: the App asks for it at the first start.
+
+4. Print the fingerprint. It is public. For a new keystore, enter it as `upload_key_sha256` in `.github/workflows/release.yml`. Then run `deploy/deploy.sh` on the Pi, which asks for it:
 
    ```bash
    keytool -list -v -keystore ~/privatecloud-release.jks -alias privatecloud | grep SHA256
    ```
 
-4. Check from anywhere. Expected: status 200, `content-type: application/json`, no redirect, `com.mhc_works.privatecloud` and the fingerprint. Google keeps the file for a while, so a correction can take time to reach the device.
+5. Check from anywhere. Expected: status 200, `content-type: application/json`, no redirect, `com.mhc_works.privatecloud` and the fingerprint. Google keeps the file for a while, so a correction can take time to reach the device.
 
    ```bash
    curl -i https://app.example.org/.well-known/assetlinks.json
@@ -156,26 +173,28 @@ Android offers passkeys only to an app that the domain names with its signature.
 
 The internal test of Google Play installs the App for up to 100 Google accounts that you name. Nobody else finds it. You need a developer account in the Play Console of Google.
 
-1. Download the bundle from a push to `main`:
+A merged pull request with the label `release` that changes something under `android/` or `vertrag/`, other than Markdown, starts the workflow `Release`. It calls the [shared release workflow](https://github.com/mhc-works/android-release) of the apps of mhc-works, which checks the App, sets the version from the date, signs the bundle and publishes it to the testers. Set the label before the merge; in a new repository create it first with `gh label create release`. If a release fails, its [README](https://github.com/mhc-works/android-release#when-a-release-fails) names the next step.
+
+Google accepts an upload by the workflow only after a first upload by hand. Until then do not store the service account:
+
+1. Merge a pull request with the label `release`. Without the service account the workflow keeps the signed bundle in its run. Take the ID of that run from the list, and only if the run succeeded:
 
    ```bash
-   run_id=$(gh run list -R mhc-works/private-cloud -w android.yml -b main -e push -s success -L 1 --json databaseId --jq '.[0].databaseId') \
-     && gh run download "$run_id" -R mhc-works/private-cloud -n privatecloud-release-aab
+   gh run list -R mhc-works/private-cloud -w release.yml -b main -e push -s success
+   gh run download <run ID> -R mhc-works/private-cloud -n signed-release-bundle
    ```
 
-2. Create the app in the Play Console. Under "Internal testing", add the Google accounts of the testers and create a release with `app-release.aab`. Let Google generate the app signing key. Your keystore stays the upload key. Roll out the release; before that no tester can install the App.
+2. Create the app in the Play Console. The store listing needs the language of `release_notes_language` in `.github/workflows/release.yml`: Google Play takes release notes only for a language of the listing. Under "Internal testing", add the Google accounts of the testers and create a release with `app-release.aab`. Let Google generate the app signing key. Your keystore stays the upload key. Roll out the release; before that no tester can install the App.
 3. Google signs the installed App with its own key. Copy every SHA-256 fingerprint of an app signing key from the page "Play app signing". There can be several.
 4. Add them on the Pi to `CORE_ANDROID_CERTIFICATE_FINGERPRINTS` in `deploy/.env`, separated by commas. Keep the fingerprint of your keystore if you also install with `adb`. Then run `deploy/deploy.sh`.
 5. Open the opt-in link of the test on the device and install the App.
 
-6. Let the CI publish every later version. In the Google Cloud Console enable the "Google Play Android Developer API" and create a service account with a JSON key, or use an existing one. In the Play Console, under "Users and permissions", give it the right to release this app to testing tracks. Save the key outside the clone, store it as a secret and delete the file:
+6. Let the workflow publish every later version. In the Google Cloud Console enable the "Google Play Android Developer API" and create a service account with a JSON key, or use an existing one. In the Play Console, under "Users and permissions", give it the right to release this app to testing tracks. Save the key outside the clone, store it as a secret of the environment `release` and delete the file:
 
    ```bash
-   gh secret set PLAY_SERVICE_ACCOUNT_JSON -R mhc-works/private-cloud < ~/play-service-account.json \
-     && rm ~/play-service-account.json
+   gh secret set PLAY_SERVICE_ACCOUNT_JSON -R mhc-works/private-cloud --env release \
+     < ~/play-service-account.json && rm ~/play-service-account.json
    ```
-
-   From then on a merged pull request that changes the App and has the label `release` reaches the testers. Set the label before the merge. The first upload must be by hand: Google knows the package name only after it.
 
 An App from `adb` and an App from Google Play have different signatures. Uninstall one before you install the other.
 

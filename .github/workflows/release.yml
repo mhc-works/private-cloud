@@ -1,0 +1,34 @@
+name: Release
+# A merged pull request with the label `release` that changes the Android App or the contract brings the App to the
+# internal test of Google Play. The shared workflow looks for the label and does the work; guide: deploy/README.md.
+# The trigger is the push of the merge: the environment `release` with the secrets admits only `main`.
+on:
+  push:
+    branches: [main]
+    paths: ['android/**', 'vertrag/**', '!**/*.md']
+permissions:
+  contents: read
+jobs:
+  release:
+    # One release at a time. The others wait in the order of their merges, and none is cancelled.
+    concurrency:
+      group: release
+      queue: max
+    # The most that a job of the shared workflow may get. Each job takes only its part.
+    permissions:
+      contents: write # the tag of the version
+      pull-requests: read # the label and the release notes
+    uses: mhc-works/android-release/.github/workflows/release.yml@73548ab02b367034953a885f5d4e47ff35f3b563 # main, 2026-12-30
+    with:
+      package_name: com.mhc_works.privatecloud
+      gradle_directory: android
+      check_command: scripts/check.sh
+      # Public: the certificate of the keystore, as in /.well-known/assetlinks.json. With the colons of keytool: gitleaks
+      # takes the bare hexadecimal digits for a key.
+      upload_key_sha256: 4A:57:5F:2D:66:D7:E2:7B:F4:A2:91:79:24:83:CC:F7:52:00:72:1A:EA:C7:9F:93:9E:4E:EC:C5:3C:0D:53:7E
+      release_notes_language: de-DE # must be a language of the store listing
+    # One by one, never `secrets: inherit`.
+    secrets:
+      upload_keystore_base64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      upload_keystore_password: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      play_service_account_json: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}

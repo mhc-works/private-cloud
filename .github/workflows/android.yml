@@ -11,7 +11,6 @@ concurrency:
   cancel-in-progress: true
 permissions:
   contents: read
-  pull-requests: read # the label `release` of the merged pull request
 jobs:
   changes:
     runs-on: ubuntu-latest
@@ -33,12 +32,6 @@ jobs:
     defaults:
       run:
         working-directory: android
-    env:
-      # Whether the release keystore exists as a secret (guide: deploy/README.md). `if:` cannot read secrets themselves.
-      # Without the secret only the signed package is missing.
-      HAS_RELEASE_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
-      # Without the service account the upload to Google Play is skipped, for example before the first upload by hand.
-      HAS_PLAY_SERVICE_ACCOUNT: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON != '' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
@@ -49,20 +42,44 @@ jobs:
       # The runner has the Android SDK (ANDROID_HOME).
       - run: scripts/check.sh
       # The debug package has the debug signature of the runner, a new one in each run: it can be installed, but Android
-      # gives it no passkeys. The signed release package below is for that.
+      # gives it no passkeys. The signed release package of the job `sign` is for that.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: privatecloud-debug-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
-      # The release package has the fixed key from the secrets. The Core knows its fingerprint
-      # (CORE_ANDROID_CERTIFICATE_FINGERPRINTS) and names it in /.well-known/assetlinks.json; only this package gets
-      # passkeys. The keystore is in a file outside the checkout only during this step.
-      # Only for a push to main: code from a PR never runs with the keystore or the passwords.
-      # Everybody can download the package, so it never contains the address of a Core: the App asks for it.
+  # The release package for `adb`; the bundle for Google Play comes from release.yml. It has the fixed key from the
+  # secrets. The Core knows its fingerprint (CORE_ANDROID_CERTIFICATE_FINGERPRINTS) and names it in
+  # /.well-known/assetlinks.json; only this package gets passkeys.
+  # Only for a push to main: code from a PR never runs with the keystore or the password.
+  # Everybody can download the package, so it never contains the address of a Core: the App asks for it.
+  sign:
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: release # holds the secrets and admits only `main`
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: android
+    env:
+      # Whether the keystore exists as a secret (guide: deploy/README.md). `if:` cannot read secrets themselves.
+      # Without the secret only the signed package is missing.
+      HAS_RELEASE_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+      # No cache: the job `test` runs code of the App and writes it, and this job holds the keystore.
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          cache-disabled: true
+      # The keystore is in a file outside the checkout only during this step.
       - name: Sign the release package
         id: sign
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && env.HAS_RELEASE_KEYSTORE == 'true'
+        if: env.HAS_RELEASE_KEYSTORE == 'true'
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -70,7 +87,7 @@ jobs:
           export ANDROID_KEYSTORE_FILE="$RUNNER_TEMP/release.jks"
           trap 'rm -f "$ANDROID_KEYSTORE_FILE"' EXIT
           printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$ANDROID_KEYSTORE_FILE"
-          ./gradlew --no-daemon -q :app:assembleRelease :app:bundleRelease
+          ./gradlew --no-daemon -q :app:assembleRelease
           # The fingerprint is public (it is in assetlinks.json); in the log it helps to compare it with the Core.
           apksigner="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner"
           "$apksigner" verify --print-certs app/build/outputs/apk/release/app-release.apk | grep 'SHA-256'
@@ -80,32 +97,3 @@ jobs:
           name: privatecloud-release-apk
           path: android/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
-      # The same App for the upload to Google Play, which accepts new apps only as a bundle (deploy/README.md).
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: steps.sign.outcome == 'success'
-        with:
-          name: privatecloud-release-aab
-          path: android/app/build/outputs/bundle/release/app-release.aab
-          if-no-files-found: error
-      # As in the other apps of mhc-works, only a merged pull request with the label `release` reaches the testers.
-      - name: Look for the label `release`
-        id: release
-        if: steps.sign.outcome == 'success' && env.HAS_PLAY_SERVICE_ACCOUNT == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          for retry_delay_seconds in 5 15 0; do
-            labels=$(timeout 30 gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" --jq '.[].labels[].name') && break
-            if [ "$retry_delay_seconds" = 0 ]; then echo "GitHub did not answer with the labels"; exit 1; fi
-            sleep "$retry_delay_seconds"
-          done
-          if grep -qx release <<< "$labels"; then echo "publish=true" >> "$GITHUB_OUTPUT"; else echo "No label, not published"; fi
-      - name: Publish to the internal test of Google Play
-        if: steps.release.outputs.publish == 'true'
-        uses: r0adkll/upload-google-play@e738b9dd8f2476ea806d921b64aacd24f34515a5 # v1.1.5
-        with:
-          serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
-          packageName: com.mhc_works.privatecloud
-          releaseFiles: android/app/build/outputs/bundle/release/app-release.aab
-          tracks: internal
-          status: completed

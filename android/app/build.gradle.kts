@@ -7,9 +7,9 @@ plugins {
 kotlin { jvmToolchain(17) }
 
 // The keystore for the release package is never in the repo. The CI writes it from a GitHub secret to a file and names it
-// in environment variables (.github/workflows/android.yml; guide: deploy/README.md). Without them the release package is
-// unsigned; the debug package has the debug signature of the machine. Android gives passkeys only to an App whose
-// signature the Core knows (CORE_ANDROID_CERTIFICATE_FINGERPRINTS).
+// in environment variables (.github/workflows/android.yml and release.yml; guide: deploy/README.md). Without them the
+// release package is unsigned; the debug package has the debug signature of the machine. Android gives passkeys only to
+// an App whose signature the Core knows (CORE_ANDROID_CERTIFICATE_FINGERPRINTS).
 val releaseKeystore = providers.environmentVariable("ANDROID_KEYSTORE_FILE").orNull?.takeIf { it.isNotBlank() }
 
 // The default address of the Core is private and therefore not in Git; how to set it: android/AGENTS.md.
@@ -28,9 +28,10 @@ android {
         // Android 16 and newer: the Credential Manager for passkeys is part of the system.
         minSdk = 36
         targetSdk = 36
-        // Google Play refuses a version code twice; the run number of the CI rises with every new run, not with a re-run.
-        versionCode = providers.environmentVariable("GITHUB_RUN_NUMBER").orNull?.toInt() ?: 1
-        versionName = "0.1.0"
+        // The release workflow sets both properties for Google Play. Without them the run number of the CI counts.
+        versionCode = providers.gradleProperty("releaseVersionCode")
+            .orElse(providers.environmentVariable("GITHUB_RUN_NUMBER")).orNull?.toInt() ?: 1
+        versionName = providers.gradleProperty("releaseVersionName").orNull ?: "0.1.0"
 
         buildConfigField("String", "CORE_DEFAULT_ADDRESS", "\"$coreDefaultAddress\"")
         // Links the App to the domain of the passkeys (manifest, asset_statements); the Core serves the other side.
