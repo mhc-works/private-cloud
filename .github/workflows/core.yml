@@ -18,7 +18,7 @@ jobs:
     outputs:
       relevant: ${{ steps.changes.outputs.relevant }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 2
       - id: changes
@@ -35,7 +35,7 @@ jobs:
       run:
         working-directory: core
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # Installs the toolchain from rust-toolchain.toml
       - run: rustup toolchain install
       # Only actions of GitHub and a few selected ones are allowed here, so no action for Rust.
