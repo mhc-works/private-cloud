@@ -958,10 +958,10 @@ export interface PushedRevision {
      * shows, another one, or both, the second one as a new entry. The parent is the Revision with which the device
      * fetched the versions. A version that is not named stays open. The Core ignores an ID that is not a version of
      * this Item.
-     * @type {Set<string>}
+     * @type {Array<string>}
      * @memberof PushedRevision
      */
-    resolves?: Set<string>;
+    resolves?: Array<string>;
 }
 /**
  * 

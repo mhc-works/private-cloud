@@ -43,6 +43,7 @@ tasks.register<org.openapitools.generator.gradle.plugin.tasks.GenerateTask>("gen
     inputSpec.set(openApiGenerate.inputSpec)
     outputDir.set(generatorOutput)
     globalProperties.set(mapOf("apis" to "", "models" to "", "supportingFiles" to ""))
+    typeMappings.set(mapOf("set" to "Array")) // JSON.stringify makes `{}` of a Set
     configOptions.set(
         mapOf(
             "importFileExtension" to ".ts",

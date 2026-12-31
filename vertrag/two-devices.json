@@ -1,0 +1,158 @@
+{
+  "$description": "What two devices of one User must show after changes without a network. The Android App and the Web App run every scenario against the real Core, also one of each together (android/scripts/two-devices-test.sh). At the start both devices have the Checklist `Trip` with the open `entries`; a Checklist is named by its first title, an entry by its text. At the end both devices sync, have nothing left to send, and show `expected`: `null` is a deleted Checklist, `[x]` a checked entry. A Conflict names its entry (`null`: the title or the whole Checklist) and the versions that are not shown (`null`: deleted). `interrupted_sync` fails at one request, before or after the Core handled it; the scenario runs once for every request. `restore_core` is a restore of the state at `save_core`, after which the Core knows no Session.",
+  "scenarios": [
+    {
+      "name": "both devices change a Checklist offline and then show the same",
+      "entries": ["Passport", "Socks", "Book"],
+      "steps": [
+        { "device": "phone", "action": "check", "checklist": "Trip", "entry": "Passport" },
+        { "device": "phone", "action": "add", "checklist": "Trip", "text": "Camera" },
+        { "device": "phone", "action": "move", "checklist": "Trip", "entry": "Book", "steps": -2 },
+        { "device": "tablet", "action": "rename", "checklist": "Trip", "text": "Rome" },
+        { "device": "tablet", "action": "delete_entry", "checklist": "Trip", "entry": "Socks" }
+      ],
+      "expected": {
+        "Trip": { "title": "Rome", "entries": ["[ ] Book", "[x] Passport", "[ ] Camera"], "conflicts": [] }
+      }
+    },
+    {
+      "name": "the check mark that the User set last wins, not the one sent last",
+      "entries": ["Passport", "Socks"],
+      "steps": [
+        { "device": "tablet", "action": "check", "checklist": "Trip", "entry": "Passport" },
+        { "device": "phone", "action": "check", "checklist": "Trip", "entry": "Passport" },
+        { "device": "phone", "action": "check", "checklist": "Trip", "entry": "Socks" },
+        { "device": "phone", "action": "reset", "checklist": "Trip" }
+      ],
+      "expected": {
+        "Trip": { "title": "Trip", "entries": ["[ ] Passport", "[ ] Socks"], "conflicts": [] }
+      }
+    },
+    {
+      "name": "two texts for the same entry become a Conflict, and the rest stays usable",
+      "entries": ["Passport"],
+      "steps": [
+        { "device": "phone", "action": "change", "checklist": "Trip", "entry": "Passport", "text": "ID card" },
+        { "device": "phone", "action": "sync" },
+        { "device": "tablet", "action": "change", "checklist": "Trip", "entry": "Passport", "text": "Visa" },
+        { "device": "tablet", "action": "sync" },
+        { "device": "tablet", "action": "check", "checklist": "Trip", "entry": "ID card" },
+        { "device": "tablet", "action": "add", "checklist": "Trip", "text": "Book" }
+      ],
+      "expected": {
+        "Trip": {
+          "title": "Trip",
+          "entries": ["[x] ID card", "[ ] Book"],
+          "conflicts": [{ "entry": "ID card", "versions": ["Visa"] }]
+        }
+      }
+    },
+    {
+      "name": "two titles become a Conflict",
+      "entries": [],
+      "steps": [
+        { "device": "phone", "action": "rename", "checklist": "Trip", "text": "Rome" },
+        { "device": "tablet", "action": "rename", "checklist": "Trip", "text": "Paris" }
+      ],
+      "expected": {
+        "Trip": { "title": "Rome", "entries": [], "conflicts": [{ "entry": null, "versions": ["Paris"] }] }
+      }
+    },
+    {
+      "name": "an entry that one device deletes and the other changes stays until the User decides",
+      "entries": ["Passport", "Book"],
+      "steps": [
+        { "device": "phone", "action": "delete_entry", "checklist": "Trip", "entry": "Passport" },
+        { "device": "tablet", "action": "change", "checklist": "Trip", "entry": "Passport", "text": "Visa" }
+      ],
+      "expected": {
+        "Trip": { "title": "Trip", "entries": ["[ ] Visa", "[ ] Book"], "conflicts": [{ "entry": "Visa", "versions": [null] }] }
+      }
+    },
+    {
+      "name": "a Checklist that one device deletes and the other changes stays until the User decides",
+      "entries": ["Passport"],
+      "steps": [
+        { "device": "phone", "action": "delete", "checklist": "Trip" },
+        { "device": "tablet", "action": "add", "checklist": "Trip", "text": "Book" }
+      ],
+      "expected": {
+        "Trip": { "title": "Trip", "entries": ["[ ] Passport", "[ ] Book"], "conflicts": [{ "entry": null, "versions": [null] }] }
+      }
+    },
+    {
+      "name": "a deleted Checklist disappears from the other device",
+      "entries": ["Passport"],
+      "steps": [{ "device": "phone", "action": "delete", "checklist": "Trip" }],
+      "expected": { "Trip": null }
+    },
+    {
+      "name": "an interruption at any point neither loses nor doubles anything",
+      "entries": ["Passport", "Socks"],
+      "steps": [
+        { "device": "phone", "action": "check", "checklist": "Trip", "entry": "Passport" },
+        { "device": "phone", "action": "add", "checklist": "Trip", "text": "Camera" },
+        { "device": "phone", "action": "create", "checklist": "New" },
+        { "device": "phone", "action": "interrupted_sync" },
+        { "device": "phone", "action": "add", "checklist": "Trip", "text": "Book" },
+        { "device": "phone", "action": "add", "checklist": "New", "text": "Tent" },
+        { "device": "tablet", "action": "check", "checklist": "Trip", "entry": "Socks" },
+        { "device": "tablet", "action": "sync" }
+      ],
+      "expected": {
+        "Trip": { "title": "Trip", "entries": ["[x] Passport", "[x] Socks", "[ ] Camera", "[ ] Book"], "conflicts": [] },
+        "New": { "title": "New", "entries": ["[ ] Tent"], "conflicts": [] }
+      }
+    },
+    {
+      "name": "after a restore nothing is lost, although the Core already has new changes",
+      "entries": ["Passport", "Socks"],
+      "steps": [
+        { "device": "tablet", "action": "create", "checklist": "Old" },
+        { "device": "tablet", "action": "sync" },
+        { "device": "phone", "action": "sync" },
+        { "action": "save_core" },
+        { "device": "phone", "action": "check", "checklist": "Trip", "entry": "Passport" },
+        { "device": "phone", "action": "add", "checklist": "Trip", "text": "Camera" },
+        { "device": "phone", "action": "sync" },
+        { "device": "tablet", "action": "delete_entry", "checklist": "Trip", "entry": "Socks" },
+        { "device": "tablet", "action": "create", "checklist": "Lost" },
+        { "device": "tablet", "action": "add", "checklist": "Lost", "text": "Tent" },
+        { "device": "tablet", "action": "delete", "checklist": "Old" },
+        { "device": "tablet", "action": "sync" },
+        { "device": "phone", "action": "sync" },
+        { "device": "tablet", "action": "add", "checklist": "Trip", "text": "Charger" },
+        { "device": "tablet", "action": "sync" },
+        { "action": "restore_core" },
+        { "device": "tablet", "action": "add", "checklist": "Trip", "text": "Book" },
+        { "device": "phone", "action": "sign_in_again" },
+        { "device": "phone", "action": "create", "checklist": "New 1" },
+        { "device": "phone", "action": "create", "checklist": "New 2" },
+        { "device": "phone", "action": "create", "checklist": "New 3" },
+        { "device": "phone", "action": "create", "checklist": "New 4" },
+        { "device": "phone", "action": "create", "checklist": "New 5" },
+        { "device": "phone", "action": "create", "checklist": "New 6" },
+        { "device": "phone", "action": "sync" },
+        { "device": "tablet", "action": "sign_in_again" }
+      ],
+      "expected": {
+        "Trip": {
+          "title": "Trip",
+          "entries": ["[ ] Passport", "[ ] Socks"],
+          "conflicts": [
+            {
+              "entry": null,
+              "versions": [
+                { "title": "Trip", "entries": ["[x] Passport", "[ ] Camera"] },
+                { "title": "Trip", "entries": ["[x] Passport", "[ ] Camera", "[ ] Charger", "[ ] Book"] }
+              ]
+            }
+          ]
+        },
+        "Old": { "title": "Old", "entries": [], "conflicts": [{ "entry": null, "versions": [null] }] },
+        "Lost": { "title": "Lost", "entries": ["[ ] Tent"], "conflicts": [] },
+        "New 1": { "title": "New 1", "entries": [], "conflicts": [] }
+      }
+    }
+  ]
+}

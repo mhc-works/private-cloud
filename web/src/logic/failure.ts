@@ -24,4 +24,6 @@ export type Failure =
   /** Signed out, ended on another device, or expired. */
   | { kind: 'sessionEnded' }
   /** The browser forgot the Session, but the Core may still have it. */
-  | { kind: 'signOutNotConfirmed' };
+  | { kind: 'signOutNotConfirmed' }
+  /** The Core did not accept a change. It stays in the queue. */
+  | { kind: 'changeRejected' };
