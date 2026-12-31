@@ -1,0 +1,109 @@
+@use '@angular/material' as mat;
+
+// Material 3 with the design tokens of the contract, mapped as in android/app/src/main/kotlin/mhc/privatecloud/Theme.kt.
+html {
+  color-scheme: light dark;
+  @include mat.theme((
+    color: mat.$azure-palette,
+    typography: (plain-family: var(--font-text), brand-family: var(--font-heading)),
+  ));
+  @include mat.theme-overrides((
+    primary: var(--color-primary),
+    on-primary: var(--color-on-primary),
+    background: var(--color-background),
+    on-background: var(--color-on-background),
+    surface: var(--color-background),
+    on-surface: var(--color-on-background),
+    on-surface-variant: var(--color-on-background),
+    error: var(--color-error),
+  ));
+  // Touch targets (docs/design.md)
+  @include mat.button-overrides((
+    filled-container-height: var(--touch-target),
+    outlined-container-height: var(--touch-target),
+    text-container-height: var(--touch-target),
+  ));
+  @include mat.icon-button-overrides((state-layer-size: var(--touch-target)));
+  @include mat.menu-overrides((container-color: var(--mat-sys-background), container-shape: 8px));
+  --touch-target: 48px;
+  background: var(--mat-sys-background);
+  color: var(--mat-sys-on-background);
+  font: var(--mat-sys-body-large);
+  overflow-wrap: anywhere;
+  // The header and the bar at the bottom never cover what has the focus.
+  scroll-padding-block: 72px;
+}
+
+body {
+  margin: 0;
+}
+
+h1 {
+  font: var(--mat-sys-headline-medium);
+}
+
+h2 {
+  font: var(--mat-sys-title-large);
+}
+
+h1,
+h2 {
+  font-weight: var(--font-heading-weight);
+  margin-block: 0 16px;
+}
+
+// They get the focus only so that a screen reader reads them, never from the keyboard.
+[tabindex='-1']:focus {
+  outline: none;
+}
+
+.failure {
+  color: var(--mat-sys-error);
+}
+
+form {
+  max-width: 640px;
+}
+
+mat-form-field {
+  margin-block-end: 16px;
+  width: 100%;
+}
+
+input:is([type='checkbox'], [type='radio']) {
+  accent-color: var(--mat-sys-primary);
+  flex: none;
+  height: 20px;
+  margin: 0 0 0 4px;
+  width: 20px;
+
+  &:focus-visible {
+    outline: 2px solid var(--mat-sys-primary);
+    outline-offset: 2px;
+  }
+}
+
+// A heading with icons and buttons at its edge
+.heading {
+  align-items: center;
+  display: flex;
+  gap: 8px;
+  margin-block-end: 16px;
+
+  > :first-child {
+    flex: 1;
+    margin: 0;
+    min-width: 0;
+  }
+}
+
+// Only for a screen reader
+.visually-hidden {
+  clip-path: inset(50%);
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  position: absolute;
+  white-space: nowrap;
+  width: 1px;
+}

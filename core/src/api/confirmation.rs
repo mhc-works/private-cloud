@@ -34,7 +34,7 @@ pub struct PasskeyConfirmation {
     responses(
         (status = 200, description = "Options for the passkey", body = PasskeySignIn),
         (status = 401, description = "`not_signed_in`", body = ErrorResponse),
-        (status = 503, description = "`unavailable`: no database or no certificate of the Android App", body = ErrorResponse),
+        (status = 503, description = "`unavailable`: no database", body = ErrorResponse),
     )
 )]
 pub async fn begin_confirmation(
@@ -51,7 +51,6 @@ pub async fn begin_confirmation(
 
 impl PasskeyConfirmation {
     pub async fn check(&self, state: &AppState, session: VerifiedSession) -> Result<(), ErrorCode> {
-        let passkeys = state.passkeys()?;
         let ceremony = state
             .confirmation_ceremonies
             .take(&self.ceremony)
@@ -59,7 +58,7 @@ impl PasskeyConfirmation {
             .ok_or(ErrorCode::UnknownCeremony)?;
         sign_in::confirm(
             &state.database,
-            passkeys,
+            &state.passkeys,
             &ceremony.authentication,
             &self.answer,
             session,

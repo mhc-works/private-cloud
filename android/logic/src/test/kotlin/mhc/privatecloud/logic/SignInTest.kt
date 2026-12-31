@@ -37,7 +37,10 @@ class SignInTest {
         assertEquals(listOf(coreOptions), device.signInOptions)
         val completion = server.takeRequest()
         assertEquals("POST /sign-in/complete", completion.line())
-        assertEquals(mapOf("ceremony" to "c-1", "answer" to deviceAnswer, "device_name" to "Pixel 9"), completion.jsonFields())
+        assertEquals(
+            mapOf("ceremony" to "c-1", "answer" to deviceAnswer, "device_name" to "Pixel 9", "is_persistent" to "true"),
+            completion.jsonFields(),
+        )
     }
 
     // A foreign server could pass on the options of the real Core and use the answer to sign in there.

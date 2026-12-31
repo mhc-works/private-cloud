@@ -104,10 +104,11 @@ async fn serve() -> Result<(), CommandError> {
     let listen_address = configuration::listen_address()?;
     let database = Database::new(configuration::database_options()?);
     let passkeys = configuration::passkeys()?;
-    if passkeys.is_none() {
+    let web_app = configuration::web_app()?;
+    if passkeys.certificates().is_empty() {
         tracing::warn!(
             error_kind = "no_android_certificate",
-            "no passkeys without CORE_ANDROID_CERTIFICATE_FINGERPRINTS"
+            "no passkeys in the Android App without CORE_ANDROID_CERTIFICATE_FINGERPRINTS"
         );
     }
     let is_login_role_checked = match database.check_login_role().await {
@@ -126,7 +127,7 @@ async fn serve() -> Result<(), CommandError> {
         .map_err(|_| CommandError::Listen)?;
     tracing::info!("the Core is running");
     tokio::spawn(delete_expired_sessions_regularly(database.clone()));
-    let server = axum::serve(listener, api::router(database.clone(), passkeys))
+    let server = axum::serve(listener, api::router(database.clone(), passkeys, web_app))
         .with_graceful_shutdown(terminated);
     tokio::select! {
         result = server => result.map_err(|_| CommandError::Listen),

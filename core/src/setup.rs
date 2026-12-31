@@ -7,7 +7,7 @@ use crate::database::{Database, DatabaseError};
 use crate::one_time_code::{self, OneTimeCode};
 use crate::registration::{self, RegisteringUser};
 use crate::secret::SecretHash;
-use crate::session::DeviceName;
+use crate::session::NewSession;
 
 #[derive(Debug, thiserror::Error)]
 pub enum SetupError {
@@ -83,7 +83,7 @@ pub async fn complete(
     database: &Database,
     user: &RegisteringUser,
     credential: &Credential,
-    device_name: &DeviceName,
+    new_session: &NewSession,
 ) -> Result<String, SetupError> {
     let mut transaction = database.begin_for_user(user.id).await?;
     // The database decides who is first: a simultaneous completion waits here for this one and then inserts nothing.
@@ -108,5 +108,5 @@ pub async fn complete(
         .bind(&user.name)
         .execute(&mut *transaction)
         .await?;
-    Ok(registration::finish(transaction, user.id, credential, device_name).await?)
+    Ok(registration::finish(transaction, user.id, credential, new_session).await?)
 }

@@ -4,8 +4,8 @@ use serde_json::{Value, json};
 
 use crate::authenticator::SoftwareAuthenticator;
 use crate::http::{
-    RELYING_PARTY_ID, core, core_without_certificate, error, post, send_to, send_with_token,
-    unreachable_database,
+    FOREIGN_WEB_ORIGINS, RELYING_PARTY_ID, WEB_ORIGIN, core, core_without_certificate, error, post,
+    send_to, send_with_token, unreachable_database,
 };
 use crate::logs::LogBuffer;
 use crate::postgres::TestDatabase;
@@ -116,6 +116,27 @@ async fn existing_passkey_signs_in_another_device() {
 }
 
 #[tokio::test]
+async fn passkey_of_the_android_app_signs_in_the_web_app() {
+    let mut ada = SignedInAda::new(Value::Null).await;
+    ada.authenticator.origin = WEB_ORIGIN.into();
+    let (status, body) = ada.sign_in("Firefox (Linux)".into()).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+}
+
+#[tokio::test]
+async fn web_app_signs_in_without_a_certificate_of_the_android_app() {
+    let mut ada = SignedInAda::new(Value::Null).await;
+    ada.core = core_without_certificate(ada.test_database.database());
+    assert_eq!(
+        ada.sign_in(Value::Null).await,
+        error(401, "sign_in_rejected"),
+        "the Android App"
+    );
+    ada.authenticator.origin = WEB_ORIGIN.into();
+    assert_eq!(ada.sign_in(Value::Null).await.0, StatusCode::OK);
+}
+
+#[tokio::test]
 async fn new_counter_is_stored_and_must_grow() {
     let mut ada = SignedInAda::new(Value::Null).await;
     ada.authenticator.sign_count = 5;
@@ -141,7 +162,7 @@ async fn new_counter_is_stored_and_must_grow() {
 #[tokio::test]
 async fn rejected_passkeys_create_no_session_and_give_no_reason() {
     type Change = fn(&mut SoftwareAuthenticator);
-    let changes: [(&str, Change); 9] = [
+    let changes: [(&str, Change); 7] = [
         ("unknown User", |authenticator| {
             authenticator.user_handle = "A".repeat(22).into();
         }),
@@ -163,12 +184,6 @@ async fn rejected_passkeys_create_no_session_and_give_no_reason() {
         ("foreign app", |authenticator| {
             authenticator.origin = format!("android:apk-key-hash:{}", "A".repeat(43));
         }),
-        ("own web origin", |authenticator| {
-            authenticator.origin = format!("https://{RELYING_PARTY_ID}");
-        }),
-        ("foreign web origin", |authenticator| {
-            authenticator.origin = "https://evil.example".into();
-        }),
         ("no user verification", |authenticator| {
             authenticator.verifies_user = false;
         }),
@@ -179,6 +194,12 @@ async fn rejected_passkeys_create_no_session_and_give_no_reason() {
         change(&mut ada.authenticator);
         assert_eq!(ada.sign_in(Value::Null).await, rejected, "{reason}");
         assert_eq!(ada.session_count().await, 1, "{reason}");
+    }
+
+    let mut ada = SignedInAda::new(Value::Null).await;
+    for origin in FOREIGN_WEB_ORIGINS {
+        ada.authenticator.origin = origin.into();
+        assert_eq!(ada.sign_in(Value::Null).await, rejected, "{origin}");
     }
 
     let ada = SignedInAda::new(Value::Null).await;
@@ -266,21 +287,15 @@ async fn device_names_are_optional_cleaned_and_limited() {
 }
 
 #[tokio::test]
-async fn sign_in_is_unavailable_without_certificate_or_database() {
-    let unavailable = error(503, "unavailable");
-    let without_certificate = core_without_certificate(unreachable_database());
-    let body = json!({"ceremony": "unknown", "answer": ""});
-    assert_eq!(
-        send_to(&without_certificate, "POST", "/sign-in/begin").await,
-        unavailable
-    );
-    assert_eq!(complete(&without_certificate, &body).await, unavailable);
-
+async fn sign_in_is_unavailable_without_database() {
     let without_database = core(unreachable_database());
     let ada = SignedInAda::new(Value::Null).await;
     let (ceremony, options) = begin(&without_database).await;
     let body = json!({"ceremony": ceremony, "answer": ada.authenticator.sign_in(&options)});
-    assert_eq!(complete(&without_database, &body).await, unavailable);
+    assert_eq!(
+        complete(&without_database, &body).await,
+        error(503, "unavailable")
+    );
 }
 
 #[tokio::test]

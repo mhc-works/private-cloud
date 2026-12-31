@@ -1,0 +1,13 @@
+/* Generated from vertrag/design-tokens.json by scripts/tokens.mjs. Do not edit. */
+:root {
+  --color-primary: light-dark(#1F5FA8, #A9C7FF);
+  --color-on-primary: light-dark(#FFFFFF, #06306B);
+  --color-background: light-dark(#FAFAF7, #121316);
+  --color-on-background: light-dark(#1B1C1E, #E3E2E6);
+  --color-error: light-dark(#B3261E, #F2B8B5);
+  --color-ok: light-dark(#1B6B3A, #8FD8A3);
+  --color-warning: light-dark(#B87000, #F2C063);
+  --font-text: sans-serif;
+  --font-heading: sans-serif;
+  --font-heading-weight: 600;
+}

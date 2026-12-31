@@ -8,85 +8,13 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 run="core-smoke-$$"
-built_image="$run:test"
-built_backup_image="$run-backup:test"
-image="${1:-$built_image}"
-backup_image="${2:-$built_backup_image}"
-domain="app.example.org"
-home_ranges="192.168.1.0/24,fd00:1234::/64"
-home_client="192.168.1.20"
-home_client_ipv6="fd00:1234::20"
-outside_client="203.0.113.7"
-# Invented fingerprint of a certificate; such a value is public.
-fingerprint="00:01:02:03:04:05:06:07:08:09:0A:0B:0C:0D:0E:0F:10:11:12:13:14:15:16:17:18:19:1A:1B:1C:1D:1E:1F"
-admin_password="onlyForTheSmokeTestAdmin"
-backup_password="onlyForTheSmokeTestBackup"
+# shellcheck source=deploy/test-stack.sh
+source deploy/test-stack.sh "$@"
 wrong_code="AAAA-AAAA-AAAA"
 code_regex='[0-9A-Z]{4}-[0-9A-Z]{4}-[0-9A-Z]{4}'
 fail2ban_base_image="alpine:3.23"
 nginx_404="*<center>nginx</center>* 404" # the error page of nginx: the request did not reach the Core
 
-work_directory=$(mktemp -d)
-environment_file="$work_directory/.env"
-compose=(docker compose -p "$run" --progress quiet --env-file "$environment_file"
-  -f deploy/docker-compose.yml -f "$work_directory/override.yml")
-
-fail() { echo "ERROR: $*"; exit 1; }
-expect() { # description, actual text, glob pattern
-  # shellcheck disable=SC2254 # the pattern must stay a pattern
-  case "$2" in $3) ;; *) fail "$1: got '$2', expected '$3'" ;; esac
-}
-clean_up() {
-  "${compose[@]}" down --volumes --timeout 1 >/dev/null 2>&1 || true
-  docker rm -f "$run-proxy" >/dev/null 2>&1 || true
-  docker network rm "$run-proxy" >/dev/null 2>&1 || true
-  docker image rm "$built_image" "$built_backup_image" >/dev/null 2>&1 || true
-  rm -rf "$work_directory"
-}
-trap clean_up EXIT
-# The stack has one version for both images.
-[ "${image##*:}" = "${backup_image##*:}" ] || fail "the two images need the same tag"
-
-# --- Configuration --------------------------------------------------------------------------------------------------
-write_environment_file() { # address of the proxy
-  cat > "$environment_file" <<ENVIRONMENT
-CORE_IMAGE=${image%:*}
-CORE_BACKUP_IMAGE=${backup_image%:*}
-CORE_VERSION=${image##*:}
-CORE_DOMAIN=$domain
-CORE_PROXY_ADDRESS=$1
-CORE_PROXY_NETWORK=$run-proxy
-CORE_DB_ADMIN_PASSWORD=$admin_password
-CORE_DB_PASSWORD=onlyForTheSmokeTestCore
-CORE_DB_BACKUP_PASSWORD=$backup_password
-CORE_ANDROID_CERTIFICATE_FINGERPRINTS=$fingerprint
-CORE_HOME_NETWORK=$home_ranges
-ENVIRONMENT
-  chmod 600 "$environment_file"
-}
-write_environment_file 192.0.2.1 # replaced as soon as the proxy has its address
-mkdir "$work_directory/generated"
-cat > "$work_directory/override.yml" <<OVERRIDE
-# Generated names instead of the fixed ones, and no files on the host
-services:
-  core_db:
-    container_name: !reset null
-    volumes: [{type: tmpfs, target: /var/lib/postgresql/data}]
-    healthcheck: {start_period: 30s, start_interval: 1s}
-  core: {container_name: !reset null}
-  core_backup:
-    container_name: !reset null
-    volumes: !override [core_backup_work:/var/lib/private-cloud-backup]
-  core_restore:
-    volumes: !override [core_backup_work:/var/lib/private-cloud-backup]
-  core_nginx:
-    container_name: !reset null
-    volumes:
-      - {type: tmpfs, target: /var/log/nginx}
-      - {type: bind, source: $work_directory/generated, target: /etc/nginx/generated, read_only: true}
-OVERRIDE
-
-home_network() { CORE_HOME_NETWORK="$1" deploy/home-network.sh; }
 expect "home network from the configuration" "$(home_network "$home_ranges" | paste -sd ' ')" \
   "192.168.1.0/24 1; fd00:1234::/64 1;"
 for invalid_range in 0.0.0.0/0 ::/0 "192.168.1.0/24;}" 192.168.1.20; do
@@ -154,31 +82,29 @@ STAND_IN
 
   expect "deploy.sh with an unknown version" "$(run_deploy sha-0000000)" "*ERROR: there is no Core image*"
   expect "version after a failed pull" "$(value_of CORE_VERSION)" "$published_version"
+  # The last step, on a terminal and without the Android App: now everything after the start of the stack succeeds.
+  sed -i "s/^CORE_ANDROID_CERTIFICATE_FINGERPRINTS=.*/CORE_ANDROID_CERTIFICATE_FINGERPRINTS=/" "$deploy_environment"
+  cat > "$work_directory/bin/sudo" <<STAND_IN
+#!/usr/bin/env bash
+case "\$*" in
+  *" curl "*/status) echo '{"status":"ok","database":"reachable","setup":"open"}' ;;
+  *" core_migrate setup-code") echo "the Setup Code" ;;
+  *" psql "*) cat > /dev/null ;;
+esac
+STAND_IN
+  printf '#!/usr/bin/env bash\n' > "$work_directory/bin/fail2ban-client" && chmod +x "$work_directory/bin/fail2ban-client"
+  export PATH="$work_directory/bin:$PATH" CLONE_IS_UPDATED=1
+  # Enter for the fingerprint, then the answer to the question about the code.
+  expect "Setup Code without the Android App" \
+    "$(printf '\ny\n' | script -qec "$clone/deploy/deploy.sh $published_version" /dev/null)" "*Show a Setup Code now?*the Setup Code*OK*"
+
   chmod 644 "$deploy_environment" && sed -i 's/^CORE_DB_PASSWORD=.*/CORE_DB_PASSWORD=/' "$deploy_environment"
   expect "deploy.sh with a readable .env" "$(run_deploy)" "*ERROR: .env has permissions 644*"
   expect "no password in a readable .env" "$(value_of CORE_DB_PASSWORD)" ""
 ) || { echo "ERROR: deploy.sh does not prepare the start correctly (line above)"; exit 1; }
 
 # --- Start ----------------------------------------------------------------------------------------------------------
-if [ "$image" = "$built_image" ]; then
-  docker build --quiet --tag "$image" core >/dev/null || fail "the image of the Core does not build"
-fi
-if [ "$backup_image" = "$built_backup_image" ]; then
-  docker build --quiet --tag "$backup_image" --target backup core >/dev/null || fail "the image of the Backup does not build"
-fi
-write_environment_file 192.0.2.1
-home_network "$home_ranges" > "$work_directory/generated/home-network.geo"
-chmod a+x "$work_directory"
-chmod -R a+rX "$work_directory/generated"
-
-docker network create "$run-proxy" >/dev/null
-nginx_image=$("${compose[@]}" config --images | grep '^nginx:') || fail "docker-compose.yml is invalid"
-docker run -d --name "$run-proxy" --network "$run-proxy" --entrypoint sleep "$nginx_image" 600 >/dev/null
-write_environment_file "$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$run-proxy")"
-
-# `up` returns when Postgres was healthy, the migration and the role setup succeeded, and the Core is healthy.
-"${compose[@]}" up -d || fail "the stack does not start: $("${compose[@]}" logs --tail 20 2>&1)"
-container_id() { "${compose[@]}" ps -aq "$1"; }
+start_stack
 
 site="http://core_nginx"
 post_json=(-X POST -H "Content-Type: application/json" -d)
@@ -209,7 +135,8 @@ expect "health check of the Core" "$(docker inspect -f '{{.State.Health.Status}}
 expect "restrictions of the Core (user, read-only, capabilities, memory limit)" \
   "$(docker inspect -f '{{.Config.User}} {{.HostConfig.ReadonlyRootfs}} {{.HostConfig.CapDrop}} {{.HostConfig.Memory}}' \
     "$core_container")" "65532:65532 true ?ALL? 268435456"
-expect "layers of the image (only the program)" "$(docker image inspect -f '{{len .RootFS.Layers}}' "$image")" 1
+expect "layers of the image (only the program and the Web App)" \
+  "$(docker image inspect -f '{{len .RootFS.Layers}}' "$image")" 2
 if docker exec "$core_container" /bin/sh -c true >/dev/null 2>&1; then fail "the image contains a shell"; fi
 core_environment=$(docker inspect -f '{{json .Config.Env}}' "$core_container")
 for forbidden in CORE_MIGRATION_DATABASE_URL "$admin_password"; do
@@ -246,6 +173,37 @@ expect "asset links" \
   "$(request "$outside_client" "$site/.well-known/assetlinks.json" -w ' %{content_type} %{http_code}')" \
   '*"relation":?"delegate_permission/common.get_login_creds"?*"package_name":"com.mhc_works.privatecloud"*"'"$fingerprint"'"* application/json 200'
 
+# --- Web App --------------------------------------------------------------------------------------------------------
+headers_of() { request "$outside_client" -o /dev/null -D - "$@"; } # -> the headers and " <status>"
+start_page=$(request "$outside_client" "$site/app/")
+expect "start page of the Web App" "$start_page" "*<app-root>* 200"
+expect "address without a path" "$(request "$outside_client" "$site/" -o /dev/null -w '%{redirect_url} %{http_code}')" "*/app/ 307"
+expect "page of the Web App" "$(request "$outside_client" "$site/app/account")" "$start_page"
+expect "start page with HEAD" "$(headers_of --head "$site/app/")" "*text/html* 200"
+expect "missing file of the Web App" "$(request "$outside_client" "$site/app/missing.js")" '{"error":"unknown_operation"} 404'
+expect "hidden path of the Web App" "$(request "$outside_client" "$site/app/.env")" "$nginx_404"
+page_headers=$(headers_of "$site/app/")
+for header in "Content-Security-Policy: default-src 'none'; script-src 'self';" "require-trusted-types-for 'script'" \
+  "Cache-Control: no-store" "X-Content-Type-Options: nosniff" "Referrer-Policy: no-referrer" "Strict-Transport-Security: "; do
+  [ "$(grep -ciF "$header" <<< "$page_headers")" = 1 ] || fail "the start page does not have this header exactly once: $header"
+done
+script=$(grep -Eo 'main-[A-Z0-9]+\.js' <<< "$start_page" | head -1)
+expect "script of the Web App" "$(headers_of "$site/app/$script")" "*immutable* 200"
+for file in "ngsw-worker.js text/javascript" "ngsw.json application/json" "manifest.webmanifest application/manifest+json"; do
+  file_headers=$(headers_of "$site/app/${file% *}")
+  expect "${file% *} with its type" "${file_headers,,}" "*content-type: ${file#* }* 200"
+  expect "${file% *} is always up to date" "${file_headers,,}" "*cache-control: no-cache*"
+done
+compressed=(--http1.0 -H "Accept-Encoding: gzip")
+for file in "" "$script" ngsw.json manifest.webmanifest favicon.svg; do
+  expect "compressed /app/$file" "$(headers_of "${compressed[@]}" "$site/app/$file")" "*Content-Encoding: gzip* 200"
+done
+api_headers=$(headers_of "${compressed[@]}" "$site/status")
+if grep -qi "Content-Encoding" <<< "$api_headers"; then fail "nginx compresses an answer of the API"; fi
+expect "start page for the service worker" "$(request "$outside_client" "$site/app/index.html")" "$start_page"
+item_id="01890a5d-ac96-774b-bcce-b302099a8057" # invented
+expect "address of an Item" "$(request "$outside_client" "$site/app/checklists/$item_id")" "$start_page"
+
 # --- Setup and recovery only from the home network ------------------------------------------------------------------
 begin_setup() { # address of the client, code
   request "$1" "${post_json[@]}" "{\"name\":\"Smoke\",\"code\":\"$2\"}" "$site/setup/begin"
@@ -259,7 +217,6 @@ expect "wrong Setup Code at home, IPv6" "$(begin_setup "$home_client_ipv6" "$wro
 expect "wrong Recovery Code at home" "$(begin_recovery "$home_client")" "$rejected_code"
 
 if docker exec "$core_container" /core setup-code >/dev/null 2>&1; then fail "the running Core issues a Setup Code"; fi
-issue_code() { "${compose[@]}" run --rm -T core_migrate "$@" 2>/dev/null; } # as the owner does on the Pi
 setup_code_output=$(issue_code setup-code) || fail "setup-code fails"
 setup_code=${setup_code_output%%$'\n'*}
 [[ "$setup_code" =~ ^$code_regex$ ]] || fail "setup-code prints no code"
@@ -325,6 +282,7 @@ expect_counted "$outside_client" '"GET /me" 401'
 expect_counted "$outside_client" '"POST /sign-in/complete" 401'
 if grep -Evq '" 40[13] ' <<< "$counted"; then fail "fail2ban counts more than 401 and 403"; fi
 if grep -qF '?' <<< "$access_log"; then fail "the access log contains a query"; fi
+if grep -qF "$item_id" <<< "$access_log"; then fail "the access log contains the ID of an Item"; fi
 
 # --- Too many requests ----------------------------------------------------------------------------------------------
 # Every check has its own client, because nginx counts per address. 20 requests stay below the general limit.
@@ -332,6 +290,10 @@ expect "limit for the sign-in" "$(count_statuses 203.0.113.8 -X POST "$site/sign
 expect "limit for codes" \
   "$(count_statuses 192.168.1.21 "${post_json[@]}" "{\"code\":\"$wrong_code\"}" "$site/recovery/begin?[1-20]")" "* 403*429"
 expect "limit for all requests" "$(count_statuses 203.0.113.9 "$site/status?[1-100]")" "* 200*429"
+expect "limit for the Web App" "$(count_statuses 203.0.113.10 "$site/app/checklists/$item_id?[1-200]")" "* 200*429"
+expect "API for the same client after that" "$(request 203.0.113.10 "$site/status")" '{"status":"ok",* 200'
+container_logs=$("${compose[@]}" logs core core_nginx 2>&1)
+if grep -qF "$item_id" <<< "$container_logs"; then fail "a log contains the ID of an Item"; fi
 expect "status for another client after that" "$(request "$outside_client" "$site/status")" '{"status":"ok",* 200'
 
 echo "OK"

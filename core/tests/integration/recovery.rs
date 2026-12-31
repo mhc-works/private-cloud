@@ -8,9 +8,9 @@ use sqlx::{ConnectOptions, Connection};
 
 use crate::authenticator::SoftwareAuthenticator;
 use crate::command_line::issue_recovery_code;
-use crate::http::{core, core_without_certificate, error, post, unreachable_database};
+use crate::http::{WEB_ORIGIN, core, error, post, unreachable_database};
 use crate::logs::LogBuffer;
-use crate::sessions::{BOB_TOKEN, add_bob, me};
+use crate::sessions::{BOB_TOKEN, add_bob, me, set_last_use};
 use crate::setup::{CEREMONY_VALIDITY, advance_clock};
 use crate::sign_in::{SignedInAda, current_device_name, token};
 
@@ -359,16 +359,32 @@ async fn ceremony_works_once_and_for_five_minutes() {
 }
 
 #[tokio::test]
-async fn recovery_is_unavailable_without_certificate_or_database() {
-    let ada = SignedInAda::new(Value::Null).await;
-    let code = issue_recovery_code(&ada.test_database, "Ada").await;
-    let unavailable = error(503, "unavailable");
-    let without_certificate = core_without_certificate(ada.test_database.database());
-    assert_eq!(begin(&without_certificate, &code).await, unavailable);
-    let body = json!({"ceremony": "unknown", "answer": ""});
-    assert_eq!(complete(&without_certificate, &body).await, unavailable);
+async fn recovery_is_unavailable_without_database() {
     let without_database = core(unreachable_database());
-    assert_eq!(begin(&without_database, &code).await, unavailable);
+    assert_eq!(
+        begin(&without_database, "AAAA-AAAA-AAAA").await,
+        error(503, "unavailable")
+    );
+}
+
+#[tokio::test]
+async fn new_passkey_of_the_web_app_gets_a_short_session_and_signs_in_the_android_app() {
+    let mut ada = SignedInAda::new(Value::Null).await;
+    let code = issue_recovery_code(&ada.test_database, "Ada").await;
+    let (_, begun) = begin(&ada.core, &code).await;
+    let mut authenticator = SoftwareAuthenticator::new();
+    authenticator.origin = WEB_ORIGIN.into();
+    let answer = authenticator.register(begun["options"].as_str().unwrap());
+    let body = json!({"ceremony": begun["ceremony"], "answer": answer, "is_persistent": false});
+    let (status, body) = complete(&ada.core, &body).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    set_last_use(&ada, "24 hours").await;
+    assert_eq!(me(&ada, &token(&body)).await, error(401, "not_signed_in"));
+
+    authenticator.origin = ada.authenticator.origin.clone();
+    ada.authenticator = authenticator;
+    let (status, body) = ada.sign_in("Phone".into()).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
 }
 
 #[tokio::test]

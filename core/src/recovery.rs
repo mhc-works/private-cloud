@@ -8,7 +8,7 @@ use crate::database::{Database, DatabaseError, UserId};
 use crate::one_time_code::{self, OneTimeCode};
 use crate::registration::{self, RegisteringUser};
 use crate::secret::SecretHash;
-use crate::session::DeviceName;
+use crate::session::NewSession;
 
 #[derive(Debug, thiserror::Error)]
 pub enum RecoveryError {
@@ -69,7 +69,7 @@ pub async fn complete(
     database: &Database,
     user: &RegisteringUser,
     credential: &Credential,
-    device_name: &DeviceName,
+    new_session: &NewSession,
 ) -> Result<String, RecoveryError> {
     let mut transaction = database.begin_for_user(user.id).await?;
     // A simultaneous recovery with the same code waits here for this one and then finds no code.
@@ -89,7 +89,7 @@ pub async fn complete(
     sqlx::query("DELETE FROM core.sessions")
         .execute(&mut *transaction)
         .await?;
-    let token = registration::finish(transaction, user.id, credential, device_name).await?;
+    let token = registration::finish(transaction, user.id, credential, new_session).await?;
     tracing::info!("a passkey was replaced with a Recovery Code");
     Ok(token)
 }

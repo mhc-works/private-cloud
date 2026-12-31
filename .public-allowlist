@@ -25,6 +25,14 @@ host services.gradle.org
 host apache.org
 host schemas.android.com
 
+# Packages of the Web App (package-lock.json: registry, funding links, a package) and the SVG namespace
+host registry.npmjs.org
+host opencollective.com
+host tidelift.com
+host paulmillr.com
+host colorjs.io
+host www.w3.org
+
 # Addresses reserved for documentation (RFC 5737), loopback and the unspecified address
 ip 192.0.2.
 ip 198.51.100.

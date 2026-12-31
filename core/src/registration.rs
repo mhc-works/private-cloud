@@ -6,7 +6,7 @@ use webauthn_rs_core::proto::Credential;
 
 use crate::database::{DatabaseError, UserId};
 use crate::secret::SecretHash;
-use crate::session::{self, DeviceName};
+use crate::session::{self, NewSession};
 
 /// The User for whom a begun registration is.
 pub struct RegisteringUser {
@@ -22,7 +22,7 @@ pub async fn finish(
     mut transaction: Transaction<'static, Postgres>,
     user_id: UserId,
     credential: &Credential,
-    device_name: &DeviceName,
+    new_session: &NewSession,
 ) -> Result<String, DatabaseError> {
     sqlx::query(
         "INSERT INTO core.passkeys (credential_id, user_id, credential) VALUES ($1, $2, $3)",
@@ -32,7 +32,7 @@ pub async fn finish(
     .bind(Json(credential))
     .execute(&mut *transaction)
     .await?;
-    let token = session::create(&mut transaction, user_id, device_name).await?;
+    let token = session::create(&mut transaction, user_id, new_session).await?;
     transaction.commit().await?;
     Ok(token)
 }

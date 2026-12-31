@@ -6,7 +6,7 @@ One Rust package with one HTTP API on Postgres (ADR 0015, 0017). The API is in `
 
 - `rustup` installs the toolchain from `rust-toolchain.toml`. `cargo-deny` is needed in the version that `../.github/workflows/core.yml` names. Docker must run: the tests start Postgres.
 - `src/configuration.rs` lists the environment variables, `cargo run` without a command prints the commands. For a local run: `migrate`, then the login role as in `../deploy/db/core-role.sql`, then `serve`.
-- `docker build core` builds the image; `../deploy/smoke-test.sh` tests it with Postgres and nginx. `docker build --target backup core` builds the image of the Backup.
+- `docker build --build-context web=web core` (at the root of the repo) builds the image with the Web App; `../deploy/smoke-test.sh` tests it with Postgres and nginx. `docker build --target backup core` builds the image of the Backup.
 
 ### Check
 

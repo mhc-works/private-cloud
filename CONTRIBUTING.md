@@ -12,7 +12,7 @@ checks, and a skipped check counts as passed.
 - Enable the hooks: `git config core.hooksPath .githooks`. They refuse private data and secrets and
   run the checks of the parts you change. Nothing private goes into a file, a commit message, an issue
   or a pull request.
-- The rules and the setup of each part are in `core/AGENTS.md` and `android/AGENTS.md`.
+- The rules and the setup of each part are in `core/AGENTS.md`, `android/AGENTS.md` and `web/AGENTS.md`.
 
 ## Sign-off (DCO)
 

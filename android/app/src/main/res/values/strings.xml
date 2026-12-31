@@ -21,9 +21,9 @@
     <string name="refresh">Check again</string>
 
     <string name="setup_title">Setup</string>
-    <string name="setup_text">This Core has no User yet. The first User becomes Admin and signs in with a passkey of this device; there is no password. The Setup works only from the home network.</string>
+    <string name="setup_text">This Core has no User yet. The first User becomes Admin and signs in with a passkey of this device; there is no password. The Setup works only in the home network.</string>
     <string name="setup_username">Username</string>
-    <string name="setup_username_help">You need it only to recover a lost passkey.</string>
+    <string name="setup_username_help">You need it only to replace a lost passkey.</string>
     <string name="setup_code">Setup Code</string>
     <string name="setup_code_help">On the Pi: %1$s</string>
     <string name="setup_start">Create passkey</string>
@@ -36,7 +36,7 @@
 
     <string name="recovery_open">Lost your passkey?</string>
     <string name="recovery_title">Replace the passkey</string>
-    <string name="recovery_text">The Admin gets the Recovery Code on the Pi. With it this device creates a new passkey; all previous passkeys and all Sessions on other devices end. This works only from the home network.</string>
+    <string name="recovery_text">The Admin gets the Recovery Code on the Pi. With it this device creates a new passkey; all previous passkeys and all Sessions on other devices end. This works only in the home network.</string>
     <string name="recovery_code">Recovery Code</string>
     <string name="recovery_code_help">On the Pi: %1$s \"&lt;name&gt;\"</string>
     <string name="recovery_start">Create new passkey</string>
@@ -83,7 +83,7 @@
     </plurals>
     <string name="owner_checking">Checking whose data is on this device …</string>
     <plurals name="owner_other_user">
-        <item quantity="one">Somebody else used this device before. The Core may lack %1$d checklist of theirs. If you continue, they are deleted for good. If you sign out, they stay for that User.</item>
+        <item quantity="one">Somebody else used this device before. The Core may lack %1$d checklist of theirs. If you continue, it is deleted for good. If you sign out, it stays for that User.</item>
         <item quantity="other">Somebody else used this device before. The Core may lack %1$d checklists of theirs. If you continue, they are deleted for good. If you sign out, they stay for that User.</item>
     </plurals>
     <plurals name="owner_same_name">
@@ -280,7 +280,7 @@
     <string name="error_setup_completed">This Core is already set up. The Setup works only once.</string>
     <string name="error_backup_not_ready">The Backup is not ready for this. Another device may have changed something: it needs a confirmed password and a target that works.</string>
     <string name="error_internal">The Core has an internal error. Please try again later.</string>
-    <string name="error_unavailable">The Core is not ready: its database does not answer, or it does not know the fingerprint of this App.</string>
+    <string name="error_unavailable">The Core is not ready: its database does not answer.</string>
 
     <string name="failure_unknown_error_code">The Core reports an error that this version of the App does not know (HTTP %1$d). Please update the App or try again later.</string>
     <string name="failure_http_client_error">The Core at %1$s rejects the request (HTTP %2$d). Is the address correct?</string>
@@ -290,8 +290,8 @@
     <string name="failure_timed_out">The Core at %1$s does not answer in time. Please check the connection and the address.</string>
     <string name="failure_unexpected_answer">Something unexpected answered at %1$s. Is this the address of the Core?</string>
     <string name="failure_foreign_passkey_domain">The server at %1$s asks for a passkey of another domain. The App stopped, because this can be an attempt to use your passkey. Please check the address of the Core.</string>
-    <string name="failure_home_network_only_setup">The Setup works only from the home network. Please connect to the Wi-Fi at home and try again.</string>
-    <string name="failure_home_network_only_recovery">Replacing the passkey works only from the home network. Please connect to the Wi-Fi at home and try again.</string>
+    <string name="failure_home_network_only_setup">The Setup works only in the home network. Please connect to the Wi-Fi at home and try again.</string>
+    <string name="failure_home_network_only_recovery">Replacing the passkey works only in the home network. Please connect to the Wi-Fi at home and try again.</string>
     <string name="failure_name_missing">Please enter a name.</string>
     <string name="failure_name_too_long">The name can have at most %1$d characters.</string>
     <string name="failure_code_missing">Please enter the code from the Pi.</string>

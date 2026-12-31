@@ -20,3 +20,12 @@ Der Core ist ein einziges Go-Programm mit einer HTTP-API. PostgREST und Pocket I
 - „Ein Hostname“ wird zu „eine Anmeldung“: Es gibt mehr als einen Hostnamen, aber keinen Zugang ohne Session des Core.
 - Die Anmeldung ist eigener, sicherheitskritischer Code auf Basis einer Bibliothek und braucht Tests für Session, Abmeldung und Zurücksetzen.
 - Solange die Superapp den Standort nicht selbst meldet, bleibt der Webhook-Pfad die eine öffentliche Ausnahme.
+
+## Addendum: the Web App also uses the token, not a cookie
+
+The Web App sends the token of the Session in the header `Authorization`, like the Android App. The Core sets no cookie.
+
+- **Why:** The API has one way to authenticate. A foreign website cannot use the Session, because the browser adds nothing to a request by itself, so the API needs no protection against CSRF. On a computer that is not the User's, nothing of the Session may stay: the token is only in the memory of the tab.
+- **Price:** A script that runs in the page could read the token, which an `HttpOnly` cookie prevents. So the Core delivers the page with a strict CSP and Trusted Types, all scripts come from the Core itself, and a Session of the Web App ends after 24 hours without use instead of 90 days.
+- **"Remember me":** If the User chooses it, the token is in the IndexedDB of the browser and the Session ends after 90 days without use, like that of the Android App. The price is higher: whoever can use this account of the computer can use the Session. So the box is off before every sign-in, and a sign-out deletes the database. The browser decides when it also overwrites the deleted data on the disk; until then, somebody with access to the files of its profile could restore some of it. Nothing in a page can change that.
+- **Consequence:** Without "Remember me", reloading the page needs a new sign-in. The portal for the External Services needs its own answer, because an embedded page cannot send this header.

@@ -499,7 +499,7 @@ async fn log_contains_no_content() {
     }
 }
 
-/// What a Core in use holds must survive the update that brings the Items.
+/// What a Core in use holds must survive every update since the first version.
 #[tokio::test]
 async fn update_keeps_users_passkeys_and_sessions() {
     use sqlx::{ConnectOptions, postgres::PgConnectOptions};
@@ -517,7 +517,7 @@ async fn update_keeps_users_passkeys_and_sessions() {
         .await;
     let rows = "SELECT concat((SELECT json_agg(users) FROM core.users), (SELECT json_agg(setup) FROM core.setup),
                               (SELECT json_agg(passkeys) FROM core.passkeys),
-                              (SELECT json_agg(sessions) FROM core.sessions))";
+                              (SELECT jsonb_agg(to_jsonb(sessions) - 'is_persistent') FROM core.sessions))";
     let before: String = test_database.fetch_as_admin(rows).await;
 
     private_cloud_core::database::migrate(&options)

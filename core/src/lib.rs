@@ -17,3 +17,4 @@ pub mod setup;
 mod sign_in;
 mod sync;
 mod user;
+pub mod web_app;

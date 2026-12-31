@@ -1,0 +1,32 @@
+<header>
+  <span>{{ texts.appName }}</span>
+  @if (session.isActive()) {
+    <a routerLink="/account" routerLinkActive="current" ariaCurrentWhenActive="page" [attr.aria-label]="texts.account">
+      <app-icon name="account" />
+    </a>
+  }
+</header>
+@if (session.isActive()) {
+  <nav [attr.aria-label]="texts.areas">
+    @for (area of areas; track area.address) {
+      <a [routerLink]="addressOf(area)" routerLinkActive="current" ariaCurrentWhenActive="page">
+        <app-icon [name]="area.icon" />
+        {{ area.name }}
+      </a>
+    }
+  </nav>
+  <main>
+    @if (items.otherUser(); as question) {
+      <app-other-user [question]="question" />
+    } @else {
+      <router-outlet />
+    }
+  </main>
+} @else if (!session.isLoading()) {
+  <main>
+    @if (items.waitingCount() > 0) {
+      <p>{{ data.hasUnsentInMemory() ? texts.unsentInMemory : texts.unsentInDatabase }}</p>
+    }
+    <app-entry />
+  </main>
+}

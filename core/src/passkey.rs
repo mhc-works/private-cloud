@@ -1,7 +1,7 @@
-//! Passkeys of the Android App. webauthn-rs-core checks them; this module only sets the policy.
+//! Passkeys of the Android App and the Web App. webauthn-rs-core checks them; this module only sets the policy.
 //!
-//! The wrapper crate webauthn-rs does not fit: its builder always accepts the web origin of the relying party, and
-//! its registration that asks for a discoverable credential is limited to the Google Password Manager.
+//! The wrapper crate webauthn-rs does not fit: its registration that asks for a discoverable credential is limited to the
+//! Google Password Manager.
 
 use std::fmt;
 use std::str::FromStr;
@@ -95,14 +95,18 @@ pub struct Passkeys {
 }
 
 impl Passkeys {
-    /// Accepts passkeys only from Android apps with one of these certificates, never from a web page.
+    /// Accepts passkeys only from the Web App under exactly this domain and from Android apps with one of these
+    /// certificates.
     pub fn new(
         relying_party_id: &RelyingPartyId,
         certificates: Vec<CertificateFingerprint>,
     ) -> Result<Self, InvalidValue> {
+        let web_origin =
+            Url::parse(&format!("https://{}", relying_party_id.0)).map_err(|_| InvalidValue);
         let allowed_origins = certificates
             .iter()
             .map(CertificateFingerprint::origin)
+            .chain([web_origin])
             .collect::<Result<_, _>>()?;
         let webauthn = WebauthnCore::new_unsafe_experts_only(
             RELYING_PARTY_NAME,

@@ -55,7 +55,7 @@ fn user_name(typed: &str) -> Result<String, ErrorCode> {
         (status = 400, description = "`invalid_input`", body = ErrorResponse),
         (status = 403, description = "`invalid_code`", body = ErrorResponse),
         (status = 409, description = "`setup_completed`", body = ErrorResponse),
-        (status = 503, description = "`unavailable`: no database or no certificate of the Android App", body = ErrorResponse),
+        (status = 503, description = "`unavailable`: no database", body = ErrorResponse),
     )
 )]
 pub async fn begin_setup(
@@ -63,7 +63,6 @@ pub async fn begin_setup(
     JsonBody(request): JsonBody<BeginSetupRequest>,
 ) -> Result<Json<PasskeyRegistration>, ErrorCode> {
     let name = user_name(&request.name)?;
-    let passkeys = state.passkeys()?;
     let code_hash = OneTimeCode::from_typed(&request.code).hash();
     setup::check_code(&state.database, code_hash).await?;
 
@@ -72,7 +71,7 @@ pub async fn begin_setup(
         name,
         code_hash,
     };
-    registration::begin(passkeys, &state.setup_ceremonies, user)
+    registration::begin(&state.passkeys, &state.setup_ceremonies, user)
 }
 
 /// Complete the Setup
@@ -88,16 +87,22 @@ pub async fn begin_setup(
         (status = 400, description = "`invalid_input`, `unknown_ceremony` or `passkey_rejected`", body = ErrorResponse),
         (status = 403, description = "`invalid_code`: the code expired or was replaced in the meantime", body = ErrorResponse),
         (status = 409, description = "`setup_completed`", body = ErrorResponse),
-        (status = 503, description = "`unavailable`: no database or no certificate of the Android App", body = ErrorResponse),
+        (status = 503, description = "`unavailable`: no database", body = ErrorResponse),
     )
 )]
 pub async fn complete_setup(
     State(state): State<AppState>,
     JsonBody(request): JsonBody<CompleteRegistrationRequest>,
 ) -> Result<Json<SessionToken>, ErrorCode> {
-    let passkeys = state.passkeys()?;
     setup::ensure_open(&state.database).await?;
-    let (user, credential) = registration::complete(passkeys, &state.setup_ceremonies, &request)?;
-    let token = setup::complete(&state.database, &user, &credential, &request.device_name).await?;
+    let (user, credential) =
+        registration::complete(&state.passkeys, &state.setup_ceremonies, &request)?;
+    let token = setup::complete(
+        &state.database,
+        &user,
+        &credential,
+        &request.into_new_session(),
+    )
+    .await?;
     Ok(Json(SessionToken { token }))
 }

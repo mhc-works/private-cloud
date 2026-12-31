@@ -7,3 +7,12 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
+  # Angular releases its packages together, and they only work together.
+  - package-ecosystem: npm
+    directory: /web
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      angular:
+        patterns: ['@angular/*', typescript]

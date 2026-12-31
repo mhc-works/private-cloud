@@ -12,6 +12,8 @@ limit_req_zone $binary_remote_addr zone=api:10m rate=10r/s;
 limit_req_zone $binary_remote_addr zone=codes:1m rate=1r/s;
 # Stricter for the sign-in, which is two requests. It also protects the memory of the Core for begun ceremonies.
 limit_req_zone $binary_remote_addr zone=sign_in:1m rate=1r/s;
+# The files of the Web App
+limit_req_zone $binary_remote_addr zone=web_app:10m rate=20r/s;
 limit_req_status 429;
 limit_req_log_level warn;
 
@@ -31,7 +33,12 @@ upstream core {
 }
 
 # Log without query, headers and body (core/AGENTS.md, Logs). fail2ban/filter.d-core-failed-attempts.conf reads it.
-log_format core '$remote_addr - - [$time_local] "$request_method $uri" $status $body_bytes_sent';
+# An address of the Web App can name an Item, so the log says only that it was one.
+map $uri $logged_path {
+    default  $uri;
+    ~^/app/  /app/;
+}
+log_format core '$remote_addr - - [$time_local] "$request_method $logged_path" $status $body_bytes_sent';
 
 # Scheme of the request as NPM reports it; everything else counts as http.
 map $http_x_forwarded_proto $core_proto {

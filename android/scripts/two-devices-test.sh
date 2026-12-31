@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
-# Two devices against the real Core: starts Postgres in Docker, builds and starts the Core, creates a User with two
-# Sessions and runs TwoDevicesTest, which also sets the database back as after a restore. Everything is removed at the end. Needs Docker, the Rust toolchain and JDK 17.
+# Two devices against the real Core: starts Postgres in Docker, builds and starts the Core, creates a User and runs the
+# scenarios of vertrag/two-devices.json with two Web Apps (web/two-devices-test), two Android Apps, and one of each
+# (TwoDevicesTest). The Web Apps run in Node and in Chromium, with its database. Everything is removed at the end. Needs
+# Docker, the Rust toolchain, JDK 17, Node, and in web/: npm ci, npx playwright install chromium.
 # The last line is "OK" or "ERROR: ...".
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -42,11 +44,9 @@ CORE_MIGRATION_DATABASE_URL="postgres://postgres:$password@$database_address/pos
   || fail "the migration fails"
 docker exec -i -e CORE_DB_PASSWORD="$password" -e CORE_DB_BACKUP_PASSWORD="$password" "$container" psql -q -U postgres >/dev/null < deploy/db/core-role.sql \
   || fail "the login role cannot be created"
-# Passkeys need a device, so the Sessions are written directly. TwoDevicesTest knows these tokens.
-docker exec -i "$container" psql -q -v ON_ERROR_STOP=1 -U postgres >/dev/null <<'SQL' || fail "the Sessions cannot be created"
-WITH ada AS (INSERT INTO core.users (id, name, role) VALUES (gen_random_uuid(), 'Ada', 'admin') RETURNING id)
-INSERT INTO core.sessions (user_id, token_hash) SELECT id, sha256(token) FROM ada, (VALUES ('phone'::bytea), ('tablet')) AS tokens (token);
-SQL
+docker exec "$container" psql -q -v ON_ERROR_STOP=1 -U postgres >/dev/null \
+  -c "INSERT INTO core.users (id, name, role) VALUES (gen_random_uuid(), 'Ada', 'admin')" || fail "the User cannot be created"
+export TEST_DATABASE_CONTAINER="$container" TEST_CORE_STATE_SCRIPT="$PWD/android/scripts/core-state.sh"
 
 port=$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
 CORE_DATABASE_URL="postgres://core:$password@$database_address/postgres" CORE_LISTEN_ADDRESS="127.0.0.1:$port" \
@@ -54,8 +54,12 @@ CORE_DATABASE_URL="postgres://core:$password@$database_address/postgres" CORE_LI
 core_pid=$!
 wait_for "the Core" curl -sf --max-time 5 "http://127.0.0.1:$port/status"
 
-if ! (cd android && TEST_CORE_URL="http://127.0.0.1:$port" TEST_DATABASE_CONTAINER="$container" \
-  ./gradlew --no-daemon -q :logic:twoDevicesTest); then
+export TEST_SCENARIOS="$PWD/vertrag/two-devices.json" TEST_CORE_URL="http://127.0.0.1:$port"
+# Node must also translate the enums of the generated client.
+node_command=(node --experimental-transform-types --no-warnings)
+export TEST_WEB_DEVICE="${node_command[*]} $PWD/web/two-devices-test/remote-device.ts" # must have no spaces in its path
+if ! "${node_command[@]}" --test --test-reporter=dot web/two-devices-test/two-devices.test.ts \
+  || ! (cd android && ./gradlew --no-daemon -q :logic:twoDevicesTest); then
   tail -20 "$core_log"
   fail "the test with two devices failed (see the lines above)"
 fi

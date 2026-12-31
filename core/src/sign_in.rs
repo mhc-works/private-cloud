@@ -6,7 +6,7 @@ use webauthn_rs_core::proto::{AuthenticationState, Credential, PublicKeyCredenti
 
 use crate::database::{Database, DatabaseError, UserId};
 use crate::passkey::Passkeys;
-use crate::session::{self, DeviceName, VerifiedSession};
+use crate::session::{self, NewSession, VerifiedSession};
 
 #[derive(Debug, thiserror::Error)]
 pub enum SignInError {
@@ -29,13 +29,13 @@ pub async fn complete(
     passkeys: &Passkeys,
     authentication: &AuthenticationState,
     answer: &str,
-    device_name: &DeviceName,
+    new_session: &NewSession,
 ) -> Result<String, SignInError> {
     // The passkey stays locked until the Session exists. A recovery that deletes the passkeys first and the Sessions
     // afterwards therefore leaves no Session behind.
     let (mut transaction, user_id) =
         check_passkey(database, passkeys, authentication, answer).await?;
-    let token = session::create(&mut transaction, user_id, device_name).await?;
+    let token = session::create(&mut transaction, user_id, new_session).await?;
     transaction.commit().await?;
     Ok(token)
 }

@@ -7,8 +7,8 @@ use serde_json::{Value, json};
 use crate::authenticator::SoftwareAuthenticator;
 use crate::command_line::issue_setup_code;
 use crate::http::{
-    ANDROID_FINGERPRINT, RELYING_PARTY_ID, core, core_without_certificate, error, post, send_to,
-    unreachable_database,
+    ANDROID_FINGERPRINT, FOREIGN_WEB_ORIGINS, RELYING_PARTY_ID, WEB_ORIGIN, core,
+    core_without_certificate, error, post, send_to, unreachable_database,
 };
 use crate::logs::LogBuffer;
 use crate::postgres::TestDatabase;
@@ -104,6 +104,18 @@ async fn first_user_becomes_admin_with_passkey_and_session() {
         .await;
     assert!(stores_only_the_hash);
     assert_eq!(fixture.setup_status().await, "completed");
+}
+
+#[tokio::test]
+async fn setup_works_from_the_web_app_without_a_certificate_of_the_android_app() {
+    let mut fixture = Fixture::new().await;
+    fixture.core = core_without_certificate(fixture.test_database.database());
+    let begun = fixture.begin("Ada").await;
+    let mut authenticator = SoftwareAuthenticator::new();
+    authenticator.origin = WEB_ORIGIN.into();
+    let answer = authenticator.register(&begun.options);
+    let (status, body) = fixture.complete(&begun.ceremony, &answer).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
 }
 
 #[tokio::test]
@@ -253,18 +265,11 @@ async fn rejected_passkeys_create_no_user() {
         authenticator
     };
     let foreign_app = format!("android:apk-key-hash:{}", "A".repeat(43));
-    let web_origin = format!("https://{RELYING_PARTY_ID}");
     let mut not_verified = SoftwareAuthenticator::new();
     not_verified.verifies_user = false;
     let replacement = |field: &str, value: Value| Some((field.to_owned(), value));
     for (reason, mut authenticator, replaced_option) in [
         ("foreign app", with_origin(&foreign_app), None),
-        ("own web origin", with_origin(&web_origin), None),
-        (
-            "foreign web origin",
-            with_origin("https://evil.example"),
-            None,
-        ),
         ("no user verification", not_verified, None),
         (
             "wrong challenge",
@@ -287,6 +292,15 @@ async fn rejected_passkeys_create_no_user() {
             fixture.complete(&begun.ceremony, &answer).await,
             error(400, "passkey_rejected"),
             "{reason}"
+        );
+    }
+    for origin in FOREIGN_WEB_ORIGINS {
+        let begun = fixture.begin("Ada").await;
+        let answer = with_origin(origin).register(&begun.options);
+        assert_eq!(
+            fixture.complete(&begun.ceremony, &answer).await,
+            error(400, "passkey_rejected"),
+            "{origin}"
         );
     }
     let begun = fixture.begin("Ada").await;
@@ -371,18 +385,18 @@ async fn asset_links_share_only_passkeys_with_the_app() {
 }
 
 #[tokio::test]
-async fn setup_is_unavailable_without_certificate_or_database() {
-    let test_database = TestDatabase::migrated().await;
-    let code = issue_setup_code(&test_database).await;
-    for core in [
-        core_without_certificate(test_database.database()),
-        core(unreachable_database()),
-    ] {
-        let unavailable = error(503, "unavailable");
-        assert_eq!(begin(&core, "Ada", &code).await, unavailable);
-        let body = json!({"ceremony": "unknown", "answer": ""});
-        assert_eq!(post(&core, "/setup/complete", &body).await, unavailable);
-    }
+async fn setup_is_unavailable_without_database() {
+    let without_database = core(unreachable_database());
+    let unavailable = error(503, "unavailable");
+    assert_eq!(
+        begin(&without_database, "Ada", "AAAA-AAAA-AAAA").await,
+        unavailable
+    );
+    let body = json!({"ceremony": "unknown", "answer": ""});
+    assert_eq!(
+        post(&without_database, "/setup/complete", &body).await,
+        unavailable
+    );
 }
 
 #[tokio::test]

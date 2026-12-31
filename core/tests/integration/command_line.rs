@@ -349,6 +349,18 @@ async fn serve_refuses_invalid_passkey_configuration() {
 }
 
 #[tokio::test]
+async fn serve_refuses_a_folder_without_the_web_app() {
+    let url = TestDatabase::migrated().await.login_url();
+    let environment = [
+        (DATABASE_URL, url.as_str()),
+        RELYING_PARTY,
+        CERTIFICATES,
+        ("CORE_WEB_APP_FOLDER", "/missing"),
+    ];
+    assert_fails(&["serve"], &environment, "configuration").await;
+}
+
+#[tokio::test]
 async fn serve_warns_without_a_certificate() {
     let occupied = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
     let listen_address = occupied.local_addr().unwrap().to_string();
@@ -474,10 +486,12 @@ async fn serve_deletes_expired_sessions_and_keeps_valid_ones() {
     test_database.complete_setup_as_admin().await;
     test_database
         .execute_as_admin(
-            "INSERT INTO core.sessions (user_id, token_hash, device_name, last_used_at)
-               SELECT id, sha256(device_name::bytea), device_name, now() - unused_for
-                 FROM core.users, (VALUES ('Expired', interval '91 days'), ('Valid', interval '89 days'))
-                                  AS devices (device_name, unused_for)",
+            "INSERT INTO core.sessions (user_id, token_hash, device_name, last_used_at, is_persistent)
+               SELECT id, sha256(device_name::bytea), device_name, now() - unused_for, is_persistent
+                 FROM core.users, (VALUES ('Expired', interval '91 days', true), ('Valid', interval '89 days', true),
+                                          ('Expired browser', interval '25 hours', false),
+                                          ('Valid browser', interval '23 hours', false))
+                                  AS devices (device_name, unused_for, is_persistent)",
         )
         .await;
     let listen_address = free_address().await.to_string();
@@ -493,7 +507,7 @@ async fn serve_deletes_expired_sessions_and_keeps_valid_ones() {
         let devices: Vec<String> = test_database
             .fetch_as_admin("SELECT array_agg(device_name ORDER BY device_name) FROM core.sessions")
             .await;
-        (devices == ["Valid"]).then_some(())
+        (devices == ["Valid", "Valid browser"]).then_some(())
     })
     .await;
 }

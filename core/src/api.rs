@@ -35,6 +35,7 @@ use crate::ceremony::CeremonyStore;
 use crate::database::Database;
 use crate::passkey::Passkeys;
 use crate::session::VerifiedSession;
+use crate::web_app::{self, WebApp};
 
 /// The largest expected body is the answer of a passkey, a few KB. Only `POST /sync/push` has a limit of its own.
 const REQUEST_BODY_LIMIT_BYTES: usize = 64 * 1024;
@@ -43,8 +44,7 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 #[derive(Clone)]
 pub struct AppState {
     database: Database,
-    /// `None` without a certificate of the Android App.
-    passkeys: Option<Arc<Passkeys>>,
+    passkeys: Arc<Passkeys>,
     setup_ceremonies: Arc<CeremonyStore<RegistrationCeremony>>,
     recovery_ceremonies: Arc<CeremonyStore<RegistrationCeremony>>,
     sign_in_ceremonies: Arc<CeremonyStore<AuthenticationState>>,
@@ -52,19 +52,15 @@ pub struct AppState {
 }
 
 impl AppState {
-    fn new(database: Database, passkeys: Option<Passkeys>) -> Self {
+    fn new(database: Database, passkeys: Passkeys) -> Self {
         Self {
             database,
-            passkeys: passkeys.map(Arc::new),
+            passkeys: Arc::new(passkeys),
             setup_ceremonies: Arc::new(CeremonyStore::new()),
             recovery_ceremonies: Arc::new(CeremonyStore::new()),
             sign_in_ceremonies: Arc::new(CeremonyStore::new()),
             confirmation_ceremonies: Arc::new(CeremonyStore::new()),
         }
-    }
-
-    fn passkeys(&self) -> Result<&Passkeys, ErrorCode> {
-        self.passkeys.as_deref().ok_or(ErrorCode::Unavailable)
     }
 }
 
@@ -129,12 +125,15 @@ pub fn openapi() -> utoipa::openapi::OpenApi {
     operations().into_openapi()
 }
 
-/// Without passkeys there is neither Setup nor sign-in nor recovery.
-pub fn router(database: Database, passkeys: Option<Passkeys>) -> Router {
-    build_router(operations(), AppState::new(database, passkeys))
+pub fn router(database: Database, passkeys: Passkeys, web_app: Option<WebApp>) -> Router {
+    build_router(operations(), AppState::new(database, passkeys), web_app)
 }
 
-fn build_router(operations: OpenApiRouter<AppState>, state: AppState) -> Router {
+fn build_router(
+    operations: OpenApiRouter<AppState>,
+    state: AppState,
+    web_app: Option<WebApp>,
+) -> Router {
     let (router, openapi) = operations.split_for_parts();
     router
         .layer(DefaultBodyLimit::max(REQUEST_BODY_LIMIT_BYTES))
@@ -145,6 +144,9 @@ fn build_router(operations: OpenApiRouter<AppState>, state: AppState) -> Router 
             ),
             check_access,
         ))
+        // After `check_access`, which knows only operations of the contract. The files hold no data of a User.
+        .merge(web_app.map(web_app::router).unwrap_or_default())
+        .fallback(async || ErrorCode::UnknownOperation)
         .layer(middleware::from_fn(answer_and_log))
         .with_state(state)
 }
@@ -303,7 +305,8 @@ mod tests {
             .header(header::CONTENT_TYPE, "application/json")
             .body(Body::from(body))
             .unwrap();
-        let response = build_router(operations, AppState::new(database, None))
+        let passkeys = Passkeys::new(&"core.example.org".parse().unwrap(), Vec::new()).unwrap();
+        let response = build_router(operations, AppState::new(database, passkeys), None)
             .oneshot(request)
             .await
             .unwrap();

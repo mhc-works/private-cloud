@@ -125,7 +125,7 @@ The native version of the Superapp for Android. Without a network, all Items wit
 _Avoid_: Mobile App, Client
 
 **Web App**:
-The version of the Superapp for browsers and, as an installed PWA, for the desktop. It works offline as far as possible.
+The version of the Superapp for browsers and, as an installed PWA, for the desktop. If the User chose "Remember me" at the sign-in, it works without a network like the Android App.
 _Avoid_: Frontend, Desktop App, Web Client
 
 ### Items and History

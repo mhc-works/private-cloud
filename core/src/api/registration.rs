@@ -6,10 +6,11 @@ use utoipa::ToSchema;
 use webauthn_rs_core::proto::{Credential, RegistrationState};
 
 use super::ErrorCode;
+use super::session::default_is_persistent;
 use crate::ceremony::CeremonyStore;
 use crate::passkey::Passkeys;
 use crate::registration::RegisteringUser;
-use crate::session::DeviceName;
+use crate::session::{DeviceName, NewSession};
 
 pub struct RegistrationCeremony {
     user: RegisteringUser,
@@ -33,7 +34,21 @@ pub struct CompleteRegistrationRequest {
     /// Name for the device list, at most 64 characters. Control characters and outer spaces are removed.
     #[serde(default)]
     #[schema(value_type = Option<String>)]
-    pub device_name: DeviceName,
+    device_name: DeviceName,
+    /// `false` for a browser that forgets the User with its tab: the Session then ends after 24 hours without use instead
+    /// of 90 days.
+    #[serde(default = "default_is_persistent")]
+    #[schema(default = true)]
+    is_persistent: bool,
+}
+
+impl CompleteRegistrationRequest {
+    pub fn into_new_session(self) -> NewSession {
+        NewSession {
+            device_name: self.device_name,
+            is_persistent: self.is_persistent,
+        }
+    }
 }
 
 pub fn begin(

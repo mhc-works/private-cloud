@@ -132,7 +132,7 @@ check_format CORE_DOMAIN "$domain_regex" \
 check_format CORE_PROXY_ADDRESS "$address_regex" \
   "the address of the Nginx Proxy Manager in the proxy network"
 if [ -z "$(configured CORE_ANDROID_CERTIFICATE_FINGERPRINTS)" ]; then
-  note "CORE_ANDROID_CERTIFICATE_FINGERPRINTS is empty: no Setup, no sign-in, no recovery (deploy/README.md, Setup)"
+  note "CORE_ANDROID_CERTIFICATE_FINGERPRINTS is empty: the Android App cannot use passkeys, only the Web App can (deploy/README.md, Setup)"
 else
   check_format CORE_ANDROID_CERTIFICATE_FINGERPRINTS "$fingerprints_regex" \
     "SHA-256 fingerprints such as AA:BB:..., separated by commas"
@@ -279,8 +279,8 @@ note "fail2ban: the jail core-failed-attempts runs"
 case "$status" in
   *'"setup":"open"'*)
     answer=no
-    if is_interactive && [ -n "$(configured CORE_ANDROID_CERTIFICATE_FINGERPRINTS)" ]; then
-      read -rp "There is no User yet. Show a Setup Code now? It is valid for 15 minutes, and the App must reach the domain. [y/N]: " answer || true
+    if is_interactive; then
+      read -rp "There is no User yet. Show a Setup Code now? It is valid for 15 minutes, and the App or a browser in the home network must reach the domain. [y/N]: " answer || true
     fi
     case "$answer" in
       y | Y) "${compose[@]}" run --rm core_migrate setup-code || fail "cannot issue a Setup Code" ;;

@@ -30,6 +30,8 @@ changes() { # prefixes -> does the push change a file below one of them?
 hooks=()
 changes core/ vertrag/ deploy/ .github/workflows/core && hooks+=(core/.githooks/pre-push)
 changes android/ vertrag/ .github/workflows/android.yml && hooks+=(android/.githooks/pre-push)
+# The OpenAPI Generator of the Android App also generates the client of the Web App.
+changes web/ vertrag/ android/api/build.gradle.kts android/gradle/ .github/workflows/web.yml && hooks+=(web/.githooks/pre-push)
 for hook in "${hooks[@]}"; do
   if [ "${PRE_PUSH_DRY_RUN:-}" = 1 ]; then echo "$hook"; continue; fi
   "./$hook" "$@" || failed=1

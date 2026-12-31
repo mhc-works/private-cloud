@@ -1,6 +1,6 @@
 # Private Cloud
 
-A personal, data-saving Superapp on the Raspberry Pi: a Core (Rust, one HTTP API, Postgres), an Android App and Modules. Core and Android App have their own `AGENTS.md`.
+A personal, data-saving Superapp on the Raspberry Pi: a Core (Rust, one HTTP API, Postgres), an Android App, a Web App and Modules. Core, Android App and Web App have their own `AGENTS.md`.
 
 ## This repository is public
 
@@ -13,12 +13,13 @@ A personal, data-saving Superapp on the Raspberry Pi: a Core (Rust, one HTTP API
 
 - **Core** (`core/`): check with `core/scripts/check.sh`. Images, nginx, smoke test (`deploy/smoke-test.sh`) and test of the Backup (`deploy/backup-test.sh`): `deploy/README.md`.
 - **Android App** (`android/`, application ID `com.mhc_works.privatecloud`): check with `android/scripts/check.sh`.
-- **Contract** (`vertrag/`): `openapi.yaml` is generated from the Rust types (ADR 0017), the client of the Android App from it.
-- **Web App** (`web/`, planned): Angular (ADR 0006). The rules for the Android App on texts, languages, error codes, colors and the generated client apply to it too.
+- **Contract** (`vertrag/`): `openapi.yaml` is generated from the Rust types (ADR 0017), the clients of both apps from it.
+- **Web App** (`web/`): Angular (ADR 0006), delivered by the Core under `/app/`. Check with `web/scripts/check.sh`, in a real browser with `web/scripts/browser-test.sh`.
 
 ## Rules for every part
 
 - **Smallest change:** Write the least code that solves the whole task. Reuse what exists; no options, layers or dependencies for later. Never cut validation, security, accessibility or protection against data loss.
+- **Both apps at once:** A new function for Users comes in the Android App and the Web App at the same time, with the same names and texts. If one of them has to wait, the owner decides and a ticket says so.
 - **Interface:** Read `docs/design.md` before you add or change a screen.
 - **Settings:** Everything is configurable in the Superapp. `.env` holds only what the Core needs to start.
 - **One area, one place:** Each area has its own files. Do not collect screens of several areas in one file.

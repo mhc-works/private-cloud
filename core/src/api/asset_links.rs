@@ -33,16 +33,13 @@ struct AssetLinkTarget {
     responses((status = 200, description = "Linked apps", body = Vec<AssetLink>))
 )]
 pub async fn get_asset_links(State(state): State<AppState>) -> Json<Vec<AssetLink>> {
-    let link = state.passkeys.as_ref().map(|passkeys| AssetLink {
+    let certificates = state.passkeys.certificates();
+    let link = (!certificates.is_empty()).then(|| AssetLink {
         relation: [PASSKEY_RELATION],
         target: AssetLinkTarget {
             namespace: "android_app",
             package_name: ANDROID_PACKAGE_NAME,
-            sha256_cert_fingerprints: passkeys
-                .certificates()
-                .iter()
-                .map(ToString::to_string)
-                .collect(),
+            sha256_cert_fingerprints: certificates.iter().map(ToString::to_string).collect(),
         },
     });
     Json(link.into_iter().collect())
