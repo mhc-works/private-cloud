@@ -279,8 +279,8 @@ note "fail2ban: the jail core-failed-attempts runs"
 case "$status" in
   *'"setup":"open"'*)
     answer=no
-    if is_interactive && [ -n "$(configured CORE_ANDROID_CERTIFICATE_FINGERPRINTS)" ]; then
-      read -rp "There is no User yet. Show a Setup Code now? It is valid for 15 minutes, and the App must reach the domain. [y/N]: " answer || true
+    if is_interactive; then
+      read -rp "There is no User yet. Show a Setup Code now? It is valid for 15 minutes, and the App or a browser in the home network must reach the domain. [y/N]: " answer || true
     fi
     case "$answer" in
       y | Y) "${compose[@]}" run --rm core_migrate setup-code || fail "cannot issue a Setup Code" ;;

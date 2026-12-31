@@ -82,6 +82,22 @@ STAND_IN
 
   expect "deploy.sh with an unknown version" "$(run_deploy sha-0000000)" "*ERROR: there is no Core image*"
   expect "version after a failed pull" "$(value_of CORE_VERSION)" "$published_version"
+  # The last step, on a terminal and without the Android App: now everything after the start of the stack succeeds.
+  sed -i "s/^CORE_ANDROID_CERTIFICATE_FINGERPRINTS=.*/CORE_ANDROID_CERTIFICATE_FINGERPRINTS=/" "$deploy_environment"
+  cat > "$work_directory/bin/sudo" <<STAND_IN
+#!/usr/bin/env bash
+case "\$*" in
+  *" curl "*/status) echo '{"status":"ok","database":"reachable","setup":"open"}' ;;
+  *" core_migrate setup-code") echo "the Setup Code" ;;
+  *" psql "*) cat > /dev/null ;;
+esac
+STAND_IN
+  printf '#!/usr/bin/env bash\n' > "$work_directory/bin/fail2ban-client" && chmod +x "$work_directory/bin/fail2ban-client"
+  export PATH="$work_directory/bin:$PATH" CLONE_IS_UPDATED=1
+  # Enter for the fingerprint, then the answer to the question about the code.
+  expect "Setup Code without the Android App" \
+    "$(printf '\ny\n' | script -qec "$clone/deploy/deploy.sh $published_version" /dev/null)" "*Show a Setup Code now?*the Setup Code*OK*"
+
   chmod 644 "$deploy_environment" && sed -i 's/^CORE_DB_PASSWORD=.*/CORE_DB_PASSWORD=/' "$deploy_environment"
   expect "deploy.sh with a readable .env" "$(run_deploy)" "*ERROR: .env has permissions 644*"
   expect "no password in a readable .env" "$(value_of CORE_DB_PASSWORD)" ""

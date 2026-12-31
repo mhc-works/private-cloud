@@ -52,7 +52,7 @@ Run it as a normal user. The script does everything on the Pi:
 4. It pulls the newest published images. For about 15 minutes after a merge that is still the one before. If an image is private, it asks for a GitHub login with a token that has `read:packages`.
 5. It creates the folder for the Backup if its disk is mounted. Then it starts the database, runs the migrations and starts the Core, the Backup and nginx.
 6. It checks the status and sets up logrotate and fail2ban.
-7. If there is no User yet, it offers a Setup Code. At the first installation answer `n` and do step 3 first.
+7. If there is no User yet, it offers a Setup Code. At the first installation answer `n` and do step 3 first. Then do the [Setup](#setup).
 
 The last line is `OK` or `ERROR: ...`. After an error, correct the cause and run it again.
 
@@ -100,7 +100,12 @@ A Session of the Android App expires after 90 days without use, one of the Web A
 
 ## Setup
 
-The Setup creates the first User, who becomes Admin. Two locks protect it:
+The Setup creates the first User, who becomes Admin. There are two ways, with the same result:
+
+- **In a browser:** Do [the DNS at home](#let-the-domain-lead-directly-to-the-pi-at-home), then [set up the first User](#set-up-the-first-user). No Android device is needed.
+- **In the Android App:** First also [prepare the App](#prepare-the-android-app-once). You can do that later too; the passkey from the browser then works in the App, if your password manager brings it to the phone.
+
+Two locks protect it:
 
 - **Only from the home network.** nginx answers 404 to `/setup/` and `/recovery/` for every other address. `deploy.sh` detects the network of the Pi on every run and prints it. Other private networks and Docker networks do not count. If the detection does not fit, for example for a VPN, set `CORE_HOME_NETWORK` in `.env`.
 - **Only with the Setup Code from the Pi.** The code is valid for 15 minutes and one use. A new code replaces the old one. The database stores only its hash, no endpoint returns it, and it is not in the log of the Core. After the Setup there is no code any more.
@@ -126,7 +131,7 @@ dig +short A app.example.org @192.168.1.10
 dig +short AAAA app.example.org @192.168.1.10
 ```
 
-A phone away from home can do the Setup through a VPN into the home network. The VPN must use Pi-hole as its DNS server and give the phone an address of the home network. For another range set `CORE_HOME_NETWORK`. "Private DNS" of Android must not name a provider, because that bypasses Pi-hole.
+A phone away from home can do the Setup through a VPN into the home network. The VPN must use Pi-hole as its DNS server and give the phone an address of the home network. For another range set `CORE_HOME_NETWORK`. "Private DNS" of Android must not name a provider, because that bypasses Pi-hole. The same goes for "secure DNS" (DNS over HTTPS) in a browser: turn it off if the Web App says that this works only in the home network.
 
 ### Prepare the Android App once
 
@@ -208,6 +213,20 @@ An App from `adb` and an App from Google Play have different signatures. Uninsta
 
 ### Set up the first User
 
+**In a browser**
+
+1. Connect the computer to the network at home, where the domain must [lead directly to the Pi](#let-the-domain-lead-directly-to-the-pi-at-home), and open `https://app.example.org`. It shows the Setup as long as there is no User.
+2. Get the code on the Pi. `deploy/deploy.sh` offers it at the end, or:
+
+   ```bash
+   cd /opt/private-cloud/repo/deploy && sudo docker compose run --rm core_migrate setup-code
+   ```
+
+3. Enter a username and the code, and create the passkey. Save it in a password manager that your phone uses too, or choose the phone in the dialog of the browser. A passkey that is only on the computer does not work in the App and is lost with the computer.
+4. Check: `curl https://app.example.org/status` contains `"setup":"completed"`.
+
+**In the Android App**
+
 1. If you installed the App through Google Play, go to step 2. Otherwise download the signed package from a push to `main`. Never download it without the run: anybody can upload an artifact of the same name with a pull request.
 
    ```bash
@@ -218,32 +237,33 @@ An App from `adb` and an App from Google Play have different signatures. Uninsta
 
    The SHA-256 digest must be the fingerprint of your keystore. Then remove a debug version and run `adb install -r app-release.apk`.
 2. Connect the phone to the Wi-Fi at home, where the domain must [lead directly to the Pi](#let-the-domain-lead-directly-to-the-pi-at-home). The phone needs a screen lock and a password manager for passkeys.
-3. Get the code on the Pi. `deploy/deploy.sh` offers it at the end, or:
-
-   ```bash
-   cd /opt/private-cloud/repo/deploy && sudo docker compose run --rm core_migrate setup-code
-   ```
-
-4. Enter a username and the code in the App and confirm the passkey.
-5. Check: `curl https://app.example.org/status` contains `"setup":"completed"`.
+3. Get the code on the Pi as in the browser, enter a username and the code in the App, and confirm the passkey.
+4. Check the status as in the browser.
 
 | Problem | Cause |
 | --- | --- |
-| 404 with an error page of nginx, in the Wi-Fi at home | nginx sees an address outside the home network. The address is in `/opt/private-cloud/data/nginx-log/access.log`. If it is the address of a Docker gateway or the public address of your router, see [the DNS at home](#let-the-domain-lead-directly-to-the-pi-at-home). Run `deploy/deploy.sh` again (new IPv6 prefix), or set `CORE_HOME_NETWORK`. If it is the address of NPM, correct `CORE_PROXY_ADDRESS` |
+| 404 with an error page of nginx, or the Superapp says that this works only in the home network, although the device is there | nginx sees an address outside the home network. The address is in `/opt/private-cloud/data/nginx-log/access.log`. If it is the address of a Docker gateway or the public address of your router, see [the DNS at home](#let-the-domain-lead-directly-to-the-pi-at-home). Run `deploy/deploy.sh` again (new IPv6 prefix), or set `CORE_HOME_NETWORK`. If it is the address of NPM, correct `CORE_PROXY_ADDRESS` |
 | `invalid_code` | Mistyped, older than 15 minutes, used, or replaced by a newer code |
 | `unavailable` | Postgres does not answer |
-| `passkey_rejected`, or the device does not create the passkey | The signature of the App is not in `CORE_ANDROID_CERTIFICATE_FINGERPRINTS`, or Google still has the old asset links |
-| `setup_completed` | A User exists. If the answer to the App was lost, sign in with the new passkey |
+| `passkey_rejected`, or the device does not create the passkey, in the App | The signature of the App is not in `CORE_ANDROID_CERTIFICATE_FINGERPRINTS`, or Google still has the old asset links |
+| `setup_completed` | A User exists. If the answer of the Core was lost, sign in with the new passkey |
 
 ## Recovery of a lost passkey
 
-The Admin issues a Recovery Code for one User on the Pi. The name is the one that the App shows; upper and lower case matter:
+The Admin issues a Recovery Code for one User on the Pi. The name is the one on the account page; upper and lower case matter:
 
 ```bash
 cd /opt/private-cloud/repo/deploy && sudo docker compose run --rm core_migrate recovery-code "<name>"
 ```
 
-The code is valid for 15 minutes and one use. A new code for the same User replaces the old one. The User enters it in the App, in the Wi-Fi at home, and creates a new passkey. **The new passkey ends all previous passkeys and Sessions of this User on all devices.** Issuing the code alone ends nothing.
+The code is valid for 15 minutes and one use. A new code for the same User replaces the old one. The User enters it in the home network and creates a new passkey, in one of two ways:
+
+- **In a browser:** Open `https://app.example.org` and choose "Lost your passkey?". This works on any computer, without an Android device. For the passkey the same rule holds as [at the Setup](#set-up-the-first-user): save it in the password manager or on a phone.
+- **In the Android App:** Choose "Lost your passkey?" on the first page.
+
+Outside the home network both say so; the [problems at the Setup](#set-up-the-first-user) have the same causes here.
+
+**The new passkey ends all previous passkeys and Sessions of this User on all devices.** Issuing the code alone ends nothing.
 
 A begun Setup or recovery lives only in the memory of the Core, for five minutes. After a restart of the Core, enter the code again.
 
