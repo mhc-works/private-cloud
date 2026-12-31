@@ -15,9 +15,9 @@
     <string name="refresh">Erneut prüfen</string>
 
     <string name="setup_title">Setup</string>
-    <string name="setup_text">Dieser Core hat noch keinen User. Der erste User wird Admin und meldet sich mit einem Passkey dieses Geräts an; ein Kennwort gibt es nicht. Das Setup geht nur aus dem Heimnetz.</string>
+    <string name="setup_text">Dieser Core hat noch keinen User. Der erste User wird Admin und meldet sich mit einem Passkey dieses Geräts an; ein Kennwort gibt es nicht. Das Setup geht nur im Heimnetz.</string>
     <string name="setup_username">Username</string>
-    <string name="setup_username_help">Du brauchst ihn nur, um einen verlorenen Passkey wiederherzustellen.</string>
+    <string name="setup_username_help">Du brauchst ihn nur, um einen verlorenen Passkey zu ersetzen.</string>
     <string name="setup_code">Setup Code</string>
     <string name="setup_code_help">Auf dem Pi: %1$s</string>
     <string name="setup_start">Passkey anlegen</string>
@@ -30,7 +30,7 @@
 
     <string name="recovery_open">Passkey verloren?</string>
     <string name="recovery_title">Passkey ersetzen</string>
-    <string name="recovery_text">Den Recovery Code gibt der Admin auf dem Pi aus. Mit ihm legt dieses Gerät einen neuen Passkey an; alle bisherigen Passkeys und alle Sessions auf anderen Geräten gelten danach nicht mehr. Geht nur aus dem Heimnetz.</string>
+    <string name="recovery_text">Den Recovery Code gibt der Admin auf dem Pi aus. Mit ihm legt dieses Gerät einen neuen Passkey an; alle bisherigen Passkeys und alle Sessions auf anderen Geräten gelten danach nicht mehr. Das geht nur im Heimnetz.</string>
     <string name="recovery_code">Recovery Code</string>
     <string name="recovery_code_help">Auf dem Pi: %1$s \"&lt;Name&gt;\"</string>
     <string name="recovery_start">Neuen Passkey anlegen</string>
@@ -272,8 +272,8 @@
     <string name="failure_timed_out">Der Core unter %1$s antwortet nicht rechtzeitig. Bitte Verbindung und Adresse prüfen.</string>
     <string name="failure_unexpected_answer">Unter %1$s kam eine unerwartete Antwort. Ist das die Adresse des Core?</string>
     <string name="failure_foreign_passkey_domain">Der Server unter %1$s verlangt einen Passkey einer anderen Domain. Die App hat abgebrochen, denn so könnte jemand deinen Passkey missbrauchen. Bitte die Adresse des Core prüfen.</string>
-    <string name="failure_home_network_only_setup">Das Setup geht nur aus dem Heimnetz. Bitte mit dem WLAN zu Hause verbinden und erneut versuchen.</string>
-    <string name="failure_home_network_only_recovery">Den Passkey ersetzen geht nur aus dem Heimnetz. Bitte mit dem WLAN zu Hause verbinden und erneut versuchen.</string>
+    <string name="failure_home_network_only_setup">Das Setup geht nur im Heimnetz. Bitte mit dem WLAN zu Hause verbinden und erneut versuchen.</string>
+    <string name="failure_home_network_only_recovery">Den Passkey ersetzen geht nur im Heimnetz. Bitte mit dem WLAN zu Hause verbinden und erneut versuchen.</string>
     <string name="failure_name_missing">Bitte einen Namen eingeben.</string>
     <string name="failure_name_too_long">Der Name darf höchstens %1$d Zeichen haben.</string>
     <string name="failure_code_missing">Bitte den Code vom Pi eingeben.</string>
