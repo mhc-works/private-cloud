@@ -13,6 +13,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -45,6 +46,10 @@ fun LockedPage(title: String, content: @Composable (isOpen: Boolean) -> Unit) {
     val focus = LocalFocusManager.current
     val scope = rememberCoroutineScope()
 
+    DisposableEffect(activity) {
+        activity.setRecentsScreenshotEnabled(false) // the overview of Android would show the page although it is locked
+        onDispose { activity.setRecentsScreenshotEnabled(true) }
+    }
     LifecycleStartEffect(lock) {
         lock.appShown()
         onStopOrDispose { lock.appHidden() }

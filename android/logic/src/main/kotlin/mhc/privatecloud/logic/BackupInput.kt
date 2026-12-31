@@ -2,7 +2,7 @@ package mhc.privatecloud.logic
 
 import mhc.privatecloud.api.models.BackupProvider
 
-// The same limits as in the Core (core/migrations/0003_backup.sql), so that a typing mistake does not cost a passkey.
+// The same limits as in the Core (core/migrations/0003_backup.sql), so that a typing mistake shows before it reaches the Core.
 
 val KEEP_DAYS = 1..366
 val KEEP_WEEKS = 0..520

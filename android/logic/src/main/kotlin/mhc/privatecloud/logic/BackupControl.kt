@@ -79,8 +79,8 @@ private val Backup.canChangeByItself get() = settings.enabled || isRunning || pr
 
 /**
  * The Backup of the Core for the Admin (ADR 0018). One object belongs to one visit of the page: it holds the new password
- * only in memory. The page asks the device who is there before it
- * makes one ([PageLock]). The actions return whether they worked.
+ * only in memory. The page asks the device who is there before it makes one ([PageLock]). The actions return whether they
+ * worked.
  */
 class BackupControl(
     private val core: CoreConnection,

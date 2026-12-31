@@ -27,7 +27,7 @@ The Private Cloud backs itself up: every night, encrypted, to a USB disk and to 
 
 - Whoever controls the service on the Pi can read the database and the Backups, and can prepare a Backup that runs commands in the database container when the Admin restores it. The protection against deletion at the provider still holds.
 - Whoever controls the Core can switch the Backup off, choose another provider, shorten the periods after the first seven days, and falsify the results it shows. Another provider gets only encrypted data.
-- In the Android App the device checks who is there, not the Core. For the Core the Session of the Admin is enough to change the Backup. The lock protects against an unlocked phone in other hands, not against somebody who has the token of the Session. If a client sends a confirmation with the passkey, the Core still checks it.
+- In the Android App the device checks who is there, not the Core. For the Core the Session of the Admin is enough to change the Backup. The lock protects against an unlocked phone in other hands, not against somebody who has the token of the Session. Before the first Backup, such a person could set a password and a provider of their own, and read what the service sends there. After it the password is fixed. If a client sends a confirmation with the passkey, the Core still checks it.
 - A device without a screen lock cannot open the page.
 - If the password is lost, nobody can read the Backups.
 - What a User deletes for good stays in the encrypted Backups for up to seven months with the default settings.
