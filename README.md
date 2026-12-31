@@ -4,12 +4,14 @@ A personal, data-saving Superapp for a Raspberry Pi at home: files, contacts, ca
 and more in one Core with one database, connected to services such as Home Assistant and Immich.
 
 **Status: early.** The Core has the sign-in with passkeys, the Setup of the first User and the recovery
-of a lost passkey. The Android App uses them. Everything else is planned.
+of a lost passkey, and it syncs Checklists. The Android App uses all of it. The Web App has the sign-in and
+the devices. Everything else is planned.
 
 | Part | Content |
 | --- | --- |
 | [core/](core/AGENTS.md) | The Core: Rust, one HTTP API, Postgres with Row-Level-Security |
 | [android/](android/AGENTS.md) | The Android App: Kotlin and Compose, English and German |
+| [web/](web/AGENTS.md) | The Web App: Angular, English and German, delivered by the Core |
 | [vertrag/](vertrag/openapi.yaml) | The contract: OpenAPI file, generated from the Rust types, and the design tokens |
 | [deploy/](deploy/README.md) | Installation and update on the Pi with one command |
 | [docs/design.md](docs/design.md) | How the Android App and the Web App look and behave |
