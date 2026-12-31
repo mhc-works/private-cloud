@@ -1,5 +1,5 @@
-# Image of the Core (ADR 0014, 0017): one static program and the Web App, without root, shell or package manager. The stage `backup` is
-# the image of the Backup.
+# Image of the Core (ADR 0014, 0017): one static program and the Web App, without root, shell or package manager. The
+# stage `backup` is the image of the Backup.
 # Build: docker build --build-context web=web core, for the Raspberry Pi with --platform linux/arm64. The Core delivers the
 # Web App, so its image contains the build of web/. The image of the Backup does not need the build context `web`.
 # The compiler runs on the architecture of the build machine and cross-compiles, never under emulation.

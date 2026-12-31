@@ -1,6 +1,6 @@
 # Private Cloud
 
-A personal, data-saving Superapp on the Raspberry Pi: a Core (Rust, one HTTP API, Postgres), an Android App and Modules. Core, Android App and Web App have their own `AGENTS.md`.
+A personal, data-saving Superapp on the Raspberry Pi: a Core (Rust, one HTTP API, Postgres), an Android App, a Web App and Modules. Core, Android App and Web App have their own `AGENTS.md`.
 
 ## This repository is public
 
@@ -13,7 +13,7 @@ A personal, data-saving Superapp on the Raspberry Pi: a Core (Rust, one HTTP API
 
 - **Core** (`core/`): check with `core/scripts/check.sh`. Images, nginx, smoke test (`deploy/smoke-test.sh`) and test of the Backup (`deploy/backup-test.sh`): `deploy/README.md`.
 - **Android App** (`android/`, application ID `com.mhc_works.privatecloud`): check with `android/scripts/check.sh`.
-- **Contract** (`vertrag/`): `openapi.yaml` is generated from the Rust types (ADR 0017), the client of the Android App from it.
+- **Contract** (`vertrag/`): `openapi.yaml` is generated from the Rust types (ADR 0017), the clients of both apps from it.
 - **Web App** (`web/`): Angular (ADR 0006), delivered by the Core under `/app/`. Check with `web/scripts/check.sh`, in a real browser with `web/scripts/browser-test.sh`.
 
 ## Rules for every part

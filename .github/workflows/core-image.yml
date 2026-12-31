@@ -1,7 +1,7 @@
 name: Core image
 # Tests the images of the Core with the Web App and of the Backup with Postgres and nginx, and the Web App in a real
-# browser. If the Core or the Web App changed, builds them for arm64 (Raspberry Pi) and publishes both with the same version. Docker layers come from the cache of GitHub, so an unchanged
-# Core is not compiled again.
+# browser. If the Core or the Web App changed, builds them for arm64 (Raspberry Pi) and publishes both with the same
+# version. Docker layers come from the cache of GitHub, so an unchanged Core is not compiled again.
 on:
   pull_request: # without `paths:`, see tools/pull_request_changes.sh
   push:

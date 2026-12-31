@@ -1,6 +1,7 @@
 //! Passkeys of the Android App and the Web App. webauthn-rs-core checks them; this module only sets the policy.
 //!
-//! The wrapper crate webauthn-rs does not fit: its registration that asks for a discoverable credential is limited to the Google Password Manager.
+//! The wrapper crate webauthn-rs does not fit: its registration that asks for a discoverable credential is limited to the
+//! Google Password Manager.
 
 use std::fmt;
 use std::str::FromStr;
