@@ -57,7 +57,17 @@ stop_everything() {
   rmdir "$exposed" "$BACKUP_MOUNT_POINT" /mnt/private_cloud /run/private_cloud/whole_disk /run/private_cloud 2>/dev/null || true
   systemctl daemon-reload
 }
-trap 'stop_everything; if ! mountpoint -q "$other_service"; then clean_up; fi' EXIT
+finish() {
+  local status=$?
+  if [ "$status" != 0 ]; then
+    systemctl list-units --failed --no-legend --plain || true
+    journalctl --no-pager --output=short-monotonic --lines=40 --priority=notice _PID=1 || true
+  fi
+  stop_everything
+  if ! mountpoint -q "$other_service"; then clean_up; fi
+  [ "$status" = 0 ] || echo "ERROR: the test stopped with status $status (cause above)"
+}
+trap finish EXIT
 
 # --- Disks that are files -------------------------------------------------------------------------------------------
 own_device() { # name -> its device, only if the file of this script is behind it

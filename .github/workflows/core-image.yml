@@ -64,6 +64,8 @@ jobs:
           load: true
           tags: core-smoke-backup:test
       - run: deploy/smoke-test.sh core-smoke:test core-smoke-backup:test
+      # The runner has a line for a disk at /mnt that some runners lack. systemd then refuses every mount below /mnt.
+      - run: sudo sed -i '\#[[:space:]]/mnt[[:space:]]#d' /etc/fstab && sudo systemctl daemon-reload
       # Its disks are files. It installs systemd units on the runner, which is thrown away afterwards.
       - run: sudo --preserve-env=CI deploy/disk-test.sh core-smoke:test core-smoke-backup:test
       # The runner has Node 24, the version of core/Dockerfile, in its tool cache.
