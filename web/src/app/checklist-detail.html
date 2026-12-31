@@ -6,7 +6,13 @@
 <div class="heading">
   <h1 [appPageTitle]="texts.checklist">{{ checklist()?.title ?? texts.checklist }}</h1>
   @if (checklist(); as checklist) {
-    <app-item-state-icon [isWaiting]="checklist.isWaiting" [hasConflict]="hasOpenTitle()" />
+    @if (conflictAt(null)) {
+      <button matIconButton class="conflict" [attr.aria-label]="texts.itemConflict" [title]="texts.itemConflict" (click)="decide()">
+        <app-icon name="conflict" />
+      </button>
+    } @else {
+      <app-item-state-icon [isWaiting]="checklist.isWaiting" />
+    }
     @if (isReordering()) {
       <button matButton="filled" class="more" (click)="setReordering(false)">{{ texts.checklistReorderDone }}</button>
     } @else {
@@ -74,9 +80,12 @@
         [disabled]="entry === entries()[entries().length - 1]" disabledInteractive (click)="move(entry, 1)">
         <app-icon name="moveDown" />
       </button>
-    } @else if (hasConflict(entry)) {
+    } @else if (conflictAt(entry.id)) {
       <!-- Until the User decided, nobody can edit or delete it. -->
-      <app-item-state-icon [hasConflict]="true" />
+      <button matIconButton class="conflict" [attr.aria-label]="texts.entryConflict(entry.text)" [title]="texts.itemConflict"
+        (click)="decide(entry)">
+        <app-icon name="conflict" />
+      </button>
     } @else {
       <button matIconButton [attr.aria-label]="texts.entryEditNamed(entry.text)" (click)="edit(entry)">
         <app-icon name="edit" />
@@ -102,6 +111,11 @@
     @case ('delete') {
       <app-confirmation [heading]="texts.checklistDelete" [question]="deleteQuestion()" [confirmation]="texts.delete"
         (closed)="closeDialog()" (confirmed)="delete()" />
+    }
+    @case ('conflict') {
+      @if (conflict(); as conflict) {
+        <app-conflict-dialog [checklist]="checklist" [conflict]="conflict" (closed)="closeConflict()" (checklistDeleted)="delete()" />
+      }
     }
   }
 }

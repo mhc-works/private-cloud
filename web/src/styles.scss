@@ -70,7 +70,7 @@ mat-form-field {
   width: 100%;
 }
 
-input[type='checkbox'] {
+input:is([type='checkbox'], [type='radio']) {
   accent-color: var(--mat-sys-primary);
   flex: none;
   height: 20px;

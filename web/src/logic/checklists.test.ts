@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { beforeEach, mock, test } from 'node:test';
 
 import type { Conflict } from '../api/generated/index.ts';
+import type { ChecklistConflict } from './checklist-conflict.ts';
 import { Checklists, checklistsIn } from './checklists.ts';
 import { MemoryItemStore, type LocalItem } from './item-store.ts';
 import { LocalItems } from './local-items.ts';
@@ -177,7 +178,7 @@ test('an unreadable Checklist never changes, but the User can delete it', async 
     await items.claim(USER, TOKEN, undefined);
     const id = await received(unreadable, encoding, [conflict('v-1', 'a', 'text', '"x"')]);
     assert.equal((await checklist(id)).isReadable, false, unreadable.slice(0, 50));
-    assert.deepEqual((await checklist(id)).conflicts.map(({ entry_id }) => entry_id), [null]);
+    assert.deepEqual((await checklist(id)).conflicts, [{ kind: 'unreadable', entryId: null, versionIds: ['v-1'] }]);
     assert.equal(await checklists.addEntries(id, ['a']), 'changedMeanwhile');
     assert.equal(await checklists.rename(id, '', 'U'), 'changedMeanwhile');
     assert.equal(await content(id), unreadable);
@@ -219,24 +220,136 @@ test('only a change asks for a Sync', async () => {
   assert.equal(changeCount, before + 1);
 });
 
-test('a Conflict keeps all versions, and only deleting the Checklist decides those that the User saw', async () => {
-  const conflicts = [
-    conflict('v-1', null, 'title', '"Rome"'),
-    conflict('v-2', 'a', 'text', '"Boots"'),
-    conflict('v-3', 'a', null, null),
-    conflict('v-4', 'gone', null, null),
-  ];
-  const id = await received('{"title":"Trip","entries":[{"id":"a","text":"Socks"}]}', 'json', conflicts);
-  assert.deepEqual((await checklist(id)).conflicts, conflicts.slice(0, 3));
+// --- Conflicts ---
+
+const TRIP = '{"title":"Trip","entries":[{"id":"a","text":"Socks"},{"id":"b","text":"Book"}]}';
+const receivedTrip = (...conflicts: Conflict[]) => received(TRIP, 'json', conflicts);
+const resolved = async (id: string) => (await item(id)).queue.flatMap(({ resolves }) => resolves);
+
+/** The only one, or that at the entry. */
+async function open<Kind extends ChecklistConflict['kind']>(id: string, kind: Kind, entryId?: string | null) {
+  const { conflicts } = await checklist(id);
+  const found = entryId === undefined ? conflicts : conflicts.filter((conflict) => conflict.entryId === entryId);
+  assert.deepEqual(found.map((conflict) => conflict.kind), [kind]);
+  return found[0] as Extract<ChecklistConflict, { kind: Kind }>;
+}
+
+test('the User chooses a text, and the rest stays open', async () => {
+  const id = await receivedTrip(conflict('v-1', 'a', 'text', '"Boots"'), conflict('v-2', null, 'title', '"Rome"'));
+  const title = { kind: 'texts', entryId: null, versionIds: ['v-2'], shown: 'Trip', others: [{ id: 'v-2', text: 'Rome' }] };
+  const text = { kind: 'texts', entryId: 'a', versionIds: ['v-1'], shown: 'Socks', others: [{ id: 'v-1', text: 'Boots' }] };
+  assert.deepEqual((await checklist(id)).conflicts, [title, text]);
 
   await checklists.setChecked(id, 'a', true);
-  await checklists.addEntries(id, ['Book']);
-  assert.deepEqual((await item(id)).conflicts, conflicts);
-  assert.deepEqual((await item(id)).queue[0]!.resolves, []);
+  assert.equal((await checklist(id)).conflicts.length, 2, 'a check mark decides nothing');
+  assert.equal(await checklists.chooseText(id, await open(id, 'texts', null), 'Rome'), 'saved');
+  assert.equal((await checklist(id)).title, 'Rome');
+  assert.deepEqual((await checklist(id)).conflicts, [text]);
 
+  assert.equal(await checklists.chooseText(id, await open(id, 'texts'), 'Socks'), 'saved');
+  assert.deepEqual(await entries(id), ['[Socks]', 'Book']);
+  assert.deepEqual((await checklist(id)).conflicts, []);
+  assert.equal((await item(id)).queue.length, 1);
+  assert.deepEqual(await resolved(id), ['v-2', 'v-1'], 'one Revision carries both decisions');
+});
+
+test('keeping the shown text also reaches the Core', async () => {
+  const id = await receivedTrip(conflict('v-1', 'a', 'text', '"Boots"'));
+  await checklists.chooseText(id, await open(id, 'texts'), 'Socks');
+  assert.deepEqual(await resolved(id), ['v-1']);
+  assert.equal(changeCount, 1);
+});
+
+test('all texts of an entry stay as entries below each other', async () => {
+  const boots = conflict('v-1', 'a', 'text', '"Boots"');
+  const id = await receivedTrip({ ...boots, versions: [...boots.versions, ...conflict('v-2', 'a', 'text', '"Hat"').versions] });
+  assert.equal(await checklists.keepAllTexts(id, await open(id, 'texts')), 'saved');
+  assert.deepEqual(await entries(id), ['Socks', 'Boots', 'Hat', 'Book']);
+  assert.deepEqual(await resolved(id), ['v-1', 'v-2']);
+});
+
+test('an entry that another device deleted stays or goes', async () => {
+  const id = await receivedTrip(conflict('v-a', 'a', null, null), conflict('v-b', 'b', null, null));
+  assert.equal(await checklists.keep(id, await open(id, 'deletion', 'a')), 'saved');
+  assert.equal(await checklists.deleteEntry(id, 'b', await open(id, 'deletion', 'b')), 'saved');
+  assert.deepEqual(await entries(id), ['Socks']);
+  assert.deepEqual((await checklist(id)).conflicts, []);
+  assert.deepEqual(await resolved(id), ['v-a', 'v-b']);
+});
+
+test('the texts of an entry come before its deletion', async () => {
+  const id = await receivedTrip(conflict('v-1', 'a', null, null), conflict('v-2', 'a', 'text', '"Boots"'));
+  assert.deepEqual((await checklist(id)).conflicts.map(({ versionIds }) => versionIds), [['v-2'], ['v-1']]);
+});
+
+test('deleting a Checklist decides every Conflict that the User saw', async () => {
+  const id = await receivedTrip(
+    conflict('v-1', null, null, null), conflict('v-2', 'a', 'text', '"Boots"'), conflict('v-3', 'b', 'text', '"Map"'),
+  );
   await checklists.delete(id, (await checklist(id)).conflicts.slice(0, 2));
-  assert.deepEqual((await item(id)).queue[0]!.resolves, ['v-1', 'v-2']);
-  assert.deepEqual((await item(id)).conflicts, conflicts.slice(2));
+  assert.deepEqual(await resolved(id), ['v-1', 'v-2']);
+  assert.deepEqual((await item(id)).conflicts.flatMap(({ versions }) => versions.map((version) => version.id)), ['v-3']);
+});
+
+test('the User chooses the content of a Checklist that the Core could not merge', async () => {
+  const other = '{"title":"Rome","entries":[{"id":"c","text":"Map"}],"color":1.0}';
+  // The other device deleted it, and the Core has that in the same place.
+  const place = conflict('v-1', null, null, other);
+  const id = await receivedTrip({ ...place, versions: [...place.versions, ...conflict('v-2', null, null, null).versions] });
+  assert.deepEqual((await checklist(id)).conflicts.map(({ kind }) => kind), ['contents', 'deletion']);
+  const contents = (await checklist(id)).conflicts[0] as Extract<ChecklistConflict, { kind: 'contents' }>;
+  assert.deepEqual([contents.shown, ...contents.others].map(({ title }) => title), ['Trip', 'Rome']);
+  assert.equal(await checklists.chooseContent(id, contents, 'v-1'), 'saved');
+  assert.equal(await content(id), other);
+  assert.deepEqual(await resolved(id), ['v-1']);
+});
+
+test('keeping the shown content changes nothing in it', async () => {
+  const id = await receivedTrip(conflict('v-1', null, null, '{"title":"Rome","entries":[]}'));
+  assert.equal(await checklists.chooseContent(id, await open(id, 'contents'), null), 'saved');
+  assert.equal(await content(id), TRIP);
+  assert.deepEqual(await resolved(id), ['v-1']);
+});
+
+test('a text that another device changed is not deleted unseen', async () => {
+  const id = await receivedTrip(conflict('v-1', 'a', null, null));
+  const seen = await open(id, 'deletion');
+  await checklists.changeText(id, 'a', 'Socks', 'Wool socks');
+  assert.equal(await checklists.deleteEntry(id, 'a', seen), 'changedMeanwhile');
+  assert.deepEqual(await entries(id), ['Wool socks', 'Book']);
+});
+
+test('versions of a newer Web App are marked and stay', async () => {
+  const id = await receivedTrip(
+    conflict('v-1', 'a', 'due', '7'), conflict('v-2', null, null, '{}'), conflict('v-3', 'b', 'text', '['.repeat(200_000)),
+    conflict('v-4', 'b', 'text', null), conflict('v-5', 'gone', null, null),
+  );
+  assert.deepEqual((await checklist(id)).conflicts, [
+    { kind: 'unreadable', entryId: null, versionIds: ['v-2'] },
+    { kind: 'unreadable', entryId: 'a', versionIds: ['v-1'] },
+    { kind: 'unreadable', entryId: 'b', versionIds: ['v-3'] },
+    { kind: 'unreadable', entryId: 'b', versionIds: ['v-4'] },
+  ]);
+});
+
+test('an unreadable Checklist that another device deleted can stay as it is', async () => {
+  const id = await received('{"new":1}', 'json/2', [conflict('v-1', null, null, null)]);
+  assert.equal(await checklists.keep(id, await open(id, 'deletion')), 'saved');
+  assert.equal(await content(id), '{"new":1}');
+  assert.deepEqual(await resolved(id), ['v-1']);
+});
+
+test('a decision on something that changed meanwhile is not saved', async () => {
+  const place = conflict('v-1', 'a', 'text', '"Boots"');
+  const id = await receivedTrip(place);
+  const seen = await open(id, 'texts');
+  await receivedTrip({ ...place, versions: [...place.versions, ...conflict('v-2', 'a', 'text', '"Hat"').versions] });
+  assert.equal(await checklists.chooseText(id, seen, 'Boots'), 'changedMeanwhile');
+  assert.equal(await checklists.keepAllTexts(id, seen), 'changedMeanwhile');
+  assert.deepEqual(await entries(id), ['Socks', 'Book']);
+  assert.equal((await item(id)).queue.length, 0);
+  assert.equal(changeCount, 0);
+  assert.deepEqual((await open(id, 'texts')).versionIds, ['v-1', 'v-2']);
 });
 
 test('a step that fails changes nothing, and the next one works', async () => {

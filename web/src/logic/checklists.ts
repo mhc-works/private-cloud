@@ -1,4 +1,6 @@
-import type { Conflict } from '../api/generated/index.ts';
+import {
+  checklistConflicts, conflictKey, type ChecklistConflict, type ContentsConflict, type DeletionConflict, type TextsConflict,
+} from './checklist-conflict.ts';
 import { ChecklistContent, type ChecklistEntry } from './checklist-content.ts';
 import { StorageError, type LocalItem } from './item-store.ts';
 import { MAXIMUM_CONTENT_BYTES, sizeInBytes, type ItemState, type LocalItems } from './local-items.ts';
@@ -14,13 +16,13 @@ export interface Checklist {
   entries: ChecklistEntry[];
   /** The Core does not have the latest change yet. */
   isWaiting: boolean;
-  /** Where the User has to decide between the versions of several devices. `entry_id` is `null` for title and Checklist. */
-  conflicts: Conflict[];
+  /** Where the User has to decide between the versions of several devices. */
+  conflicts: ChecklistConflict[];
   /** `false`: a newer version of the Web App wrote it. The User can only delete it. */
   isReadable: boolean;
 }
 
-/** What became of a text that the User typed. */
+/** What became of a text that the User typed, or of a decision. */
 export type TextResult =
   | 'saved'
   /** The Sync brought something else before the User was done. Nothing was saved. */
@@ -37,17 +39,12 @@ export function checklistsIn(items: LocalItem[]): Checklist[] {
     .toSorted((one, other) => other.editedAt - one.editedAt)
     .map((item) => {
       const content = ChecklistContent.parse(item.encoding, item.content);
-      const entries = content?.entries ?? [];
       return {
         id: item.id,
         title: content?.title ?? '',
-        entries,
+        entries: content?.entries ?? [],
         isWaiting: item.queue.length > 0,
-        conflicts: item.conflicts
-          // An unreadable Checklist shows no entries, so the Conflict belongs to the whole of it.
-          .map((conflict) => (content === undefined ? { ...conflict, entry_id: null } : conflict))
-          // If the User already deleted an entry in this browser, the Core asks again if necessary.
-          .filter(({ entry_id }) => entry_id === null || entries.some(({ id }) => id === entry_id)),
+        conflicts: checklistConflicts(content, item.conflicts),
         isReadable: content !== undefined,
       };
     });
@@ -104,8 +101,9 @@ export class Checklists {
     return this.changeContent(id, (content) => content.moved(entryId, steps, Date.now()));
   }
 
-  deleteEntry(id: string, entryId: string): Promise<TextResult> {
-    return this.changeContent(id, (content) => content.without(entryId));
+  /** With `conflict` this is the decision on it. */
+  deleteEntry(id: string, entryId: string, conflict?: DeletionConflict): Promise<TextResult> {
+    return this.changeContent(id, (content) => content.without(entryId), conflict);
   }
 
   resetChecks(id: string): Promise<TextResult> {
@@ -113,17 +111,78 @@ export class Checklists {
   }
 
   /** Also decides the `seen` Conflicts: their versions go with the Checklist. */
-  delete(id: string, seen: Conflict[]): Promise<TextResult> {
-    const versionIds = seen.flatMap(({ versions }) => versions.map((version) => version.id));
+  delete(id: string, seen: ChecklistConflict[]): Promise<TextResult> {
+    const versionIds = seen.flatMap((conflict) => conflict.versionIds);
     return this.update(id, ({ encoding, content }) => ({ encoding, content, deleted: true }), versionIds);
   }
 
-  private changeContent(id: string, change: (content: ChecklistContent) => ChecklistContent | undefined): Promise<TextResult> {
-    return this.update(id, ({ encoding, content, deleted }) => {
+  // --- Decisions. A decision on a Conflict that changed since the User saw it is not saved. ---
+
+  /** `text` is one of the texts of the `conflict`. */
+  chooseText(id: string, conflict: TextsConflict, text: string): Promise<TextResult> {
+    const { entryId } = conflict;
+    return this.changeContent(
+      id,
+      (content) => (entryId === null ? content.withTitle(text) : content.withText(entryId, text)),
+      conflict,
+    );
+  }
+
+  /** Keeps the shown text of an entry; each other one becomes an entry below it. */
+  keepAllTexts(id: string, conflict: TextsConflict): Promise<TextResult> {
+    return this.changeContent(
+      id,
+      (content) => {
+        const shownIndex = content.entries.findIndex((entry) => entry.id === conflict.entryId);
+        return conflict.others.reduce((changed, other, otherIndex) => {
+          // With the ID of the version two devices that both keep all texts create the same entry, not two.
+          const isTaken = changed.entries.some((entry) => entry.id === other.id);
+          const entryId = isTaken ? crypto.randomUUID() : other.id;
+          const lastIndex = changed.entries.length; // of the new entry, before it moves up
+          const steps = shownIndex + 1 + otherIndex - lastIndex;
+          return changed.withEntry(entryId, other.text, Date.now()).moved(entryId, steps, Date.now());
+        }, content);
+      },
+      conflict,
+    );
+  }
+
+  keep(id: string, conflict: DeletionConflict): Promise<TextResult> {
+    return this.decide(id, conflict, (item) => item);
+  }
+
+  /** `null` as `versionId` keeps the shown content. */
+  chooseContent(id: string, conflict: ContentsConflict, versionId: string | null): Promise<TextResult> {
+    return this.decide(id, conflict, (item) => {
+      if (versionId === null) return item;
+      const chosen = item.conflicts.flatMap(({ versions }) => versions).find((version) => version.id === versionId);
+      return chosen?.content == null ? undefined : { encoding: chosen.encoding, content: chosen.content, deleted: false };
+    });
+  }
+
+  private changeContent(
+    id: string,
+    change: (content: ChecklistContent) => ChecklistContent | undefined,
+    conflict?: ChecklistConflict,
+  ): Promise<TextResult> {
+    const changeItem = ({ encoding, content, deleted }: LocalItem): ItemState | undefined => {
       const parsed = ChecklistContent.parse(encoding, content);
       const result = parsed && change(parsed);
       return result && { encoding, content: result.toString(), deleted };
-    });
+    };
+    return conflict ? this.decide(id, conflict, changeItem) : this.update(id, changeItem);
+  }
+
+  private decide(
+    id: string,
+    conflict: ChecklistConflict,
+    change: (item: LocalItem) => ItemState | undefined,
+  ): Promise<TextResult> {
+    const decide = (item: LocalItem): ItemState | undefined => {
+      const open = checklistConflicts(ChecklistContent.parse(item.encoding, item.content), item.conflicts);
+      return open.some((known) => conflictKey(known) === conflictKey(conflict)) ? change(item) : undefined;
+    };
+    return this.update(id, decide, conflict.versionIds);
   }
 
   /** `undefined` from `change` means that the Sync brought something else meanwhile. */

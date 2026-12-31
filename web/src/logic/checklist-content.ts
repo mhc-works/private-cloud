@@ -120,7 +120,7 @@ export class ChecklistContent {
 }
 
 /** `undefined` if it is no JSON, or nested too deeply: the Core does not check the content. */
-function parseJson(text: string): unknown {
+export function parseJson(text: string): unknown {
   try {
     return parse(text, (_, value, { source }) =>
       typeof value === 'number' && JSON.stringify(value) !== source ? rawJSON(source) : value,

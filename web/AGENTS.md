@@ -1,12 +1,12 @@
 ## Web App
 
-The Web App of the Superapp (Angular, ADR 0006). The Core delivers it under `/app/` from its own image and sets the security headers of the page (`core/src/web_app.rs`). Without a Session every address shows the sign-in with a passkey, and with it the recovery with a Recovery Code. A Core without a User shows the Setup instead. With a Session it shows the areas "Today" and "Checklists" and, behind the icon in the header, the account page with the User, the devices and the sign-out. Conflicts are marked; the Web App cannot decide them yet.
+The Web App of the Superapp (Angular, ADR 0006). The Core delivers it under `/app/` from its own image and sets the security headers of the page (`core/src/web_app.rs`). Without a Session every address shows the sign-in with a passkey, and with it the recovery with a Recovery Code. A Core without a User shows the Setup instead. With a Session it shows the areas "Today" and "Checklists" and, behind the icon in the header, the account page with the User, the devices and the sign-out. A sign marks each Conflict, and a click on it opens the decision.
 
 - `src/api/generated/`: the API client, generated from `../vertrag/openapi.yaml` by the OpenAPI Generator of the Android App (`../android/api/build.gradle.kts`). Never edit it. After a change to the contract run `scripts/gen.sh`.
 - `src/logic/`: everything without Angular. `askCore` is the only place that knows the exceptions of the generated client; it turns them into a `Failure`. `registration.ts` does Setup and recovery, and knows that the 404 of nginx means "not in the home network".
   - `Sync` and `LocalItems` follow the same rules as those of the Android App. `LocalItems` works only through `ItemStore.transaction`: one step is all or nothing.
   - `MemoryItemStore` holds the Items of a tab without "Remember me", `BrowserDatabase` (IndexedDB) token and Items for all tabs with it. Every step opens the database, checks the token and closes it: a late step cannot write into another Session or bring back what a sign-out deleted. Only `start` creates the database.
-  - `ChecklistContent` keeps every field that it does not know, also in entries and numbers. `Checklists` holds all actions of the User.
+  - `ChecklistContent` keeps every field that it does not know, also in entries and numbers. `Checklists` holds all actions of the User, also the decisions on Conflicts (`ChecklistConflict`).
 - `src/texts/`: all texts, and the choice of the language.
 - `src/app/`: the user interface, one file per page. `Entry` asks the Core for its status and chooses between Setup and sign-in. `SessionData` holds token and Items, in memory or in the database, and tells the other tabs. `Session` starts and ends the Session and follows the other tabs; every request with the Session goes through `Session.request`.
   - `Items` connects the logic with the pages: Items as signals, when the Sync runs, and warnings. With "Remember me" a Web Lock lets only one tab run the Sync. No page asks the Core for Items itself.
@@ -30,7 +30,7 @@ There is no development server: passkeys need the domain and https, and only the
 - **Database:** A change to its stores or to the form of a row (`LocalItem`, `LocalOwner`) raises `DATABASE_VERSION` and adds a step to `upgrade` that keeps every row. Inside a step await only the rows. An older Web App cannot open a newer database: it says so and deletes nothing.
 - **Failed storage:** A step that cannot read or write fails with `StorageError`. Show it, and keep the text of the User on the page (`notStored`).
 - **Service worker:** It keeps only program files, never an answer of the Core: `askCore` goes around it (`ngsw-bypass`), so no data groups. A new version applies at the next opening; never reload a page in use. If the Core no longer has a service worker, the old one removes itself, and the database stays.
-- **Browser test:** The tests of an area are in their own file, which `web-app.spec.ts` calls (`checklists.ts`, `remember-me.ts`), because one stack allows one Setup.
+- **Browser test:** The tests of an area are in their own file, which `web-app.spec.ts` calls (`checklists.ts`, `conflicts.ts`, `remember-me.ts`), because one stack allows one Setup.
 - **Order of the browser test:** `beforeAll` does the Setup in the browser, the only one, and then gives the phone the only passkey. A test that recovers must end with `replacePasskeyOnPhone`.
 - **Addresses:** An address holds only the area and the ID of an Item. The sign-in appears at the address the User wanted; never pass an address on as a parameter.
 - **Security headers:** Scripts, styles, icons and fonts come only from the Core. The CSP and Trusted Types refuse everything else, so never use `bypassSecurityTrust...` or `innerHTML`.

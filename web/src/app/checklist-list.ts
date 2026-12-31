@@ -39,14 +39,16 @@ export class ItemsLoading {
       @for (checklist of checklists(); track checklist.id) {
         <li>
           <a [routerLink]="['/checklists', checklist.id]" routerLinkActive="current" ariaCurrentWhenActive="page">
-            @if (checklist.isReadable) {
-              <span class="title">{{ checklist.title }}</span>
-              <span class="progress">{{ texts.checklistProgress(checkedCount(checklist), checklist.entries.length) }}</span>
-            } @else {
-              {{ texts.checklistUnreadable }}
-            }
+            <div>
+              @if (checklist.isReadable) {
+                <span class="title">{{ checklist.title }}</span>
+                <span class="progress">{{ texts.checklistProgress(checkedCount(checklist), checklist.entries.length) }}</span>
+              } @else {
+                {{ texts.checklistUnreadable }}
+              }
+            </div>
+            <app-item-state-icon [isWaiting]="checklist.isWaiting" [hasConflict]="checklist.conflicts.length > 0" />
           </a>
-          <app-item-state-icon [isWaiting]="checklist.isWaiting" [hasConflict]="checklist.conflicts.length > 0" />
         </li>
       }
     </ul>
@@ -54,17 +56,18 @@ export class ItemsLoading {
   styles: `
     /* The texts begin at the edge of the page, the space around the links outside of it. */
     ul { list-style: none; margin: 0 0 0 -8px; padding: 0; }
-    li { align-items: center; display: flex; }
     a {
+      align-items: center;
       border-radius: 8px;
       box-sizing: border-box;
       color: inherit;
-      flex: 1;
+      display: flex;
       min-height: var(--touch-target);
-      min-width: 0;
-      padding: 8px;
+      padding-block: 8px;
+      padding-inline-start: 8px;
       text-decoration: none;
     }
+    div { flex: 1; min-width: 0; padding-inline-end: 8px; }
     a:hover .title, a.current .title { text-decoration: underline; }
     a.current .title { color: var(--mat-sys-primary); }
     a:focus-visible { outline: 2px solid var(--mat-sys-primary); outline-offset: -2px; }

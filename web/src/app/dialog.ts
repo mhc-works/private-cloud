@@ -28,6 +28,17 @@ let count = 0;
     }
     dialog::backdrop { background: rgb(0 0 0 / 50%); }
     .actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: end; margin-block-start: 16px; }
+    /* A long text scrolls behind the buttons, unless they would cover too much of it. */
+    @media (height >= 480px) {
+      dialog { padding-block-end: 0; scroll-padding-block-end: 96px; }
+      .actions {
+        background: var(--mat-sys-background);
+        bottom: 0;
+        margin-block-start: 0;
+        padding-block: 16px 24px;
+        position: sticky;
+      }
+    }
   `,
 })
 export class Dialog {

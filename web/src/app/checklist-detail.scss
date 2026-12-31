@@ -27,6 +27,10 @@ nav {
   flex: none;
 }
 
+.conflict {
+  --mat-icon-button-icon-color: var(--color-warning);
+}
+
 ul {
   list-style: none;
   margin: 0;

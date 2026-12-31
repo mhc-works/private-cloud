@@ -1,13 +1,15 @@
 import { NgTemplateOutlet } from '@angular/common';
-import { Component, ElementRef, Injector, afterNextRender, computed, effect, inject, input, signal } from '@angular/core';
+import { Component, ElementRef, Injector, afterNextRender, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { MatButton, MatIconButton } from '@angular/material/button';
 import { MatMenu, MatMenuItem, MatMenuTrigger } from '@angular/material/menu';
 import { Router, RouterLink } from '@angular/router';
 
+import type { ChecklistConflict } from '../logic/checklist-conflict.ts';
 import type { ChecklistEntry } from '../logic/checklist-content.ts';
 import type { TextResult } from '../logic/checklists.ts';
 import { texts } from '../texts/texts.ts';
 import { ItemsLoading } from './checklist-list.ts';
+import { ConflictDialog } from './conflict-dialog.ts';
 import { Confirmation } from './dialog.ts';
 import { Icon } from './icon.ts';
 import { ItemStateIcon } from './item-state-icon.ts';
@@ -22,8 +24,8 @@ const entrySelector = (id: string) => `[data-entry="${CSS.escape(id)}"]`;
 @Component({
   selector: 'app-checklist-detail',
   imports: [
-    Confirmation, Icon, ItemStateIcon, ItemsLoading, MatButton, MatIconButton, MatMenu, MatMenuItem, MatMenuTrigger, NewEntry,
-    NgTemplateOutlet, PageTitle, RouterLink, TextDialog,
+    ConflictDialog, Confirmation, Icon, ItemStateIcon, ItemsLoading, MatButton, MatIconButton, MatMenu, MatMenuItem, MatMenuTrigger,
+    NewEntry, NgTemplateOutlet, PageTitle, RouterLink, TextDialog,
   ],
   templateUrl: './checklist-detail.html',
   styleUrl: './checklist-detail.scss',
@@ -38,12 +40,14 @@ export class ChecklistDetail {
   /** In the stored order: an entry returns to its place there when the User removes its check mark. */
   protected readonly entries = computed(() => this.checklist()?.entries ?? []);
   protected readonly isReordering = signal(false);
-  protected readonly dialog = signal<'rename' | 'reset' | 'delete' | 'entry' | undefined>(undefined);
+  protected readonly dialog = signal<'rename' | 'reset' | 'delete' | 'entry' | 'conflict' | undefined>(undefined);
   /** Of the dialog `entry`. */
   protected readonly editedEntryId = signal('');
   /** If another device deletes the entry meanwhile, the typed text stays and becomes a new entry. */
   protected readonly editedText = computed(() => this.entries().find(({ id }) => id === this.editedEntryId())?.text ?? '');
-  protected readonly hasOpenTitle = computed(() => this.checklist()?.conflicts.some(({ entry_id }) => entry_id === null) === true);
+  /** Of the dialog `conflict`; without an entry it is about the title or the whole Checklist. */
+  private readonly decided = signal<{ entry?: ChecklistEntry | undefined; neighbor?: ChecklistEntry | undefined }>({});
+  protected readonly conflict = computed(() => this.conflictAt(this.decided().entry?.id ?? null));
   protected readonly deleteQuestion = computed(() => {
     const checklist = this.checklist()!;
     const question = checklist.isReadable ? texts.checklistDeleteQuestion(checklist.title) : texts.checklistDeleteUnreadableQuestion;
@@ -61,10 +65,15 @@ export class ChecklistDetail {
     effect(() => {
       if (this.checklist()) this.isNotStored.set(false); // a later change is stored
     });
+    effect(() => {
+      // Decided, perhaps on another device. Otherwise the next Conflict at this place would open the dialog by itself.
+      if (this.dialog() === 'conflict' && this.conflict() === undefined) untracked(() => this.closeConflict());
+    });
   }
 
-  protected hasConflict(entry: ChecklistEntry): boolean {
-    return this.checklist()!.conflicts.some(({ entry_id }) => entry_id === entry.id);
+  /** The next decision at an entry; `null` means the title and the whole Checklist. */
+  protected conflictAt(entryId: string | null): ChecklistConflict | undefined {
+    return this.checklist()?.conflicts.find((conflict) => conflict.entryId === entryId);
   }
 
   protected readonly rename = (seen: string, title: string): Promise<TextResult> =>
@@ -78,11 +87,23 @@ export class ChecklistDetail {
     this.dialog.set('entry');
   }
 
-  protected closeDialog(): void {
+  protected decide(entry?: ChecklistEntry): void {
+    this.decided.set({ entry, neighbor: entry && this.neighborOf(entry) });
+    this.dialog.set('conflict');
+  }
+
+  protected closeConflict(): void {
+    const { entry, neighbor } = this.decided();
+    const isDeleted = entry !== undefined && this.checklist() !== undefined && !this.entries().some(({ id }) => id === entry.id);
+    if (isDeleted) this.announcement.set(texts.entryDeleted(entry.text));
+    this.closeDialog(...[entry, neighbor].filter((place) => place !== undefined).map(({ id }) => `${entrySelector(id)} button`));
+  }
+
+  /** The button or menu from which it opened can be gone. Then the first of the places gets the focus. */
+  protected closeDialog(...places: string[]): void {
     this.dialog.set(undefined);
-    // The menu from which it opened is gone.
     this.afterRender(() => {
-      if (document.activeElement === document.body) this.focusOn('.more', 'h1');
+      if (document.activeElement === document.body) this.focusOn(...places, '.more', 'h1');
     });
   }
 
