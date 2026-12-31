@@ -556,8 +556,10 @@ async fn service_backs_up_to_the_disk_and_removes_old_backups() {
     }
     // Nothing readable stays behind, neither on the disk nor beside the service.
     service.sh("test ! -e /var/lib/private-cloud-backup/dump");
+    // The dump names this table. A short text would also appear by chance in encrypted files.
     assert_eq!(
-        disk.container.sh(&format!("grep -rl Ada {FOLDER} || true")),
+        disk.container
+            .sh(&format!("grep -rl _sqlx_migrations {FOLDER} || true")),
         ""
     );
 }
@@ -931,7 +933,6 @@ async fn restore_replaces_users_only_after_a_confirmation() {
     assert_success(&ada.back_up_now().await["disk"]);
     assert_eq!(disk.snapshot_count(&password), 2);
 
-    let names_before = ada.test_database.database_names().await.len();
     let mount = disk.mount();
     let restore = |input: &[&str]| restore(&ada.test_database, &mount, input);
     assert_refused(restore(&["1", &password, "2", "yes"]), "users_exist");
@@ -956,7 +957,7 @@ async fn restore_replaces_users_only_after_a_confirmation() {
     assert!(is_restored, "{printed}");
     assert!(printed.contains("2026-01-15 01:00 UTC"), "{printed}");
     assert_eq!(data(&ada.test_database).await, older);
-    assert!(ada.test_database.database_names().await.len() <= names_before);
+    assert_eq!(ada.test_database.database_names().await.len(), 1);
     let new_token = token(&ada.sign_in(Value::Null).await.1);
     retry(
         "the service goes on with the restored database",
@@ -1019,7 +1020,6 @@ async fn damaged_backup_fails_the_trial_and_restores_nothing() {
 
     // The newest Backup has only new content. The older one is damaged.
     let before = data(&ada.test_database).await;
-    let names_before = ada.test_database.database_names().await.len();
     let refused = restore(
         &ada.test_database,
         &disk.mount(),
@@ -1027,7 +1027,7 @@ async fn damaged_backup_fails_the_trial_and_restores_nothing() {
     );
     assert_refused(refused, "not_restorable");
     assert_eq!(data(&ada.test_database).await, before);
-    assert!(ada.test_database.database_names().await.len() <= names_before);
+    assert_eq!(ada.test_database.database_names().await.len(), 1);
 }
 
 /// The schema before the migrations 3 and 4 stands for an older version, and an unknown migration for a newer one.

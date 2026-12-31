@@ -191,9 +191,13 @@ impl TestDatabase {
         .await;
     }
 
+    /// The database of this test and those that a restore makes beside it. Other tests use the same server.
     pub async fn database_names(&self) -> Vec<String> {
-        self.fetch_as_admin("SELECT array_agg(datname::text) FROM pg_database")
-            .await
+        self.fetch_as_admin(
+            "SELECT array_agg(datname::text) FROM pg_database
+              WHERE datname = current_database() OR starts_with(datname, current_database() || '_')",
+        )
+        .await
     }
 
     fn url(&self, role: &str, password: &str) -> String {
