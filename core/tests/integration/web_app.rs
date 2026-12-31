@@ -11,6 +11,13 @@ use crate::logs::LogBuffer;
 use crate::postgres::next_number;
 
 const START_PAGE: &str = "<!doctype html><title>Start</title>";
+const UNHASHED_FILES: [&str; 5] = [
+    "favicon.svg",
+    "icon.png",
+    "manifest.webmanifest",
+    "ngsw.json",
+    "ngsw-worker.js",
+];
 const HASHED_FILES: [&str; 2] = ["main-ABCD2345.js", "media/cloud-ABCD2345.svg"];
 
 /// A built Web App in a folder of its own, beside a file that nobody may read.
@@ -28,7 +35,7 @@ impl BuiltWebApp {
         std::fs::create_dir_all(folder.join("media")).unwrap();
         std::fs::write(parent.join("secret"), "SECRET").unwrap();
         std::fs::write(folder.join("index.html"), START_PAGE).unwrap();
-        for file in HASHED_FILES.iter().chain(&["favicon.svg"]) {
+        for file in HASHED_FILES.iter().chain(&UNHASHED_FILES) {
             std::fs::write(folder.join(file), file).unwrap();
         }
         Self(parent)
@@ -66,6 +73,7 @@ async fn every_address_of_a_page_gets_the_start_page() {
     let web_app = BuiltWebApp::new();
     for path in [
         "/app/",
+        "/app/index.html",
         "/app/today",
         "/app/checklists/00000000-0000-0000-0000-00000000000a",
         "/app/today?query=x",
@@ -79,6 +87,8 @@ async fn every_address_of_a_page_gets_the_start_page() {
             "default-src 'none';",
             "script-src 'self';",
             "connect-src 'self';",
+            "worker-src 'self';",
+            "manifest-src 'self';",
             "frame-ancestors 'none';",
             "require-trusted-types-for 'script';",
         ] {
@@ -106,6 +116,19 @@ async fn only_files_with_a_hash_are_kept_by_the_browser() {
         (HASHED_FILES[0], "text/javascript; charset=utf-8", immutable),
         (HASHED_FILES[1], "image/svg+xml", immutable),
         ("favicon.svg", "image/svg+xml", "no-cache"),
+        ("icon.png", "image/png", "no-cache"),
+        (
+            "manifest.webmanifest",
+            "application/manifest+json",
+            "no-cache",
+        ),
+        // The browser must notice a new version.
+        ("ngsw.json", "application/json", "no-cache"),
+        (
+            "ngsw-worker.js",
+            "text/javascript; charset=utf-8",
+            "no-cache",
+        ),
     ] {
         let path = format!("/app/{file}");
         let (status, headers, body) = request(&web_app.core(), "GET", &path).await;

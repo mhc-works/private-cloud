@@ -17,6 +17,7 @@
             "outputPath": { "base": "dist", "browser": "" },
             "baseHref": "/app/",
             "outputHashing": "all",
+            "serviceWorker": "ngsw-config.json",
             "assets": [{ "glob": "**/*", "input": "public" }],
             "styles": ["src/design-tokens.css", "src/styles.scss"],
             "optimization": {

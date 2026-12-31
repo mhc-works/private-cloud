@@ -33,7 +33,7 @@ FROM --platform=$BUILDPLATFORM node:24-alpine AS web_build
 WORKDIR /web
 COPY --from=web package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund
-COPY --from=web angular.json tsconfig.json ./
+COPY --from=web angular.json ngsw-config.json tsconfig.json ./
 COPY --from=web public public
 COPY --from=web src src
 RUN npm run build

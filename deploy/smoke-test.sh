@@ -189,6 +189,12 @@ for header in "Content-Security-Policy: default-src 'none'; script-src 'self';" 
 done
 script=$(grep -Eo 'main-[A-Z0-9]+\.js' <<< "$start_page" | head -1)
 expect "script of the Web App" "$(headers_of "$site/app/$script")" "*immutable* 200"
+for file in "ngsw-worker.js text/javascript" "ngsw.json application/json" "manifest.webmanifest application/manifest+json"; do
+  file_headers=$(headers_of "$site/app/${file% *}")
+  expect "${file% *} with its type" "${file_headers,,}" "*content-type: ${file#* }* 200"
+  expect "${file% *} is always up to date" "${file_headers,,}" "*cache-control: no-cache*"
+done
+expect "start page for the service worker" "$(request "$outside_client" "$site/app/index.html")" "$start_page"
 item_id="01890a5d-ac96-774b-bcce-b302099a8057" # invented
 expect "address of an Item" "$(request "$outside_client" "$site/app/checklists/$item_id")" "$start_page"
 

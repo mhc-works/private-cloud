@@ -26,8 +26,8 @@ const HASH_LENGTH: usize = 8;
 /// Only our own scripts and our own Core. Angular adds the styles of its components at runtime, hence `unsafe-inline`.
 const CONTENT_SECURITY_POLICY: HeaderValue = HeaderValue::from_static(
     "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; connect-src 'self'; \
-     base-uri 'self'; form-action 'none'; frame-ancestors 'none'; require-trusted-types-for 'script'; \
-     trusted-types angular",
+     worker-src 'self'; manifest-src 'self'; base-uri 'self'; form-action 'none'; frame-ancestors 'none'; require-trusted-types-for 'script'; \
+     trusted-types angular service-worker",
 );
 
 struct WebFile {
@@ -51,11 +51,12 @@ impl WebApp {
         Ok(Self { files, start_page })
     }
 
-    /// An address without a file name belongs to a page, and the Web App itself decides what it shows there.
+    /// An address without a file name belongs to a page, and the Web App itself decides what it shows there. The service
+    /// worker asks for the start page by its name.
     fn file(&self, path: &str) -> Option<&WebFile> {
         self.files.get(path).or_else(|| {
             let last_part = path.rsplit('/').next().unwrap_or_default();
-            (!last_part.contains('.')).then_some(&self.start_page)
+            (path == START_PAGE || !last_part.contains('.')).then_some(&self.start_page)
         })
     }
 }
@@ -93,7 +94,9 @@ fn content_type(file_name: &str) -> &'static str {
         "js" => "text/javascript; charset=utf-8",
         "json" => "application/json",
         "svg" => "image/svg+xml",
+        "png" => "image/png",
         "txt" => "text/plain; charset=utf-8",
+        "webmanifest" => "application/manifest+json",
         _ => "application/octet-stream",
     }
 }
