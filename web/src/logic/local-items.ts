@@ -1,5 +1,5 @@
 import type { ChangedItem, Changes, PushResult, PushedRevision, Rejection } from '../api/generated/index.ts';
-import { readAll, type ItemRows, type ItemStore, type LocalItem, type LocalOwner, type QueuedRevision, type StoredItems } from './item-store.ts';
+import { isWaiting, readAll, type ItemRows, type ItemStore, type LocalItem, type LocalOwner, type QueuedRevision, type StoredItems } from './item-store.ts';
 
 /** Of one Item, the same limit as in the Core. */
 export const MAXIMUM_CONTENT_BYTES = 256 * 1024;
@@ -94,7 +94,7 @@ export class LocalItems {
       }
       if (owner !== undefined) {
         const isOtherState = owner.dataState !== (dataState ?? null);
-        const atRisk = (await rows.items()).filter((item) => item.queue.length > 0 || (isOtherState && !item.deleted));
+        const atRisk = (await rows.items()).filter((item) => isWaiting(item) || (isOtherState && !item.deleted));
         if (atRisk.length > 0) return { count: atRisk.length, successor: canPass(owner, newOwner) ? newOwner : undefined };
       }
       await rows.deleteAll();
@@ -155,7 +155,7 @@ export class LocalItems {
   finishSending(token: string, results: PushResult[]): Promise<Rejection[] | undefined> {
     return this.changeOwned(token, async (rows) => {
       const rejections: Rejection[] = [];
-      const waiting = (await rows.items()).filter(({ queue }) => queue.length > 0);
+      const waiting = (await rows.items()).filter(isWaiting);
       for (const { revision_id: id, outcome, rejection } of results) {
         const index = waiting.findIndex(({ queue }) => queue.some((queued) => queued.id === id));
         const item = waiting[index];
@@ -199,8 +199,8 @@ export class LocalItems {
   storeChanges(token: string, page: Changes): Promise<true | undefined> {
     return this.changeOwned(token, async (rows, owner) => {
       for (const fetched of page.items) {
-        const waits = ((await rows.item(fetched.id))?.queue.length ?? 0) > 0;
-        if (!waits) await rows.putItem(localItem(fetched));
+        const stored = await rows.item(fetched.id);
+        if (stored === undefined || !isWaiting(stored)) await rows.putItem(localItem(fetched));
       }
       await rows.putOwner({
         ...owner,
@@ -251,7 +251,7 @@ function revisionOf(state: ItemState, id: string, parentId: string | null, resol
 
 async function queueAll(rows: ItemRows, owner: LocalOwner, dataState: string | null): Promise<void> {
   for (const item of await rows.items()) {
-    if (item.queue.length > 0 || item.revisionId === null) continue;
+    if (isWaiting(item) || item.revisionId === null) continue;
     await rows.putItem({ ...item, queue: [{ ...revisionOf(item, item.revisionId, null), isSending: true }] });
   }
   await rows.putOwner({ ...owner, lastChange: 0, dataState });

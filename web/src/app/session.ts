@@ -1,6 +1,7 @@
 import { ApplicationRef, Injectable, computed, effect, inject, signal } from '@angular/core';
 
 import type { DefaultApi } from '../api/generated/index.ts';
+import { StorageBlocked } from '../logic/browser-database.ts';
 import { askCore, failed, type CoreAnswer } from '../logic/core-connection.ts';
 import type { Failure } from '../logic/failure.ts';
 import { StorageError } from '../logic/item-store.ts';
@@ -30,11 +31,11 @@ export class Session {
   constructor() {
     void this.load();
     this.data.onNotStored = () => void this.follow();
-    this.data.otherTabs.addEventListener('message', ({ data: { kind } }: MessageEvent<TabMessage>) => {
-      if (kind === 'signedOut' && this.data.isRemembered()) {
+    this.data.otherTabs.addEventListener('message', ({ data: message }: MessageEvent<TabMessage>) => {
+      if (message.kind === 'signedOut' && this.data.belongsTo(message.token)) {
         this.data.forget();
         this.failure.set(undefined);
-      } else if (kind === 'sessionChanged') {
+      } else if (message.kind === 'sessionChanged') {
         void this.follow();
       }
     });
@@ -67,16 +68,19 @@ export class Session {
     if (this.isStarting()) return;
     this.isStarting.set(true);
     this.failure.set(undefined);
-    const isRemembered = this.remembersNext();
-    const answer = await getToken(isRemembered);
-    if (answer.ok) {
-      this.hasUser.set(true);
-      const failure = isRemembered ? await this.remember(answer.value) : void (await this.data.startInMemory(answer.value));
-      this.failure.set(failure);
-    } else {
-      this.failure.set(answer.failure);
+    try {
+      const isRemembered = this.remembersNext();
+      const answer = await getToken(isRemembered);
+      if (answer.ok) {
+        this.hasUser.set(true);
+        const failure = isRemembered ? await this.remember(answer.value) : void (await this.data.startInMemory(answer.value));
+        this.failure.set(failure);
+      } else {
+        this.failure.set(answer.failure);
+      }
+    } finally {
+      this.isStarting.set(false);
     }
-    this.isStarting.set(false);
   }
 
   /** A Session that the browser cannot store ends at once. */
@@ -90,8 +94,8 @@ export class Session {
       endSession(token);
       return { kind: 'unsentInTab' };
     } catch (error) {
-      if (!(error instanceof StorageError)) throw error;
       endSession(token);
+      if (!(error instanceof StorageError)) throw error;
       return { kind: 'storageFailed' };
     }
   }
@@ -108,7 +112,8 @@ export class Session {
       }
     } catch (error) {
       this.data.forget();
-      if (!isBlocked(error)) this.failure.set({ kind: 'storageFailed' });
+      // Without "Remember me" nothing needs a storage that the User blocks.
+      if (!(error instanceof StorageBlocked)) this.failure.set({ kind: 'storageFailed' });
     }
     this.isLoading.set(false);
   }
@@ -179,9 +184,4 @@ export class Session {
 /** Without waiting: a Session that nobody uses any more also ends by itself. */
 function endSession(token: string): void {
   void askCore((api) => api.signOut(), token);
-}
-
-/** The User blocks the storage in the browser. Without "Remember me" nothing needs it. */
-function isBlocked(error: unknown): boolean {
-  return error instanceof StorageError && error.message === 'SecurityError';
 }

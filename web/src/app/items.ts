@@ -1,7 +1,7 @@
 import { Injectable, computed, effect, inject, signal, untracked } from '@angular/core';
 
 import { Checklists, checklistsIn } from '../logic/checklists.ts';
-import { StorageError, type LocalOwner } from '../logic/item-store.ts';
+import { StorageError, ignoreStorageError, isWaiting, type LocalOwner } from '../logic/item-store.ts';
 import { LocalItems } from '../logic/local-items.ts';
 import { Sync, isWorthRepeating, syncSummary, type SyncStatus } from '../logic/sync.ts';
 import { SessionData, type TabMessage } from './session-data.ts';
@@ -37,7 +37,7 @@ export class Items {
   readonly drafts = this.data.drafts;
   readonly syncStatus = this.status.asReadonly();
   /** How many Items wait for the Sync. */
-  readonly waitingCount = computed(() => this.data.items().items.filter(({ queue }) => queue.length > 0).length);
+  readonly waitingCount = computed(() => this.data.items().items.filter(isWaiting).length);
   readonly syncSummary = computed(() => syncSummary(this.status(), this.waitingCount()));
   /** The Items belong to the User of the current Session. Until the Core has said so, nobody may see them. */
   private readonly areOpen = computed(() => this.session.isActive() && this.data.items().owner?.token === this.session.token());
@@ -76,10 +76,10 @@ export class Items {
     if (this.session.isActive()) void this.sync.request();
   }
 
-  // --- Decisions on `otherUser` ---
+  // --- Decisions on `otherUser`. If the storage fails, nothing changed: the next Sync asks again or says so. ---
 
   async takeOver(user: LocalOwner): Promise<void> {
-    await this.localItems.takeOver(user).catch(asksAgain);
+    await this.localItems.takeOver(user).catch(ignoreStorageError);
     await this.sync.run();
   }
 
@@ -87,7 +87,7 @@ export class Items {
     await this.localItems
       .deleteAll()
       .then(() => this.data.deleteCopied())
-      .catch(asksAgain);
+      .catch(ignoreStorageError);
     await this.sync.run();
   }
 
@@ -107,7 +107,7 @@ export class Items {
     this.status.set(status);
     if (isOwnResult && result !== undefined) {
       this.data.tellOtherTabs({ kind: 'synced', result });
-      if (result.kind === 'done') void this.data.deleteCopied().catch(asksAgain);
+      if (result.kind === 'done') void this.data.deleteCopied().catch(ignoreStorageError);
     }
     clearTimeout(this.retry);
     // Also the Core can be back while the network stays the same, for example after a restart.
@@ -119,9 +119,4 @@ export class Items {
   private syncIfVisible(): void {
     if (document.visibilityState === 'visible') this.requestSync();
   }
-}
-
-/** Nothing changed, so the next Sync comes to the same question or says that the storage does not work. */
-function asksAgain(error: unknown): void {
-  if (!(error instanceof StorageError)) throw error;
 }

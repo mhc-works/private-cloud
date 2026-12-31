@@ -1,4 +1,4 @@
-import { StorageError, readAll, type ItemRows, type ItemStore, type LocalItem, type LocalOwner, type StoredItems } from './item-store.ts';
+import { StorageError, isWaiting, readAll, type ItemRows, type ItemStore, type LocalItem, type LocalOwner, type StoredItems } from './item-store.ts';
 
 const DATABASE_NAME = 'private-cloud';
 /** Raise it with every change to the stores or the form of their rows, and add a step to `upgrade`. */
@@ -10,6 +10,9 @@ const LOCK = 'private-cloud-session';
 
 /** Another tab ended the Session, or the browser deleted the database. */
 export class SessionNotStored extends StorageError {}
+
+/** The User blocks the storage in the browser, so nothing can be in it. */
+export class StorageBlocked extends StorageError {}
 
 interface Rows extends ItemRows {
   token(): Promise<string | undefined>;
@@ -27,7 +30,8 @@ interface Rows extends ItemRows {
 export class BrowserDatabase {
   /** `undefined` without a database. */
   session(): Promise<{ token: string | undefined } | undefined> {
-    return inDatabase(async (rows) => ({ token: await rows.token() }));
+    // Of a blocked storage only the lock says for sure that it is blocked.
+    return withLock(() => inDatabase(async (rows) => ({ token: await rows.token() })));
   }
 
   /** The Items of the Session with this token. Without this Session every step fails with `SessionNotStored`. */
@@ -55,12 +59,12 @@ export class BrowserDatabase {
    * a change. `replacedToken` belongs to the Session that was there before.
    */
   start(token: string, fromTab: StoredItems): Promise<{ replacedToken: string | undefined } | false> {
-    return navigator.locks.request(LOCK, async () => {
+    return withLock(async () => {
       const answer = await inDatabase(async (rows) => {
         if ((await rows.owner()) === undefined) {
           if (fromTab.owner !== undefined) await rows.putOwner(fromTab.owner);
           for (const item of fromTab.items) await rows.putItem(item);
-        } else if (fromTab.items.some(({ queue }) => queue.length > 0)) {
+        } else if (fromTab.items.some(isWaiting)) {
           return false;
         }
         const replacedToken = await rows.token();
@@ -78,18 +82,20 @@ export class BrowserDatabase {
     });
   }
 
-  /** Deletes the whole database if `isMeant`, and returns the token that was in it. */
-  deleteIf(isMeant: (token: string | undefined, owner: LocalOwner | undefined) => boolean): Promise<string | undefined> {
-    return navigator.locks.request(LOCK, async () => {
+  /** Deletes the whole database if `isMeant`, and returns whose Session was in it. */
+  deleteIf(
+    isMeant: (token: string | undefined, owner: LocalOwner | undefined) => boolean,
+  ): Promise<{ token: string | undefined; owner: LocalOwner | undefined } | undefined> {
+    return withLock(async () => {
       const deleted = await inDatabase(async (rows) => {
-        const token = await rows.token();
-        if (!isMeant(token, await rows.owner())) return undefined;
+        const [token, owner] = [await rows.token(), await rows.owner()];
+        if (!isMeant(token, owner)) return undefined;
         await rows.deleteAll();
         await rows.deleteToken();
-        return { token };
+        return { token, owner };
       });
       if (deleted !== undefined) await answerTo(indexedDB.deleteDatabase(DATABASE_NAME));
-      return deleted?.token;
+      return deleted;
     });
   }
 }
@@ -100,6 +106,20 @@ function upgrade(database: IDBDatabase, oldVersion: number): void {
     database.createObjectStore(ITEMS, { keyPath: 'id' });
     database.createObjectStore(SESSION);
   }
+}
+
+/** Runs `step` while no other tab starts, reads or deletes a Session. */
+async function withLock<T>(step: () => Promise<T>): Promise<T> {
+  try {
+    return await navigator.locks.request(LOCK, step);
+  } catch (error) {
+    throw asStorageError(error);
+  }
+}
+
+function asStorageError(error: unknown): unknown {
+  if (!(error instanceof DOMException)) return error;
+  return error.name === 'SecurityError' ? new StorageBlocked() : new StorageError(error.name);
 }
 
 /** One transaction. Without a database it returns `undefined`, unless it may create one. */
@@ -124,7 +144,7 @@ async function inDatabase<T>(step: (rows: Rows) => Promise<T>, mayCreate = false
       database.close();
     }
   } catch (error) {
-    throw error instanceof DOMException ? new StorageError(error.name) : error;
+    throw asStorageError(error);
   }
 }
 

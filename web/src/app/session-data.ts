@@ -1,7 +1,9 @@
 import { Injectable, computed, signal } from '@angular/core';
 
-import { BrowserDatabase, SessionNotStored } from '../logic/browser-database.ts';
-import { MemoryItemStore, StorageError, readAll, type ItemRows, type ItemStore, type StoredItems } from '../logic/item-store.ts';
+import { BrowserDatabase, SessionNotStored, StorageBlocked } from '../logic/browser-database.ts';
+import {
+  MemoryItemStore, ignoreStorageError, isWaiting, readAll, type ItemRows, type ItemStore, type StoredItems,
+} from '../logic/item-store.ts';
 import type { SyncResult } from '../logic/sync.ts';
 
 const NOTHING: StoredItems = { owner: undefined, items: [] };
@@ -14,8 +16,8 @@ export interface Draft {
 
 /** What a tab tells the others that share the database with it. */
 export type TabMessage =
-  /** The User signed out. */
-  | { kind: 'signedOut' }
+  /** The User signed out. `token` is that of the Session whose Items are gone. */
+  | { kind: 'signedOut'; token: string | undefined }
   /** The Session in the database started or ended. */
   | { kind: 'sessionChanged' }
   | { kind: 'itemsChanged' }
@@ -39,7 +41,7 @@ export class SessionData implements ItemStore {
   /** As this tab read them last, also without a Session. */
   readonly items = this.shown.asReadonly();
   /** Changes that go with the tab. */
-  readonly hasUnsentInMemory = computed(() => !this.shown().areInDatabase && this.shown().items.some(({ queue }) => queue.length > 0));
+  readonly hasUnsentInMemory = computed(() => !this.shown().areInDatabase && this.shown().items.some(isWaiting));
   /** Half-typed texts stay here while the User is on another page. Only in memory. */
   readonly drafts = new Map<string, Draft>();
   private draftsUserId: string | undefined;
@@ -155,6 +157,12 @@ export class SessionData implements ItemStore {
     void this.read();
   }
 
+  /** Whether this tab holds something of a Session that ended with a sign-out in another tab. */
+  belongsTo(token: string | undefined): boolean {
+    // The tab may have looked before the message came. Then it took the deletion for one by the browser and kept the Items.
+    return this.isRemembered() || (token !== undefined && this.items().owner?.token === token);
+  }
+
   /** Forgets everything of the User in this tab. */
   forget(): void {
     this.drafts.clear();
@@ -172,7 +180,7 @@ export class SessionData implements ItemStore {
     const { owner, items } = this.items();
     const isMissingSome = owner !== undefined && !this.isRemembered();
     const inDatabase = isMissingSome ? await this.database.itemsOfUser(owner.userId).catch(() => undefined) : undefined;
-    const unsent = [...items, ...(inDatabase ?? [])].filter(({ queue }) => queue.length > 0);
+    const unsent = [...items, ...(inDatabase ?? [])].filter(isWaiting);
     return new Set(unsent.map(({ id }) => id)).size;
   }
 
@@ -184,10 +192,10 @@ export class SessionData implements ItemStore {
     const token = this.token();
     if (token === undefined) return undefined;
     const isRemembered = this.isRemembered();
-    const userId = this.items().owner?.userId;
+    const { owner } = this.items();
     const staysInMemory = keepsItems && !isRemembered && !this.isCopyOfDatabase;
     // Before the deletion, so that no tab takes it for one by the browser.
-    this.tellOtherTabs({ kind: 'signedOut' });
+    this.tellOtherTabs({ kind: 'signedOut', token });
     if (staysInMemory) this.close(this.items());
     else this.forget();
     try {
@@ -195,17 +203,22 @@ export class SessionData implements ItemStore {
         if (isRemembered) await this.database.endSession(token);
         return undefined;
       }
-      const deletedToken = await this.database.deleteIf((stored, owner) =>
-        isRemembered ? stored === token : userId !== undefined && owner?.userId === userId,
-      );
-      if (!isRemembered && deletedToken !== undefined) this.otherTabs.postMessage({ kind: 'signedOut' } satisfies TabMessage);
-      return isRemembered ? undefined : deletedToken;
+      if (isRemembered) {
+        await this.database.deleteIf((stored) => stored === token);
+        return undefined;
+      }
+      const deleted = await this.database
+        .deleteIf((_, stored) => owner !== undefined && stored?.userId === owner.userId)
+        .catch((error: unknown) => {
+          if (!(error instanceof StorageBlocked)) throw error;
+          return undefined; // nothing was stored
+        });
+      if (deleted !== undefined) {
+        this.otherTabs.postMessage({ kind: 'signedOut', token: deleted.owner?.token } satisfies TabMessage);
+      }
+      return deleted?.token;
     } finally {
       await this.read();
     }
   }
-}
-
-function ignoreStorageError(error: unknown): void {
-  if (!(error instanceof StorageError)) throw error;
 }

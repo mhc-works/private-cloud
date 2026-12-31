@@ -49,6 +49,11 @@ export interface LocalOwner {
   isComplete: boolean;
 }
 
+/** It has a change that the Core lacks, as far as the browser knows. */
+export function isWaiting({ queue }: LocalItem): boolean {
+  return queue.length > 0;
+}
+
 export interface StoredItems {
   owner: LocalOwner | undefined;
   items: LocalItem[];
@@ -56,6 +61,11 @@ export interface StoredItems {
 
 /** The browser could not read or write its storage. The step changed nothing. */
 export class StorageError extends Error {}
+
+/** For `catch`, where nothing is lost without the storage: only every other error goes on. */
+export function ignoreStorageError(error: unknown): void {
+  if (!(error instanceof StorageError)) throw error;
+}
 
 /** The rows inside one step of an `ItemStore`. Nothing that a step got from them may change: it puts a new object. */
 export interface ItemRows {
