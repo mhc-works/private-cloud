@@ -305,31 +305,6 @@ export function testChecklists(support: Support): void {
       }
     });
 
-    test('a Checklist with an open Conflict is marked and stays usable', async ({ page }) => {
-      const first = await pushFromPhone(page, 'Contested', ['Apples', 'Pears']);
-      await pushFromPhone(page, 'Contested', ['Red apples', 'Pears'], first);
-      await pushFromPhone(page, 'Contested', ['Green apples', 'Pears'], first);
-      await signIn(page, 'checklists');
-      const row = page.locator('app-checklist-list li').filter({ hasText: 'Contested' });
-      await expect(row.getByRole('img', { name: 'Changed differently on two devices' })).toBeVisible();
-      await row.getByRole('link').click();
-      await expect(openEntries(page)).toHaveCount(2);
-      await expect(openEntries(page).first().getByRole('img', { name: 'Changed differently on two devices' })).toBeVisible();
-      await expect(openEntries(page).first().getByRole('button')).toHaveCount(0);
-
-      await newEntry(page).fill('Plums');
-      await page.keyboard.press('Enter');
-      await page.getByRole('checkbox', { name: 'Pears' }).check();
-      await expectSynced(page);
-      const changes = await askAsPhone(page, 'GET', '/sync/changes?since=0');
-      const contested = changes.items.find(({ id }: { id: string }) => id === first.id);
-      expect(contested.conflicts).toHaveLength(1);
-      expect(contested.conflicts[0].versions).toMatchObject([{ content: '"Green apples"' }]);
-      expect(JSON.parse(contested.revision.content).entries.map(({ text }: { text: string }) => text)).toEqual(
-        expect.arrayContaining(['Red apples', 'Pears', 'Plums']),
-      );
-    });
-
     test('a content of a newer version is shown as such, and nothing changes it', async ({ page }) => {
       const id = randomUUID();
       const revision = { id: randomUUID(), item_id: id, module: 'checklists', item_type: 'checklist', deleted: false };

@@ -7,6 +7,7 @@ import { expect, test as base, type BrowserContext, type Page, type PlaywrightWo
 
 import { createAndroidPasskey } from './android-passkey.ts';
 import { testChecklists } from './checklists.ts';
+import { testConflicts } from './conflicts.ts';
 import { testRememberMe } from './remember-me.ts';
 
 const USER = 'Ada Lovelace';
@@ -471,6 +472,17 @@ testChecklists({
   storedData,
   openProfile,
   expectNoTrace,
+});
+
+testConflicts({
+  test,
+  widths: WIDTHS,
+  addPasskey,
+  signIn,
+  pressSignIn,
+  askAsPhone: (page, method, path, body) => askCore(page, method, path, body, phoneToken),
+  expectUsable,
+  openProfile,
 });
 
 testRememberMe({

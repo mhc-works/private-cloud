@@ -25,6 +25,23 @@ interface Support {
   ): Promise<{ context: BrowserContext; profile: string; problems: string[] }>;
 }
 
+/** Until the service worker has all program files. */
+export async function expectProgramFiles(page: Page): Promise<void> {
+  await expect
+    .poll(
+      () =>
+        page.evaluate(async () => {
+          const files = [];
+          for (const name of await caches.keys()) {
+            if (name.endsWith(':cache')) files.push(...(await (await caches.open(name)).keys()).map(({ url }) => new URL(url).pathname));
+          }
+          return files.sort().map((path) => path.replace(/-[A-Z0-9]{8}\./, '.'));
+        }),
+      { timeout: 15_000 }, // the service worker of Angular fetches them when it is idle, at the latest after 5 seconds
+    )
+    .toEqual(['/app/favicon.svg', '/app/index.html', '/app/main.js', '/app/styles.css']);
+}
+
 /** The Session with "Remember me": storage, several tabs, start without a network, new versions, installation. */
 export function testRememberMe(support: Support): void {
   const { test, pressSignIn, expectSignIn, askAsPhone } = support;
@@ -71,21 +88,6 @@ export function testRememberMe(support: Support): void {
   }
 
   const databases = (page: Page) => page.evaluate(async () => (await indexedDB.databases()).map(({ name }) => name));
-
-  /** Until the service worker has all program files. */
-  async function expectProgramFiles(page: Page): Promise<void> {
-    await expect
-      .poll(() =>
-        page.evaluate(async () => {
-          const files = [];
-          for (const name of await caches.keys()) {
-            if (name.endsWith(':cache')) files.push(...(await (await caches.open(name)).keys()).map(({ url }) => new URL(url).pathname));
-          }
-          return files.sort().map((path) => path.replace(/-[A-Z0-9]{8}\./, '.'));
-        }),
-      )
-      .toEqual(['/app/favicon.svg', '/app/index.html', '/app/main.js', '/app/styles.css']);
-  }
 
   test.describe('Remember me', () => {
     test('after a restart without a network everything can be read and changed, and goes out later', async ({ playwright }, testInfo) => {
