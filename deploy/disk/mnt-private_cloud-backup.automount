@@ -1,0 +1,11 @@
+# Mounts the folder when the Backup uses it, and unmounts it afterwards. It is active only once a disk is chosen.
+[Unit]
+Description=Folder of the Private Cloud on the Backup disk, on demand
+ConditionPathIsSymbolicLink=/var/lib/private-cloud-disk/device
+
+[Automount]
+Where=/mnt/private_cloud/backup
+TimeoutIdleSec=10min
+
+[Install]
+WantedBy=local-fs.target

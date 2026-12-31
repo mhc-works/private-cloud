@@ -22,12 +22,15 @@ const MINUTES_LENGTH: usize = 16;
 /// The service keeps every Backup of this time, whatever the settings say: an older state that somebody restored, or a Core
 /// that somebody took over, must not remove the good Backups with a new run (ADR 0018).
 const ALWAYS_KEPT: &str = "7d";
+/// See `man 5 proc_pid_mountinfo`.
+const MOUNT_TABLE: &str = "/proc/self/mountinfo";
+const MOUNT_POINT_FIELD: usize = 4;
 const NO_REPOSITORY_EXIT_CODE: i32 = 10;
 const WRONG_PASSWORD_EXIT_CODE: i32 = 12;
 /// Of the file system of the USB disk, this share stays free for what else is on it.
 const MINIMUM_FREE_PERCENT: u64 = 10;
 
-/// The folder on the USB disk, and the directory in which the Pi mounts disks.
+/// The folder on the USB disk, and the directory in which the Pi mounts it.
 #[derive(Clone)]
 pub struct DiskFolder {
     pub folder: PathBuf,
@@ -35,11 +38,26 @@ pub struct DiskFolder {
 }
 
 impl DiskFolder {
-    /// Only a folder on another file system than the mount point is on the disk. The service never creates it, so it never
-    /// writes to the system disk instead.
+    /// Whether the Pi mounts a disk here, now or on demand (ADR 0018). It reads only the table of mounts: to look at the
+    /// folder itself again and again would keep the disk mounted for ever.
+    pub fn is_set_up(&self) -> bool {
+        let table = std::fs::read_to_string(MOUNT_TABLE).unwrap_or_default();
+        table
+            .lines()
+            .filter_map(|line| line.split(' ').nth(MOUNT_POINT_FIELD).map(Path::new))
+            .any(|mount_point| {
+                self.folder.starts_with(mount_point)
+                    && mount_point.starts_with(&self.mounts)
+                    && mount_point != self.mounts
+            })
+    }
+
+    /// Only a folder on another file system than the directory above it is on the disk. The service never creates it, so it
+    /// never writes to the system disk instead. The `.` makes the Pi mount the disk: without it the answer is about the
+    /// empty mount point.
     pub fn check(&self) -> Result<(), BackupError> {
         let device = |path| std::fs::metadata(path).map(|metadata| MetadataExt::dev(&metadata));
-        match (device(&self.folder), device(&self.mounts)) {
+        match (device(self.folder.join(".")), device(self.mounts.clone())) {
             (Ok(folder), Ok(mounts)) if folder != mounts => Ok(()),
             _ => Err(BackupError::DiskMissing),
         }
@@ -50,7 +68,9 @@ impl DiskFolder {
     pub async fn check_free_space(&self, bytes: u64) -> Result<(), BackupError> {
         let mut stat = program::command("stat");
         // Blocks, available blocks and the size of a block
-        stat.args(["-f", "-c", "%b %a %S"]).arg(&self.folder);
+        // `.` mounts the disk if needed. Without it `stat` could measure the empty mount point.
+        stat.args(["-f", "-c", "%b %a %S"])
+            .arg(self.folder.join("."));
         let output = program::run(&mut stat, "", OPEN_TIMEOUT).await;
         let numbers: Vec<u64> = output
             .text

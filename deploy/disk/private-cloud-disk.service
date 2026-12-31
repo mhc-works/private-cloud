@@ -1,0 +1,37 @@
+# Lists the USB disks and notes the choice (disk-helper). It has no access to device files, no network, no capability and
+# no way to talk to systemd. All it can write is its own state directory.
+[Unit]
+Description=List of the USB disks for the Backup of the Private Cloud
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/lib/private-cloud/disk-helper
+DynamicUser=yes
+StateDirectory=private-cloud-disk
+UMask=0022
+TimeoutStartSec=30s
+
+# Another service can have the disk mounted while this one runs.
+InaccessiblePaths=-/mnt -/media -/srv -/opt -/run/private_cloud
+PrivateDevices=yes
+DevicePolicy=closed
+CapabilityBoundingSet=
+PrivateNetwork=yes
+RestrictAddressFamilies=none
+ProtectHome=yes
+ProtectProc=invisible
+ProtectClock=yes
+ProtectControlGroups=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallErrorNumber=EPERM

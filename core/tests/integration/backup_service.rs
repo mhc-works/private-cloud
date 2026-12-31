@@ -622,13 +622,12 @@ async fn missing_disk_fails_and_nothing_is_written_instead() {
     let mounts = ["--tmpfs".to_owned(), format!("{MOUNTS}:uid={USER_ID}")];
     let service = start_service(&ada.test_database, &mounts);
     service.sh(&format!("mkdir {DISK}"));
-    ada.wait_for_disk().await;
     let earlier = ada.backup().await;
-    assert_eq!(
-        ada.change_settings(json!({"enabled": true, "disk_enabled": true}))
-            .await,
-        done()
-    );
+    assert_eq!(earlier["disk_configured"], false);
+    // The Admin turned the disk on while there was one.
+    ada.test_database
+        .execute_as_admin("UPDATE core.backup_settings SET enabled = true, disk_enabled = true")
+        .await;
     let missing = json!("disk_missing");
     let backup = ada.finished_run(&earlier).await;
     assert_eq!(backup["disk"]["error"], missing);
@@ -837,7 +836,7 @@ async fn broken_off_upload_leaves_the_older_backup_readable() {
     ada.checked_provider(&provider.settings(json!({})), SECRET_ACCESS_KEY)
         .await;
     let earlier = ada.backup().await;
-    assert_eq!(earlier["disk_configured"], true);
+    assert_eq!(earlier["disk_configured"], false);
     assert_eq!(
         ada.change_settings(json!({"enabled": true, "s3_enabled": true}))
             .await,

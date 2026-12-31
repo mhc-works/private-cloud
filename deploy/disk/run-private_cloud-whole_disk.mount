@@ -1,0 +1,13 @@
+# The whole disk, only while private-cloud-disk-folder.service runs. nosymfollow: the kernel follows no link on the disk.
+[Unit]
+Description=Chosen Backup disk of the Private Cloud
+StopWhenUnneeded=yes
+StartLimitIntervalSec=0
+
+[Mount]
+What=/var/lib/private-cloud-disk/device
+Where=/run/private_cloud/whole_disk
+DirectoryMode=0700
+Type=ext4
+Options=nosymfollow,nosuid,nodev,noexec,noatime,X-mount.noloop
+TimeoutSec=60s
