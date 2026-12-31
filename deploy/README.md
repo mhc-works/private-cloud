@@ -66,7 +66,7 @@ Create a proxy host in NPM: your domain, scheme `http`, target `private-cloud-ng
 curl https://app.example.org/status
 ```
 
-The domain itself opens the Web App: `https://app.example.org` leads to `/app/`. The User signs in there with the same passkey as in the Android App. The Core accepts passkeys from exactly `https://` and the domain, without a subdomain or another port.
+The domain itself opens the Web App: `https://app.example.org` leads to `/app/`. The User signs in there with the same passkey as in the Android App. The Core accepts passkeys from exactly `https://` and the domain, without a subdomain or another port. On the User's own computer, the browser can install the Web App as an App with its own window.
 
 ## Update
 
@@ -96,7 +96,7 @@ Memory limits: Postgres 512 MB, Core 256 MB, Backup 512 MB, nginx 64 MB. `sudo d
 
 The commands of the Core are `serve`, `migrate`, `setup-code`, `recovery-code <name>`, `healthcheck`, `backup` and `restore`. The last two need the image of the Backup. The health check of the image calls `healthcheck`, which asks for `GET /status`. The status is 200 without a database too; the body then says `degraded`.
 
-A Session of the Android App expires after 90 days without use, one of the Web App after 24 hours without use. `serve` deletes expired Sessions at the start and every hour.
+A Session of the Android App expires after 90 days without use, one of the Web App after 24 hours without use, or after 90 days if the User chose "Remember me". `serve` deletes expired Sessions at the start and every hour.
 
 ## Setup
 

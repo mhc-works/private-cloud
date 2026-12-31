@@ -34,3 +34,11 @@ Die Superapp ist ein Produkt in zwei Implementierungen: eine native **Android Ap
 - The Core is written in Rust. Its Rust types are the source of the contract: `vertrag/openapi.yaml` is generated from them and checked in, and no longer written first. The clients are still generated from this file.
 - The News server will be written in Rust.
 - A shared Rust core for the Android App stays an option. The sync prototype decides whether it is worth it.
+
+## Addendum: the Web App works offline like the Android App
+
+This replaces the limits of the Web App under "Offline" above. With "Remember me" the Web App can do without a network what the Android App can: it starts, shows all Checklists, changes them, and will also decide on Conflicts as soon as it can do so online.
+
+- **Storage:** Token, Items and queue are in one IndexedDB that all tabs share. A service worker keeps the program files, never an answer of the Core.
+- **Without "Remember me"**, which is the default, everything is only in the memory of the tab, and the Web App needs a network to start.
+- **Limit:** A browser can delete its storage by itself. The Web App asks for persistent storage and says so beside the box.
