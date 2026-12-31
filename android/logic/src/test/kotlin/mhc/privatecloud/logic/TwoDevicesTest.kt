@@ -287,6 +287,7 @@ class TwoDevicesTest {
             val action = step.text("action")
             if (action == "save_core") return coreState("save")
             if (action == "restore_core") return coreState("restore")
+            if (action == "check_core_passed") return coreState("check-passed")
             val device = if (step.text("device") == "phone") phone else tablet
             val name = step["checklist"]?.jsonPrimitive?.content
             if (action == "create") {
