@@ -1,7 +1,7 @@
 import type { ChecklistConflict, ContentVersion } from '../src/logic/checklist-conflict.ts';
 import { Checklists, checklistsIn, type Checklist } from '../src/logic/checklists.ts';
 import { askCore } from '../src/logic/core-connection.ts';
-import type { ItemStore } from '../src/logic/item-store.ts';
+import { isWaiting, type ItemStore } from '../src/logic/item-store.ts';
 import { LocalItems } from '../src/logic/local-items.ts';
 import { Sync, type SyncResult } from '../src/logic/sync.ts';
 
@@ -115,7 +115,7 @@ export class WebDevice {
       case 'create':
         return this.checklists.create(text);
       case 'add':
-        return saved(this.checklists.addEntries(id, [text]));
+        return saved(this.checklists.addEntry(id, text));
       case 'check':
         return saved(this.checklists.setChecked(id, await entryId(), true));
       case 'reset':
@@ -169,7 +169,7 @@ export class WebDevice {
         return (await this.items.read()).items.find((item) => item.id === id)?.content;
       case 'counts': {
         const { items } = await this.items.read();
-        return { waiting: items.filter(({ queue }) => queue.length > 0).length, checklists: checklistsIn(items).length };
+        return { waiting: items.filter(isWaiting).length, checklists: checklistsIn(items).length };
       }
       default:
         throw new Error(`unknown action ${action}`);

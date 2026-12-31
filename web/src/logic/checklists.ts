@@ -2,7 +2,7 @@ import {
   checklistConflicts, conflictKey, type ChecklistConflict, type ContentsConflict, type DeletionConflict, type TextsConflict,
 } from './checklist-conflict.ts';
 import { ChecklistContent, type ChecklistEntry } from './checklist-content.ts';
-import { StorageError, type LocalItem } from './item-store.ts';
+import { StorageError, isWaiting, type LocalItem } from './item-store.ts';
 import { MAXIMUM_CONTENT_BYTES, sizeInBytes, type ItemState, type LocalItems } from './local-items.ts';
 
 const MODULE = 'checklists';
@@ -43,7 +43,7 @@ export function checklistsIn(items: LocalItem[]): Checklist[] {
         id: item.id,
         title: content?.title ?? '',
         entries: content?.entries ?? [],
-        isWaiting: item.queue.length > 0,
+        isWaiting: isWaiting(item),
         conflicts: checklistConflicts(content, item.conflicts),
         isReadable: content !== undefined,
       };
@@ -77,11 +77,8 @@ export class Checklists {
     return this.changeContent(id, (content) => (content.title === seen ? content.withTitle(cleaned(title)) : undefined));
   }
 
-  /** Adds all of the entries or none. */
-  addEntries(id: string, texts: string[]): Promise<TextResult> {
-    return this.changeContent(id, (content) =>
-      texts.reduce((changed, text) => changed.withEntry(crypto.randomUUID(), cleaned(text), Date.now()), content),
-    );
+  addEntry(id: string, text: string): Promise<TextResult> {
+    return this.changeContent(id, (content) => content.withEntry(crypto.randomUUID(), cleaned(text), Date.now()));
   }
 
   /** `seen` is the text that the User changed. If another device deleted the entry meanwhile, the text becomes a new one. */

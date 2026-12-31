@@ -87,7 +87,7 @@ export const de: Texts = {
   entryConflict: (text) => `${text}: auf zwei Geräten verschieden geändert, entscheiden`,
   entryNew: 'Neuer Eintrag',
   entryAdd: 'Hinzufügen',
-  entriesAdded: (count) => (count === 1 ? '1 Eintrag hinzugefügt.' : `${count} Einträge hinzugefügt.`),
+  entryAdded: (text) => `Hinzugefügt: ${text}`,
   entryEdit: 'Eintrag bearbeiten',
   entryText: 'Text',
   entryEditNamed: (text) => `${text} bearbeiten`,
@@ -128,7 +128,7 @@ export const de: Texts = {
   recoveryOpen: 'Passkey verloren?',
   recovery: 'Passkey ersetzen',
   recoveryText:
-    'Den Recovery Code gibt der Admin auf dem Pi aus. Mit ihm legst du hier einen neuen Passkey an. Alle bisherigen Passkeys und alle Sessions auf anderen Geräten enden dabei. Das geht nur im Heimnetz.',
+    'Den Recovery Code gibt der Admin auf dem Pi aus. Mit ihm legst du hier einen neuen Passkey an. Alle bisherigen Passkeys und alle Sessions auf anderen Geräten gelten danach nicht mehr. Das geht nur im Heimnetz.',
   recoveryCode: 'Recovery Code',
   recoveryCodeName: 'Name',
   recoveryStart: 'Neuen Passkey anlegen',
@@ -160,7 +160,8 @@ export const de: Texts = {
     unknown_session: 'Dieses Gerät ist schon abgemeldet.',
     unknown_operation: 'Der Core kennt diese Anfrage nicht. Bitte die Seite neu laden.',
     setup_completed: 'Dieser Core ist schon eingerichtet. Das Setup gibt es nur einmal.',
-    backup_not_ready: 'Das Backup ist dafür nicht bereit. Es braucht ein bestätigtes Passwort und ein Ziel, das funktioniert.',
+    backup_not_ready:
+      'Das Backup ist dafür nicht bereit. Vielleicht hat ein anderes Gerät etwas geändert: Es braucht ein bestätigtes Passwort und ein Ziel, das funktioniert.',
     internal: 'Der Core hat einen internen Fehler. Bitte später erneut versuchen.',
     unavailable: 'Der Core ist nicht bereit: Seine Datenbank antwortet nicht.',
   },

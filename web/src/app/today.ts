@@ -1,7 +1,8 @@
 import { Component, computed, inject } from '@angular/core';
 
 import { texts } from '../texts/texts.ts';
-import { ChecklistList, ItemsLoading } from './checklist-list.ts';
+import { ChecklistList } from './checklist-list.ts';
+import { ItemsLoading } from './items-loading.ts';
 import { Items } from './items.ts';
 import { PageTitle } from './page-title.ts';
 import { SyncStatusIcon } from './sync-status-icon.ts';

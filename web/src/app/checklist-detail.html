@@ -20,8 +20,8 @@
     }
   }
 </div>
-@if (isNotStored()) {
-  <p class="failure" role="alert">{{ texts.notStored }}</p>
+@if (resultText(result()); as problem) {
+  <p class="failure" role="alert">{{ problem }}</p>
 }
 <mat-menu #menu>
   @if (checklist()?.isReadable) {

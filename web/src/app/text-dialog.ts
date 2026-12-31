@@ -5,7 +5,7 @@ import { MatFormField, MatLabel } from '@angular/material/form-field';
 import { MatInput } from '@angular/material/input';
 
 import type { TextResult } from '../logic/checklists.ts';
-import { texts } from '../texts/texts.ts';
+import { resultText, texts } from '../texts/texts.ts';
 import { Dialog } from './dialog.ts';
 import { Items } from './items.ts';
 
@@ -30,10 +30,8 @@ export function isPlainEnter(event: Event): boolean {
         <textarea #field matInput autofocus cdkTextareaAutosize cdkAutosizeMaxRows="8" rows="1" autocomplete="off"
           [value]="draft().text" (input)="typed(field.value)" (keydown.enter)="enter($event)"></textarea>
       </mat-form-field>
-      @if (problem(); as problem) {
-        <p class="failure" role="alert">
-          {{ problem === 'changedMeanwhile' ? texts.textChangedMeanwhile(current()) : problem === 'tooLarge' ? texts.textTooLarge : texts.notStored }}
-        </p>
+      @if (resultText(result(), current()); as problem) {
+        <p class="failure" role="alert">{{ problem }}</p>
       }
       @if (canDelete()) {
         <button dialogAction matButton (click)="close(); deleted.emit()">{{ texts.delete }}</button>
@@ -54,8 +52,10 @@ export class TextDialog implements OnInit {
   readonly closed = output();
   readonly deleted = output();
   protected readonly texts = texts;
+  protected readonly resultText = resultText;
   protected readonly draft = signal({ seen: '', text: '' });
-  protected readonly problem = signal<Exclude<TextResult, 'saved'> | undefined>(undefined);
+  /** Of the last attempt. */
+  protected readonly result = signal<TextResult>('saved');
   private readonly isSaving = signal(false);
   protected readonly canSave = computed(() => !this.isSaving() && this.draft().text.trim() !== '');
   private readonly drafts = inject(Items).drafts;
@@ -80,10 +80,10 @@ export class TextDialog implements OnInit {
     this.isSaving.set(true);
     const { seen, text } = this.draft();
     // After the hint the User sees the other text, so the next attempt may replace it.
-    const result = await this.save()(this.problem() === 'changedMeanwhile' ? this.current() : seen, text);
+    const result = await this.save()(this.result() === 'changedMeanwhile' ? this.current() : seen, text);
     this.isSaving.set(false);
+    this.result.set(result);
     if (result === 'saved') this.close();
-    else this.problem.set(result);
   }
 
   protected close(): void {

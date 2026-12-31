@@ -3,7 +3,7 @@ import { MatButton } from '@angular/material/button';
 
 import { conflictKey, type ChecklistConflict } from '../logic/checklist-conflict.ts';
 import type { Checklist, TextResult } from '../logic/checklists.ts';
-import { texts } from '../texts/texts.ts';
+import { resultText, texts } from '../texts/texts.ts';
 import { Dialog } from './dialog.ts';
 import { Items } from './items.ts';
 
@@ -42,8 +42,8 @@ interface Choice {
           </div>
         }
       </div>
-      @if (problem(); as problem) {
-        <p class="failure" role="alert">{{ problem === 'tooLarge' ? texts.textTooLarge : texts.notStored }}</p>
+      @if (resultText(result()); as problem) {
+        <p class="failure" role="alert">{{ problem }}</p>
       }
       <button dialogAction matButton (click)="closed.emit()">{{ choices().length > 0 ? texts.conflictLater : texts.close }}</button>
       @if (choices().length > 0) {
@@ -67,6 +67,7 @@ export class ConflictDialog {
   /** The User decided to delete the whole Checklist. */
   readonly checklistDeleted = output();
   protected readonly texts = texts;
+  protected readonly resultText = resultText;
   /** Stays the same if a Sync brings nothing new to this place. */
   private readonly key = computed(() => conflictKey(this.conflict()));
   /** Other versions are another question: they take back the choice. */
@@ -74,7 +75,8 @@ export class ConflictDialog {
     source: this.key,
     computation: () => undefined,
   });
-  protected readonly problem = signal<'tooLarge' | 'notStored' | undefined>(undefined);
+  /** Of the last attempt. After `changedMeanwhile` the dialog already shows the new versions. */
+  protected readonly result = signal<TextResult>('saved');
   protected readonly question = computed(() => {
     const conflict = this.conflict();
     switch (conflict.kind) {
@@ -135,7 +137,7 @@ export class ConflictDialog {
 
   protected select(index: number): void {
     this.selectedIndex.set(index);
-    this.problem.set(undefined);
+    this.result.set('saved');
   }
 
   protected async apply(): Promise<void> {
@@ -150,7 +152,7 @@ export class ConflictDialog {
     const result = await choice.decide();
     // The page removes the dialog as soon as it sees that the Conflict is gone.
     if (this.destroyRef.destroyed) return;
+    this.result.set(result);
     if (result === 'saved') this.closed.emit();
-    else if (result !== 'changedMeanwhile') this.problem.set(result); // otherwise the dialog already shows the new versions
   }
 }

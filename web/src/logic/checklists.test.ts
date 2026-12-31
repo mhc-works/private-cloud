@@ -35,7 +35,7 @@ const content = async (id: string) => (await item(id)).content;
 
 async function create(...texts: string[]): Promise<string> {
   const id = (await checklists.create('Trip'))!;
-  for (const text of texts) await checklists.addEntries(id, [text]);
+  for (const text of texts) await checklists.addEntry(id, text);
   return id;
 }
 
@@ -96,7 +96,7 @@ test('the Checklist edited last comes first', async () => {
   const second = await create();
   assert.deepEqual((await all()).map(({ id }) => id), [second, first]);
   mock.timers.setTime(3_000);
-  await checklists.addEntries(first, ['Passport']);
+  await checklists.addEntry(first, 'Passport');
   assert.deepEqual((await all()).map(({ id }) => id), [first, second]);
 });
 
@@ -154,7 +154,7 @@ test('every change keeps the fields of a newer version and the digits of their n
   await checklists.setChecked(id, 'a', false);
   assert.equal(await content(id), stored('U', '"text":"b","checked":{"value":false,"changed_at":1000,"by":"x"}'));
 
-  await checklists.addEntries(id, ['c']);
+  await checklists.addEntry(id, 'c');
   await checklists.move(id, 'a', 1);
   await checklists.resetChecks(id);
   await checklists.deleteEntry(id, await entryId(id, 'c'));
@@ -179,7 +179,7 @@ test('an unreadable Checklist never changes, but the User can delete it', async 
     const id = await received(unreadable, encoding, [conflict('v-1', 'a', 'text', '"x"')]);
     assert.equal((await checklist(id)).isReadable, false, unreadable.slice(0, 50));
     assert.deepEqual((await checklist(id)).conflicts, [{ kind: 'unreadable', entryId: null, versionIds: ['v-1'] }]);
-    assert.equal(await checklists.addEntries(id, ['a']), 'changedMeanwhile');
+    assert.equal(await checklists.addEntry(id, 'a'), 'changedMeanwhile');
     assert.equal(await checklists.rename(id, '', 'U'), 'changedMeanwhile');
     assert.equal(await content(id), unreadable);
     assert.equal((await item(id)).queue.length, 0);
@@ -206,7 +206,7 @@ test('a Checklist cannot grow over the limit of the Core', async () => {
   const id = await create('a');
   const before = await content(id);
   const tooLong = 'ü'.repeat(128 * 1024);
-  assert.equal(await checklists.addEntries(id, ['b', tooLong]), 'tooLarge');
+  assert.equal(await checklists.addEntry(id, tooLong), 'tooLarge');
   assert.equal(await content(id), before);
   assert.equal(await checklists.create(tooLong), undefined);
 });

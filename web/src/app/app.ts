@@ -22,8 +22,8 @@ const AREAS: Area[] = [
 ];
 
 /**
- * Without a Session every address shows the Setup or the sign-in and stays as it is, so afterwards the User is at the target. No address
- * is ever passed on, so none can lead out of the Web App.
+ * Without a Session every address shows the Setup or the sign-in and stays as it is, so afterwards the User is at the
+ * target. No address is ever passed on, so none can lead out of the Web App.
  */
 @Component({
   selector: 'app-root',

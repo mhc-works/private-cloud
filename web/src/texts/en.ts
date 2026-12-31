@@ -12,7 +12,8 @@ const errorCodes: Record<`${ErrorCode}`, string> = {
   unknown_session: 'This device is already signed out.',
   unknown_operation: 'The Core does not know this request. Please reload the page.',
   setup_completed: 'This Core is already set up. The Setup works only once.',
-  backup_not_ready: 'The Backup is not ready for this. It needs a confirmed password and a target that works.',
+  backup_not_ready:
+    'The Backup is not ready for this. Another device may have changed something: it needs a confirmed password and a target that works.',
   internal: 'The Core has an internal error. Please try again later.',
   unavailable: 'The Core is not ready: its database does not answer.',
 };
@@ -104,7 +105,7 @@ export const en = {
   entryConflict: (text: string) => `${text}: changed differently on two devices, decide`,
   entryNew: 'New entry',
   entryAdd: 'Add',
-  entriesAdded: (count: number) => (count === 1 ? '1 entry added.' : `${count} entries added.`),
+  entryAdded: (text: string) => `Added: ${text}`,
   entryEdit: 'Edit entry',
   entryText: 'Text',
   entryEditNamed: (text: string) => `Edit ${text}`,
@@ -137,7 +138,7 @@ export const en = {
   setupText:
     'This Core has no User yet. The first User becomes Admin and signs in with a passkey; there is no password. The Setup works only in the home network.',
   setupName: 'Username',
-  setupNameHelp: 'You need it only to recover a lost passkey.',
+  setupNameHelp: 'You need it only to replace a lost passkey.',
   setupCode: 'Setup Code',
   setupStart: 'Create passkey',
   setupRunning: 'Setup is running …',

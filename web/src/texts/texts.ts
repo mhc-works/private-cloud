@@ -1,3 +1,4 @@
+import type { TextResult } from '../logic/checklists.ts';
 import type { Failure } from '../logic/failure.ts';
 import { de } from './de.ts';
 import { en } from './en.ts';
@@ -19,6 +20,23 @@ export const compareTexts = new Intl.Collator(locale).compare;
 /** Date and time as on the clock of this device. */
 export function timeText(time: string): string {
   return timeFormat.format(new Date(time));
+}
+
+/**
+ * Why a change of the User was not stored. `changedMeanwhile` needs words only for a text that the User types, with what
+ * it is now (`current`). Everywhere else the page already shows the new state, and there is nothing to repeat.
+ */
+export function resultText(result: TextResult, current?: string): string | undefined {
+  switch (result) {
+    case 'saved':
+      return undefined;
+    case 'changedMeanwhile':
+      return current === undefined ? undefined : texts.textChangedMeanwhile(current);
+    case 'tooLarge':
+      return texts.textTooLarge;
+    case 'notStored':
+      return texts.notStored;
+  }
 }
 
 /** Without a text for a new kind of failure this does not compile. */

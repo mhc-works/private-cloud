@@ -49,6 +49,7 @@ async function run(
     await sleep(2); // a later step has a later time
     if (step.action === 'save_core') return coreState('save');
     if (step.action === 'restore_core') return coreState('restore');
+    if (step.action === 'check_core_passed') return coreState('check-passed');
     if (step.action === 'create') {
       ids[checklist!] = (await devices[device!].perform({ ...step, text: checklist! })) as string;
       return;
@@ -102,7 +103,7 @@ test('many and large Checklists go out in several requests and come in pages', a
   await phone.perform({ action: 'sync' });
   for (let count = 0; count < 3; count++) {
     const id = (await phone.checklists.create('large'))!;
-    await phone.checklists.addEntries(id, ['ü'.repeat(100 * 1024)]);
+    await phone.checklists.addEntry(id, 'ü'.repeat(100 * 1024));
   }
   for (let count = 0; count < 150; count++) await phone.checklists.create('small');
   await phone.perform({ action: 'sync' });
@@ -132,7 +133,7 @@ test('a change during the Sync is neither lost nor overwritten', async () => {
   const running = phone.run();
   const texts = Array.from({ length: 30 }, (_, number) => `${number}`);
   for (const text of texts) {
-    await phone.checklists.addEntries(id, [text]);
+    await phone.checklists.addEntry(id, text);
     await sleep(1);
   }
   await running;

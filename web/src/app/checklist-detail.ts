@@ -7,12 +7,12 @@ import { Router, RouterLink } from '@angular/router';
 import type { ChecklistConflict } from '../logic/checklist-conflict.ts';
 import type { ChecklistEntry } from '../logic/checklist-content.ts';
 import type { TextResult } from '../logic/checklists.ts';
-import { texts } from '../texts/texts.ts';
-import { ItemsLoading } from './checklist-list.ts';
+import { resultText, texts } from '../texts/texts.ts';
 import { ConflictDialog } from './conflict-dialog.ts';
 import { Confirmation } from './dialog.ts';
 import { Icon } from './icon.ts';
 import { ItemStateIcon } from './item-state-icon.ts';
+import { ItemsLoading } from './items-loading.ts';
 import { Items } from './items.ts';
 import { NewEntry } from './new-entry.ts';
 import { PageTitle } from './page-title.ts';
@@ -33,6 +33,7 @@ const entrySelector = (id: string) => `[data-entry="${CSS.escape(id)}"]`;
 export class ChecklistDetail {
   readonly id = input.required<string>();
   protected readonly texts = texts;
+  protected readonly resultText = resultText;
   protected readonly items = inject(Items);
   protected readonly checklist = computed(() => this.items.allChecklists().find(({ id }) => id === this.id()));
   protected readonly openEntries = computed(() => this.entries().filter(({ isChecked }) => !isChecked));
@@ -55,16 +56,13 @@ export class ChecklistDetail {
   });
   /** What just happened, for a screen reader. */
   protected readonly announcement = signal('');
-  /** The last change without a text, for example a check mark. */
-  protected readonly isNotStored = signal(false);
+  /** Of the last change without a text, for example a check mark. A new entry and every dialog start anew. */
+  protected readonly result = signal<TextResult>('saved');
   private readonly router = inject(Router);
   private readonly injector = inject(Injector);
   private readonly page = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
 
   constructor() {
-    effect(() => {
-      if (this.checklist()) this.isNotStored.set(false); // a later change is stored
-    });
     effect(() => {
       // Decided, perhaps on another device. Otherwise the next Conflict at this place would open the dialog by itself.
       if (this.dialog() === 'conflict' && this.conflict() === undefined) untracked(() => this.closeConflict());
@@ -101,6 +99,7 @@ export class ChecklistDetail {
 
   /** The button or menu from which it opened can be gone. Then the first of the places gets the focus. */
   protected closeDialog(...places: string[]): void {
+    this.result.set('saved');
     this.dialog.set(undefined);
     this.afterRender(() => {
       if (document.activeElement === document.body) this.focusOn(...places, '.more', 'h1');
@@ -155,14 +154,15 @@ export class ChecklistDetail {
     await this.router.navigate(['/checklists'], { replaceUrl: true });
   }
 
-  protected added(count: number): void {
-    this.announcement.set(texts.entriesAdded(count));
+  protected added(text: string): void {
+    this.result.set('saved');
+    this.announcement.set(texts.entryAdded(text));
     this.afterRender(() => this.page.querySelector('.open li:last-child')?.scrollIntoView({ block: 'nearest' }));
   }
 
   private async isStored(change: Promise<TextResult>): Promise<boolean> {
-    this.isNotStored.set((await change) === 'notStored');
-    return !this.isNotStored();
+    this.result.set(await change);
+    return this.result() === 'saved';
   }
 
   /** In the same part of the page. */
