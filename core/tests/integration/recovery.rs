@@ -368,8 +368,8 @@ async fn recovery_is_unavailable_without_database() {
 }
 
 #[tokio::test]
-async fn new_passkey_of_the_web_app_gets_a_session_that_is_not_persistent() {
-    let ada = SignedInAda::new(Value::Null).await;
+async fn new_passkey_of_the_web_app_gets_a_short_session_and_signs_in_the_android_app() {
+    let mut ada = SignedInAda::new(Value::Null).await;
     let code = issue_recovery_code(&ada.test_database, "Ada").await;
     let (_, begun) = begin(&ada.core, &code).await;
     let mut authenticator = SoftwareAuthenticator::new();
@@ -380,6 +380,11 @@ async fn new_passkey_of_the_web_app_gets_a_session_that_is_not_persistent() {
     assert_eq!(status, StatusCode::OK, "{body}");
     set_last_use(&ada, "24 hours").await;
     assert_eq!(me(&ada, &token(&body)).await, error(401, "not_signed_in"));
+
+    authenticator.origin = ada.authenticator.origin.clone();
+    ada.authenticator = authenticator;
+    let (status, body) = ada.sign_in("Phone".into()).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
 }
 
 #[tokio::test]
