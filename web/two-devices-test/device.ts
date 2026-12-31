@@ -1,4 +1,4 @@
-import { ChecklistContent } from '../src/logic/checklist-content.ts';
+import type { ChecklistConflict, ContentVersion } from '../src/logic/checklist-conflict.ts';
 import { Checklists, checklistsIn, type Checklist } from '../src/logic/checklists.ts';
 import { askCore } from '../src/logic/core-connection.ts';
 import type { ItemStore } from '../src/logic/item-store.ts';
@@ -105,6 +105,12 @@ export class WebDevice {
     const saved = async (result: Promise<string>) => {
       if ((await result) !== 'saved') throw new Error(`${action}: ${await result}`);
     };
+    /** The first Conflict of this kind at the entry, or without one at the title or the whole Checklist. */
+    const conflict = async <Kind extends ChecklistConflict['kind']>(kind: Kind) => {
+      const place = entry === undefined ? null : await entryId();
+      const { conflicts } = (await this.checklist(id))!;
+      return conflicts.find((open) => open.kind === kind && open.entryId === place) as Extract<ChecklistConflict, { kind: Kind }>;
+    };
     switch (action) {
       case 'create':
         return this.checklists.create(text);
@@ -124,6 +130,20 @@ export class WebDevice {
         return saved(this.checklists.deleteEntry(id, await entryId()));
       case 'delete':
         return saved(this.checklists.delete(id, (await this.checklist(id))!.conflicts));
+      case 'choose':
+        return saved(this.checklists.chooseText(id, await conflict('texts'), text));
+      case 'keep_all':
+        return saved(this.checklists.keepAllTexts(id, await conflict('texts')));
+      case 'keep':
+        return saved(this.checklists.keep(id, await conflict('deletion')));
+      case 'confirm_deletion':
+        return saved(this.checklists.deleteEntry(id, await entryId(), await conflict('deletion')));
+      case 'choose_version': {
+        const contents = await conflict('contents');
+        const chosen = contents.others.find(({ entries }) => entries.some((known) => known.text === text));
+        if (text !== '' && chosen === undefined) throw new Error(`no version has ${text}`);
+        return saved(this.checklists.chooseContent(id, contents, chosen?.id ?? null));
+      }
       case 'sync': {
         const result = await this.run();
         if (result.kind !== 'done') throw new Error(`sync: ${JSON.stringify(result)}`);
@@ -162,18 +182,28 @@ export class WebDevice {
     if (checklist === undefined) return null;
     return {
       ...shown(checklist),
-      conflicts: checklist.conflicts.map(({ entry_id, field, versions }) => ({
-        entry: checklist.entries.find((entry) => entry.id === entry_id)?.text ?? null,
-        versions: versions.map(({ encoding, content }) => {
-          if (content === null) return null;
-          return field === null ? shown(ChecklistContent.parse(encoding, content)!) : JSON.parse(content);
-        }),
+      conflicts: checklist.conflicts.map((conflict) => ({
+        entry: checklist.entries.find((entry) => entry.id === conflict.entryId)?.text ?? null,
+        versions: versionsOf(conflict),
       })),
     };
   }
 }
 
-const shown = ({ title, entries }: Pick<ChecklistContent, 'title' | 'entries'>) => ({
+function versionsOf(conflict: ChecklistConflict): unknown[] {
+  switch (conflict.kind) {
+    case 'texts':
+      return conflict.others.map(({ text }) => text);
+    case 'deletion':
+      return conflict.versionIds.map(() => null);
+    case 'contents':
+      return conflict.others.map(shown);
+    case 'unreadable':
+      throw new Error('an unreadable Conflict');
+  }
+}
+
+const shown = ({ title, entries }: Omit<ContentVersion, 'id'>) => ({
   title,
   entries: entries.map(({ text, isChecked }) => `[${isChecked ? 'x' : ' '}] ${text}`),
 });

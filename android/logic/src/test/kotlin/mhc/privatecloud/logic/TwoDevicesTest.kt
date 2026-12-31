@@ -25,8 +25,8 @@ import kotlin.test.assertTrue
 
 /**
  * Two devices of one User against the real Core with its database. scripts/two-devices-test.sh starts the Core and
- * creates the User. The tests share the User, so each looks only at its own Checklists. What the Web App can do too is
- * in vertrag/two-devices.json; here are the decisions on Conflicts and what is only about the database of the App.
+ * creates the User. The tests share the User, so each looks only at its own Checklists. What both apps do is in
+ * vertrag/two-devices.json; here is only what is about the database of the App.
  */
 class TwoDevicesTest {
     private val databaseFiles = mutableListOf<File>()
@@ -107,7 +107,7 @@ class TwoDevicesTest {
 
         suspend fun check(id: String, text: String) = checklists.setChecked(id, entryId(id, text), true)
 
-        suspend inline fun <reified T : ChecklistConflict> conflict(id: String) = checklist(id).conflicts.single() as T
+        private inline fun <reified T : ChecklistConflict> List<ChecklistConflict>.firstOf() = filterIsInstance<T>().first()
 
         suspend fun content(id: String) = database.items().item(id)?.content
 
@@ -115,6 +115,12 @@ class TwoDevicesTest {
             val id = step["checklist"]?.jsonPrimitive?.content.orEmpty()
             val text = step["text"]?.jsonPrimitive?.content.orEmpty()
             suspend fun entryId() = entryId(id, step.text("entry"))
+
+            /** Those at the entry, or without one those of the title and the whole Checklist. */
+            suspend fun conflicts(): List<ChecklistConflict> {
+                val place = if ("entry" in step) entryId() else null
+                return checklist(id).conflicts.filter { it.entryId == place }
+            }
             when (val action = step.text("action")) {
                 "create" -> return JsonPrimitive(checklists.create(text))
                 "add" -> assertEquals(TextResult.SAVED, checklists.addEntry(id, text))
@@ -125,6 +131,15 @@ class TwoDevicesTest {
                 "change" -> assertEquals(TextResult.SAVED, checklists.changeText(id, entryId(), seen = step.text("entry"), text = text))
                 "delete_entry" -> checklists.deleteEntry(id, entryId())
                 "delete" -> checklists.delete(id, seen = checklist(id).conflicts)
+                "choose" -> assertEquals(TextResult.SAVED, checklists.chooseText(id, conflicts().firstOf(), text))
+                "keep_all" -> assertEquals(TextResult.SAVED, checklists.keepAllTexts(id, conflicts().firstOf()))
+                "keep" -> assertEquals(TextResult.SAVED, checklists.keep(id, conflicts().firstOf()))
+                "confirm_deletion" -> assertEquals(TextResult.SAVED, checklists.deleteEntry(id, entryId(), conflicts().firstOf()))
+                "choose_version" -> {
+                    val conflict = conflicts().firstOf<ChecklistConflict.Contents>()
+                    val chosen = if ("text" in step) conflict.others.first { version -> version.entries.any { it.text == text } } else null
+                    assertEquals(TextResult.SAVED, checklists.chooseContent(id, conflict, chosen?.id))
+                }
                 "sync" -> synchronize()
                 "interrupted_sync" -> return JsonPrimitive(interruptedSync(step.getValue("request").jsonPrimitive.int, step.text("phase")))
                 "sign_in_again" -> signInAgain()
@@ -195,167 +210,6 @@ class TwoDevicesTest {
 
     private suspend fun entries(device: Device, id: String) = device.checklist(id).entries.map { it.text to it.isChecked }
 
-    /** Both devices write another text for the only entry, and both know of the Conflict. The phone was first. */
-    private suspend fun checklistWithTwoTexts(): String {
-        val id = sharedChecklist("Passport")
-        for ((device, text) in listOf(phone to "ID card", tablet to "Visa")) {
-            device.checklists.changeText(id, device.entryId(id, "Passport"), seen = "Passport", text = text)
-            device.synchronize()
-        }
-        phone.synchronize()
-        return id
-    }
-
-    private suspend fun texts(device: Device, id: String) = device.checklist(id).entries.map { it.text }
-
-    @Test
-    fun `a decision made offline reaches the other device`() = runBlocking {
-        val id = checklistWithTwoTexts()
-        val conflict = phone.conflict<ChecklistConflict.Texts>(id)
-        phone.checklists.chooseText(id, conflict, "Visa")
-        phone.checklists.addEntry(id, "Camera")
-        tablet.checklists.addEntry(id, "Book")
-        assertEquals(listOf("Visa", "Camera"), texts(phone, id))
-
-        phone.synchronize()
-        tablet.synchronize()
-        assertSameState(id)
-        assertEquals(setOf("Visa", "Camera", "Book"), texts(tablet, id).toSet())
-        for (device in listOf(phone, tablet)) assertEquals(emptyList(), device.checklist(id).conflicts)
-    }
-
-    @Test
-    fun `keeping both texts on both devices gives two entries, not three`() = runBlocking {
-        val id = checklistWithTwoTexts()
-        for (device in listOf(phone, tablet)) device.checklists.keepAllTexts(id, device.conflict(id))
-        phone.synchronize()
-        tablet.synchronize()
-        assertSameState(id)
-        assertEquals(listOf("ID card", "Visa"), texts(phone, id))
-        assertEquals(emptyList(), phone.checklist(id).conflicts)
-    }
-
-    @Test
-    fun `two devices that decide differently lose no text`() = runBlocking {
-        for ((phoneChoice, tabletChoice) in listOf("ID card" to "Visa", "Visa" to "ID card", null to "Visa", "Visa" to null)) {
-            val id = checklistWithTwoTexts()
-            for ((device, choice) in listOf(phone to phoneChoice, tablet to tabletChoice)) {
-                val conflict = device.conflict<ChecklistConflict.Texts>(id)
-                if (choice == null) device.checklists.keepAllTexts(id, conflict) else device.checklists.chooseText(id, conflict, choice)
-            }
-            phone.synchronize()
-            tablet.synchronize()
-            assertSameState(id)
-            val others = phone.checklist(id).conflicts.flatMap { (it as ChecklistConflict.Texts).others }.map { it.text }
-            assertEquals(setOf("ID card", "Visa"), (texts(phone, id) + others).toSet(), "$phoneChoice, $tabletChoice")
-        }
-    }
-
-    private suspend fun checklistWithTwoTitles(): String {
-        val id = sharedChecklist()
-        for ((device, title) in listOf(phone to "Rome", tablet to "Paris")) {
-            device.checklists.rename(id, seen = "Trip", title = title)
-            device.synchronize()
-        }
-        phone.synchronize()
-        return id
-    }
-
-    @Test
-    fun `two devices that choose different titles are asked again`() = runBlocking {
-        val id = checklistWithTwoTitles()
-        for ((device, title) in listOf(phone to "Paris", tablet to "Rome")) {
-            device.checklists.chooseText(id, device.conflict(id), title)
-            device.synchronize()
-        }
-        assertSameState(id)
-        val conflict = phone.conflict<ChecklistConflict.Texts>(id)
-        assertEquals(setOf("Rome", "Paris"), setOf(conflict.shown, conflict.others.single().text))
-    }
-
-    @Test
-    fun `if one device deletes an entry and the other keeps it, the text stays`() = runBlocking {
-        for ((deleting, keeping) in listOf(phone to tablet, tablet to phone)) {
-            val id = sharedChecklist("Passport")
-            val entryId = phone.entryId(id, "Passport")
-            phone.checklists.deleteEntry(id, entryId)
-            tablet.checklists.changeText(id, entryId, seen = "Passport", text = "Visa")
-            phone.synchronize()
-            tablet.synchronize()
-            phone.synchronize()
-            deleting.checklists.deleteEntry(id, entryId, deleting.conflict(id))
-            keeping.checklists.keep(id, keeping.conflict(id))
-            phone.synchronize()
-            tablet.synchronize()
-            assertSameState(id)
-            assertEquals(listOf("Visa"), texts(phone, id))
-            phone.conflict<ChecklistConflict.Deletion>(id)
-        }
-    }
-
-    @Test
-    fun `two titles become the chosen one`() = runBlocking {
-        val id = checklistWithTwoTitles()
-        tablet.checklists.chooseText(id, tablet.conflict(id), "Paris")
-        tablet.synchronize()
-        assertSameState(id)
-        assertEquals("Paris", phone.checklist(id).title)
-        assertEquals(emptyList(), phone.checklist(id).conflicts)
-    }
-
-    @Test
-    fun `the User decides whether a deleted and changed entry stays`() = runBlocking {
-        for (stays in listOf(true, false)) {
-            val id = sharedChecklist("Passport", "Book")
-            val entryId = phone.entryId(id, "Passport")
-            phone.checklists.deleteEntry(id, entryId)
-            tablet.checklists.changeText(id, entryId, seen = "Passport", text = "Visa")
-            phone.synchronize()
-            tablet.synchronize()
-            assertSameState(id)
-            assertEquals(listOf("Visa", "Book"), texts(phone, id))
-
-            val conflict = phone.conflict<ChecklistConflict.Deletion>(id)
-            assertEquals(entryId, conflict.entryId)
-            if (stays) phone.checklists.keep(id, conflict) else phone.checklists.deleteEntry(id, entryId, conflict)
-            phone.synchronize()
-            tablet.synchronize()
-            assertSameState(id)
-            assertEquals(if (stays) listOf("Visa", "Book") else listOf("Book"), texts(tablet, id))
-            assertEquals(emptyList(), tablet.checklist(id).conflicts)
-        }
-    }
-
-    @Test
-    fun `the User decides whether a deleted and changed Checklist stays`() = runBlocking {
-        for (stays in listOf(true, false)) {
-            val id = checklistWithTwoTexts() // these texts are open too
-            phone.checklists.delete(id, seen = emptyList())
-            tablet.checklists.addEntry(id, "Book")
-            tablet.synchronize()
-            phone.synchronize()
-            tablet.synchronize()
-            assertSameState(id)
-            val conflicts = tablet.checklist(id).conflicts
-            assertEquals(2, conflicts.size)
-
-            if (stays) {
-                tablet.checklists.keep(id, conflicts.filterIsInstance<ChecklistConflict.Deletion>().single())
-            } else {
-                tablet.checklists.delete(id, seen = conflicts)
-            }
-            tablet.synchronize()
-            phone.synchronize()
-            if (stays) {
-                assertSameState(id)
-                phone.conflict<ChecklistConflict.Texts>(id)
-            } else {
-                assertEquals(null, phone.find(id))
-                assertEquals(null, tablet.find(id))
-            }
-        }
-    }
-
     @Test
     fun `a reload changes nothing in a Core that has everything`() = runBlocking {
         val id = sharedChecklist("Passport", "Socks")
@@ -390,62 +244,6 @@ class TwoDevicesTest {
 
         assertSameState(lostId)
         assertEquals(listOf("Passport" to false), entries(tablet, lostId))
-    }
-
-    /**
-     * The Core goes back to an earlier state of its database. Both devices know newer changes, and one of them changes the
-     * restored Core before the other one comes back. Then the change numbers alone no longer show the restore.
-     */
-    @Test
-    fun `after a restore nothing is lost, although the Core already has new changes`() = runBlocking {
-        for ((first, second) in listOf(phone to tablet, tablet to phone)) {
-            val id = sharedChecklist("Passport", "Socks")
-            val deletedId = sharedChecklist("Old")
-            coreState("save")
-
-            // The Core merges these changes, and then it loses them.
-            first.check(id, "Passport")
-            first.checklists.addEntry(id, "Camera")
-            second.checklists.addEntry(id, "Map")
-            second.checklists.deleteEntry(id, second.entryId(id, "Socks"))
-            val lostId = checkNotNull(second.checklists.create("Lost"))
-            second.checklists.addEntry(lostId, "Tent")
-            second.checklists.delete(deletedId, seen = emptyList())
-            for (device in listOf(first, second, first)) device.synchronize()
-            // Only the second device knows this one.
-            second.checklists.addEntry(id, "Charger")
-            second.synchronize()
-            val lastChange = checkNotNull(second.database.items().owner()).lastChange
-
-            coreState("restore")
-            second.checklists.addEntry(id, "Book") // waits for the Sync
-            first.signInAgain()
-            val newId = checkNotNull(first.checklists.create("New"))
-            first.synchronize()
-            do {
-                first.checklists.addEntry(newId, "Entry")
-                first.synchronize()
-            } while (checkNotNull(first.database.items().owner()).lastChange <= lastChange)
-            second.signInAgain()
-            second.synchronize()
-            first.synchronize()
-
-            for (checklistId in listOf(id, lostId, newId)) assertSameState(checklistId)
-            assertEquals(listOf("Tent" to false), entries(phone, lostId))
-            // The Core has lost the common ancestor of these versions, so it keeps each one, and the User decides.
-            val conflict = tablet.conflict<ChecklistConflict.Contents>(id)
-            val versions = conflict.others.associateBy { version -> version.entries.associate { it.text to it.isChecked } }
-            val ofFirst = mapOf("Passport" to true, "Camera" to false, "Map" to false)
-            val ofSecond = ofFirst + mapOf("Charger" to false, "Book" to false)
-            assertEquals(setOf(ofFirst, ofSecond), versions.keys)
-            phone.conflict<ChecklistConflict.Deletion>(deletedId)
-
-            tablet.checklists.chooseContent(id, conflict, versions.getValue(ofSecond).id)
-            tablet.synchronize()
-            assertSameState(id)
-            assertEquals(ofSecond, entries(phone, id).toMap())
-            assertEquals(emptyList(), phone.checklist(id).conflicts)
-        }
     }
 
     // --- The scenarios of the contract (vertrag/two-devices.json) ---

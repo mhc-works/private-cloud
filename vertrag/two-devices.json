@@ -1,5 +1,5 @@
 {
-  "$description": "What two devices of one User must show after changes without a network. The Android App and the Web App run every scenario against the real Core, also one of each together (android/scripts/two-devices-test.sh). At the start both devices have the Checklist `Trip` with the open `entries`; a Checklist is named by its first title, an entry by its text. At the end both devices sync, have nothing left to send, and show `expected`: `null` is a deleted Checklist, `[x]` a checked entry. A Conflict names its entry (`null`: the title or the whole Checklist) and the versions that are not shown (`null`: deleted). `interrupted_sync` fails at one request, before or after the Core handled it; the scenario runs once for every request. `restore_core` is a restore of the state at `save_core`, after which the Core knows no Session.",
+  "$description": "What two devices of one User must show after changes without a network. The Android App and the Web App run every scenario against the real Core, also one of each together (android/scripts/two-devices-test.sh). At the start both devices have the Checklist `Trip` with the open `entries`; a Checklist is named by its first title, an entry by its text. At the end both devices sync, have nothing left to send, and show `expected`: `null` is a deleted Checklist, `[x]` a checked entry. A Conflict names its entry (`null`: the title or the whole Checklist) and the versions that are not shown (`null`: deleted). The decisions of the User: `choose` takes the `text` as title or for the `entry`, `keep_all` makes an entry of each text of the `entry`, `keep` keeps the `entry` or the Checklist that another device deleted, `confirm_deletion` deletes the `entry`, `delete` deletes the Checklist with all its versions, `choose_version` takes the whole Checklist that has an entry `text`, without `text` the shown one. `interrupted_sync` fails at one request, before or after the Core handled it; the scenario runs once for every request. `restore_core` is a restore of the state at `save_core`, after which the Core knows no Session.",
   "scenarios": [
     {
       "name": "both devices change a Checklist offline and then show the same",
@@ -153,6 +153,323 @@
         "Lost": { "title": "Lost", "entries": ["[ ] Tent"], "conflicts": [] },
         "New 1": { "title": "New 1", "entries": [], "conflicts": [] }
       }
+    },
+    {
+      "name": "a decision without a network reaches the other device, together with other changes",
+      "entries": ["Passport"],
+      "steps": [
+        { "device": "phone", "action": "change", "checklist": "Trip", "entry": "Passport", "text": "ID card" },
+        { "device": "phone", "action": "sync" },
+        { "device": "tablet", "action": "change", "checklist": "Trip", "entry": "Passport", "text": "Visa" },
+        { "device": "tablet", "action": "sync" },
+        { "device": "phone", "action": "sync" },
+        { "device": "phone", "action": "choose", "checklist": "Trip", "entry": "ID card", "text": "Visa" },
+        { "device": "phone", "action": "add", "checklist": "Trip", "text": "Camera" },
+        { "device": "tablet", "action": "rename", "checklist": "Trip", "text": "Rome" },
+        { "device": "tablet", "action": "check", "checklist": "Trip", "entry": "ID card" }
+      ],
+      "expected": { "Trip": { "title": "Rome", "entries": ["[x] Visa", "[ ] Camera"], "conflicts": [] } }
+    },
+    {
+      "name": "keeping both texts on both devices gives two entries, not three",
+      "entries": ["Passport", "Book"],
+      "steps": [
+        { "device": "phone", "action": "change", "checklist": "Trip", "entry": "Passport", "text": "ID card" },
+        { "device": "phone", "action": "sync" },
+        { "device": "tablet", "action": "change", "checklist": "Trip", "entry": "Passport", "text": "Visa" },
+        { "device": "tablet", "action": "sync" },
+        { "device": "phone", "action": "sync" },
+        { "device": "phone", "action": "keep_all", "checklist": "Trip", "entry": "ID card" },
+        { "device": "tablet", "action": "keep_all", "checklist": "Trip", "entry": "ID card" }
+      ],
+      "expected": { "Trip": { "title": "Trip", "entries": ["[ ] ID card", "[ ] Visa", "[ ] Book"], "conflicts": [] } }
+    },
+    {
+      "name": "one device keeps the shown text and the other one takes the second: the User is asked again",
+      "entries": ["Passport"],
+      "steps": [
+        { "device": "phone", "action": "change", "checklist": "Trip", "entry": "Passport", "text": "ID card" },
+        { "device": "phone", "action": "sync" },
+        { "device": "tablet", "action": "change", "checklist": "Trip", "entry": "Passport", "text": "Visa" },
+        { "device": "tablet", "action": "sync" },
+        { "device": "phone", "action": "sync" },
+        { "device": "phone", "action": "choose", "checklist": "Trip", "entry": "ID card", "text": "ID card" },
+        { "device": "tablet", "action": "choose", "checklist": "Trip", "entry": "ID card", "text": "Visa" }
+      ],
+      "expected": { "Trip": { "title": "Trip", "entries": ["[ ] ID card"], "conflicts": [{ "entry": "ID card", "versions": ["Visa"] }] } }
+    },
+    {
+      "name": "one device takes the second text and the other one keeps the shown: the User is asked again",
+      "entries": ["Passport"],
+      "steps": [
+        { "device": "phone", "action": "change", "checklist": "Trip", "entry": "Passport", "text": "ID card" },
+        { "device": "phone", "action": "sync" },
+        { "device": "tablet", "action": "change", "checklist": "Trip", "entry": "Passport", "text": "Visa" },
+        { "device": "tablet", "action": "sync" },
+        { "device": "phone", "action": "sync" },
+        { "device": "phone", "action": "choose", "checklist": "Trip", "entry": "ID card", "text": "Visa" },
+        { "device": "tablet", "action": "choose", "checklist": "Trip", "entry": "ID card", "text": "ID card" }
+      ],
+      "expected": { "Trip": { "title": "Trip", "entries": ["[ ] Visa"], "conflicts": [{ "entry": "Visa", "versions": ["ID card"] }] } }
+    },
+    {
+      "name": "one device keeps both texts and the other one takes the second: no text is lost",
+      "entries": ["Passport"],
+      "steps": [
+        { "device": "phone", "action": "change", "checklist": "Trip", "entry": "Passport", "text": "ID card" },
+        { "device": "phone", "action": "sync" },
+        { "device": "tablet", "action": "change", "checklist": "Trip", "entry": "Passport", "text": "Visa" },
+        { "device": "tablet", "action": "sync" },
+        { "device": "phone", "action": "sync" },
+        { "device": "phone", "action": "keep_all", "checklist": "Trip", "entry": "ID card" },
+        { "device": "tablet", "action": "choose", "checklist": "Trip", "entry": "ID card", "text": "Visa" }
+      ],
+      "expected": { "Trip": { "title": "Trip", "entries": ["[ ] ID card", "[ ] Visa"], "conflicts": [{ "entry": "ID card", "versions": ["Visa"] }] } }
+    },
+    {
+      "name": "one device takes the second text and the other one keeps both: no text is lost",
+      "entries": ["Passport"],
+      "steps": [
+        { "device": "phone", "action": "change", "checklist": "Trip", "entry": "Passport", "text": "ID card" },
+        { "device": "phone", "action": "sync" },
+        { "device": "tablet", "action": "change", "checklist": "Trip", "entry": "Passport", "text": "Visa" },
+        { "device": "tablet", "action": "sync" },
+        { "device": "phone", "action": "sync" },
+        { "device": "phone", "action": "choose", "checklist": "Trip", "entry": "ID card", "text": "Visa" },
+        { "device": "tablet", "action": "keep_all", "checklist": "Trip", "entry": "ID card" }
+      ],
+      "expected": { "Trip": { "title": "Trip", "entries": ["[ ] Visa", "[ ] Visa"], "conflicts": [{ "entry": "Visa", "versions": ["ID card"] }] } }
+    },
+    {
+      "name": "two titles become the chosen one",
+      "entries": [],
+      "steps": [
+        { "device": "phone", "action": "rename", "checklist": "Trip", "text": "Rome" },
+        { "device": "phone", "action": "sync" },
+        { "device": "tablet", "action": "rename", "checklist": "Trip", "text": "Paris" },
+        { "device": "tablet", "action": "sync" },
+        { "device": "phone", "action": "sync" },
+        { "device": "tablet", "action": "choose", "checklist": "Trip", "text": "Paris" }
+      ],
+      "expected": { "Trip": { "title": "Paris", "entries": [], "conflicts": [] } }
+    },
+    {
+      "name": "two devices that choose different titles are asked again",
+      "entries": [],
+      "steps": [
+        { "device": "phone", "action": "rename", "checklist": "Trip", "text": "Rome" },
+        { "device": "phone", "action": "sync" },
+        { "device": "tablet", "action": "rename", "checklist": "Trip", "text": "Paris" },
+        { "device": "tablet", "action": "sync" },
+        { "device": "phone", "action": "sync" },
+        { "device": "phone", "action": "choose", "checklist": "Trip", "text": "Paris" },
+        { "device": "tablet", "action": "choose", "checklist": "Trip", "text": "Rome" }
+      ],
+      "expected": { "Trip": { "title": "Paris", "entries": [], "conflicts": [{ "entry": null, "versions": ["Rome"] }] } }
+    },
+    {
+      "name": "one decision is on all versions of a place",
+      "entries": [],
+      "steps": [
+        { "device": "phone", "action": "rename", "checklist": "Trip", "text": "Rome" },
+        { "device": "phone", "action": "sync" },
+        { "device": "tablet", "action": "rename", "checklist": "Trip", "text": "Paris" },
+        { "device": "tablet", "action": "sync" },
+        { "device": "phone", "action": "sync" },
+        { "device": "phone", "action": "rename", "checklist": "Trip", "text": "Oslo" },
+        { "device": "tablet", "action": "rename", "checklist": "Trip", "text": "Bern" },
+        { "device": "phone", "action": "sync" },
+        { "device": "tablet", "action": "sync" },
+        { "device": "phone", "action": "sync" },
+        { "device": "phone", "action": "choose", "checklist": "Trip", "text": "Paris" }
+      ],
+      "expected": { "Trip": { "title": "Paris", "entries": [], "conflicts": [] } }
+    },
+    {
+      "name": "a title that another device adds is not decided unseen",
+      "entries": [],
+      "steps": [
+        { "device": "phone", "action": "rename", "checklist": "Trip", "text": "Rome" },
+        { "device": "phone", "action": "sync" },
+        { "device": "tablet", "action": "rename", "checklist": "Trip", "text": "Paris" },
+        { "device": "tablet", "action": "sync" },
+        { "device": "phone", "action": "sync" },
+        { "device": "phone", "action": "rename", "checklist": "Trip", "text": "Oslo" },
+        { "device": "tablet", "action": "rename", "checklist": "Trip", "text": "Bern" },
+        { "device": "tablet", "action": "sync" },
+        { "device": "phone", "action": "choose", "checklist": "Trip", "text": "Paris" }
+      ],
+      "expected": { "Trip": { "title": "Bern", "entries": [], "conflicts": [{ "entry": null, "versions": ["Paris"] }] } }
+    },
+    {
+      "name": "several Conflicts of one Checklist are decided one after the other",
+      "entries": ["Passport", "Book"],
+      "steps": [
+        { "device": "phone", "action": "rename", "checklist": "Trip", "text": "Rome" },
+        { "device": "phone", "action": "change", "checklist": "Trip", "entry": "Passport", "text": "ID card" },
+        { "device": "phone", "action": "change", "checklist": "Trip", "entry": "Book", "text": "Map" },
+        { "device": "phone", "action": "sync" },
+        { "device": "tablet", "action": "rename", "checklist": "Trip", "text": "Paris" },
+        { "device": "tablet", "action": "change", "checklist": "Trip", "entry": "Passport", "text": "Visa" },
+        { "device": "tablet", "action": "change", "checklist": "Trip", "entry": "Book", "text": "Novel" },
+        { "device": "tablet", "action": "sync" },
+        { "device": "phone", "action": "sync" },
+        { "device": "phone", "action": "choose", "checklist": "Trip", "text": "Paris" },
+        { "device": "phone", "action": "sync" },
+        { "device": "phone", "action": "choose", "checklist": "Trip", "entry": "Map", "text": "Novel" }
+      ],
+      "expected": { "Trip": { "title": "Paris", "entries": ["[ ] ID card", "[ ] Novel"], "conflicts": [{ "entry": "ID card", "versions": ["Visa"] }] } }
+    },
+    {
+      "name": "a deleted and changed entry stays if the User keeps it",
+      "entries": ["Passport", "Book"],
+      "steps": [
+        { "device": "phone", "action": "delete_entry", "checklist": "Trip", "entry": "Passport" },
+        { "device": "tablet", "action": "change", "checklist": "Trip", "entry": "Passport", "text": "Visa" },
+        { "device": "phone", "action": "sync" },
+        { "device": "tablet", "action": "sync" },
+        { "device": "phone", "action": "sync" },
+        { "device": "phone", "action": "keep", "checklist": "Trip", "entry": "Visa" }
+      ],
+      "expected": { "Trip": { "title": "Trip", "entries": ["[ ] Visa", "[ ] Book"], "conflicts": [] } }
+    },
+    {
+      "name": "a deleted and changed entry goes if the User deletes it",
+      "entries": ["Passport", "Book"],
+      "steps": [
+        { "device": "phone", "action": "delete_entry", "checklist": "Trip", "entry": "Passport" },
+        { "device": "tablet", "action": "change", "checklist": "Trip", "entry": "Passport", "text": "Visa" },
+        { "device": "phone", "action": "sync" },
+        { "device": "tablet", "action": "sync" },
+        { "device": "phone", "action": "sync" },
+        { "device": "phone", "action": "confirm_deletion", "checklist": "Trip", "entry": "Visa" }
+      ],
+      "expected": { "Trip": { "title": "Trip", "entries": ["[ ] Book"], "conflicts": [] } }
+    },
+    {
+      "name": "one device deletes an entry and the other one keeps it: the text stays",
+      "entries": ["Passport"],
+      "steps": [
+        { "device": "phone", "action": "delete_entry", "checklist": "Trip", "entry": "Passport" },
+        { "device": "tablet", "action": "change", "checklist": "Trip", "entry": "Passport", "text": "Visa" },
+        { "device": "phone", "action": "sync" },
+        { "device": "tablet", "action": "sync" },
+        { "device": "phone", "action": "sync" },
+        { "device": "phone", "action": "confirm_deletion", "checklist": "Trip", "entry": "Visa" },
+        { "device": "tablet", "action": "keep", "checklist": "Trip", "entry": "Visa" }
+      ],
+      "expected": { "Trip": { "title": "Trip", "entries": ["[ ] Visa"], "conflicts": [{ "entry": "Visa", "versions": [null] }] } }
+    },
+    {
+      "name": "one device keeps an entry and the other one deletes it: the text stays",
+      "entries": ["Passport"],
+      "steps": [
+        { "device": "phone", "action": "delete_entry", "checklist": "Trip", "entry": "Passport" },
+        { "device": "tablet", "action": "change", "checklist": "Trip", "entry": "Passport", "text": "Visa" },
+        { "device": "phone", "action": "sync" },
+        { "device": "tablet", "action": "sync" },
+        { "device": "phone", "action": "sync" },
+        { "device": "phone", "action": "keep", "checklist": "Trip", "entry": "Visa" },
+        { "device": "tablet", "action": "confirm_deletion", "checklist": "Trip", "entry": "Visa" }
+      ],
+      "expected": { "Trip": { "title": "Trip", "entries": ["[ ] Visa"], "conflicts": [{ "entry": "Visa", "versions": [null] }] } }
+    },
+    {
+      "name": "a deleted and changed Checklist stays if the User keeps it, and its other Conflicts stay open",
+      "entries": ["Passport"],
+      "steps": [
+        { "device": "phone", "action": "change", "checklist": "Trip", "entry": "Passport", "text": "ID card" },
+        { "device": "phone", "action": "sync" },
+        { "device": "tablet", "action": "change", "checklist": "Trip", "entry": "Passport", "text": "Visa" },
+        { "device": "tablet", "action": "sync" },
+        { "device": "phone", "action": "delete", "checklist": "Trip" },
+        { "device": "tablet", "action": "add", "checklist": "Trip", "text": "Book" },
+        { "device": "tablet", "action": "sync" },
+        { "device": "phone", "action": "sync" },
+        { "device": "tablet", "action": "sync" },
+        { "device": "tablet", "action": "keep", "checklist": "Trip" }
+      ],
+      "expected": { "Trip": { "title": "Trip", "entries": ["[ ] ID card", "[ ] Book"], "conflicts": [{ "entry": "ID card", "versions": ["Visa"] }] } }
+    },
+    {
+      "name": "a deleted and changed Checklist goes with all its versions if the User deletes it",
+      "entries": ["Passport"],
+      "steps": [
+        { "device": "phone", "action": "change", "checklist": "Trip", "entry": "Passport", "text": "ID card" },
+        { "device": "phone", "action": "sync" },
+        { "device": "tablet", "action": "change", "checklist": "Trip", "entry": "Passport", "text": "Visa" },
+        { "device": "tablet", "action": "sync" },
+        { "device": "phone", "action": "delete", "checklist": "Trip" },
+        { "device": "tablet", "action": "add", "checklist": "Trip", "text": "Book" },
+        { "device": "tablet", "action": "sync" },
+        { "device": "phone", "action": "sync" },
+        { "device": "tablet", "action": "sync" },
+        { "device": "tablet", "action": "delete", "checklist": "Trip" }
+      ],
+      "expected": { "Trip": null }
+    },
+    {
+      "name": "one device deletes a Checklist and the other one keeps it: it stays",
+      "entries": ["Passport"],
+      "steps": [
+        { "device": "phone", "action": "delete", "checklist": "Trip" },
+        { "device": "tablet", "action": "add", "checklist": "Trip", "text": "Book" },
+        { "device": "phone", "action": "sync" },
+        { "device": "tablet", "action": "sync" },
+        { "device": "phone", "action": "sync" },
+        { "device": "phone", "action": "delete", "checklist": "Trip" },
+        { "device": "tablet", "action": "keep", "checklist": "Trip" }
+      ],
+      "expected": { "Trip": { "title": "Trip", "entries": ["[ ] Passport", "[ ] Book"], "conflicts": [{ "entry": null, "versions": [null] }] } }
+    },
+    {
+      "name": "after a restore the User chooses between two whole Checklists",
+      "entries": ["Passport"],
+      "steps": [
+        { "action": "save_core" },
+        { "device": "phone", "action": "add", "checklist": "Trip", "text": "Camera" },
+        { "device": "phone", "action": "sync" },
+        { "action": "restore_core" },
+        { "device": "phone", "action": "sign_in_again" },
+        { "device": "tablet", "action": "sign_in_again" },
+        { "device": "phone", "action": "sync" },
+        { "device": "tablet", "action": "sync" },
+        { "device": "tablet", "action": "choose_version", "checklist": "Trip", "text": "Camera" }
+      ],
+      "expected": { "Trip": { "title": "Trip", "entries": ["[ ] Passport", "[ ] Camera"], "conflicts": [] } }
+    },
+    {
+      "name": "two devices that choose different whole Checklists are asked again",
+      "entries": ["Passport"],
+      "steps": [
+        { "action": "save_core" },
+        { "device": "phone", "action": "add", "checklist": "Trip", "text": "Camera" },
+        { "device": "phone", "action": "sync" },
+        { "action": "restore_core" },
+        { "device": "phone", "action": "sign_in_again" },
+        { "device": "tablet", "action": "sign_in_again" },
+        { "device": "phone", "action": "sync" },
+        { "device": "tablet", "action": "sync" },
+        { "device": "phone", "action": "sync" },
+        { "device": "phone", "action": "choose_version", "checklist": "Trip" },
+        { "device": "tablet", "action": "choose_version", "checklist": "Trip", "text": "Camera" }
+      ],
+      "expected": { "Trip": { "title": "Trip", "entries": ["[ ] Passport"], "conflicts": [{ "entry": null, "versions": [{ "title": "Trip", "entries": ["[ ] Passport", "[ ] Camera"] }] }] } }
+    },
+    {
+      "name": "an interruption while a decision goes out neither loses nor repeats it",
+      "entries": ["Passport", "Socks"],
+      "steps": [
+        { "device": "phone", "action": "change", "checklist": "Trip", "entry": "Passport", "text": "ID card" },
+        { "device": "phone", "action": "sync" },
+        { "device": "tablet", "action": "change", "checklist": "Trip", "entry": "Passport", "text": "Visa" },
+        { "device": "tablet", "action": "sync" },
+        { "device": "phone", "action": "sync" },
+        { "device": "phone", "action": "keep_all", "checklist": "Trip", "entry": "ID card" },
+        { "device": "phone", "action": "interrupted_sync" },
+        { "device": "tablet", "action": "add", "checklist": "Trip", "text": "Book" }
+      ],
+      "expected": { "Trip": { "title": "Trip", "entries": ["[ ] ID card", "[ ] Visa", "[ ] Socks", "[ ] Book"], "conflicts": [] } }
     }
   ]
 }

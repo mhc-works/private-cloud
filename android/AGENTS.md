@@ -18,7 +18,7 @@ The Android App of the Superapp (Kotlin, Compose, ADR 0006), application ID `com
 
 `scripts/check.sh` before every push; its last line is `OK` or `ERROR: ...`. CI and the pre-push hook run the same script. Without the SDK it skips the package and the check of the translations, and says so.
 
-`scripts/two-devices-test.sh` runs the scenarios of `../vertrag/two-devices.json` against the real Core: two Android Apps (`TwoDevicesTest`), two Web Apps (`../web/two-devices-test/`), and one of each. They interrupt the Sync at every request and set the database of the Core back, as after a restore. A new scenario goes into the file of the contract; `TwoDevicesTest` keeps only what the Web App cannot do yet, and what is about the local database. It needs Docker, Rust and Node. The workflow `two-devices.yml` runs it after changes to the Core, the contract or one of the apps; run it yourself after a change to the Sync or the database.
+`scripts/two-devices-test.sh` runs the scenarios of `../vertrag/two-devices.json` against the real Core: two Android Apps (`TwoDevicesTest`), two Web Apps (`../web/two-devices-test/`), and one of each. They interrupt the Sync at every request and set the database of the Core back, as after a restore. A new scenario goes into the file of the contract; `TwoDevicesTest` keeps only what is about the local database. It needs Docker, Rust and Node. The workflow `two-devices.yml` runs it after changes to the Core, the contract or one of the apps; run it yourself after a change to the Sync or the database.
 
 ### Rules
 
