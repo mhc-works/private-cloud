@@ -3,7 +3,7 @@
 ALTER TABLE core.backup_state
   ADD COLUMN disk_requested_at      timestamptz,
   -- NULL asks only for a new list.
-  ADD COLUMN requested_disk_id      text,
+  ADD COLUMN requested_disk_id      text CHECK (length(requested_disk_id) <= 64),
   -- The request that `disk_request_error` answers. After a new wish it is an older one.
   ADD COLUMN disk_answered_request  timestamptz,
   ADD COLUMN disk_request_error     text,

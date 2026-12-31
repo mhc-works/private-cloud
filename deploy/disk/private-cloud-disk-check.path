@@ -1,0 +1,12 @@
+# After the disk helper has noted a choice: check, folder, ready (the services with these names), each only after the one before.
+[Unit]
+Description=Choice of the disk for the Backup of the Private Cloud
+
+[Path]
+PathChanged=/var/lib/private-cloud-disk/chosen
+# More than anybody chooses by hand. Beyond it the unit stops until deploy.sh runs again.
+TriggerLimitIntervalSec=1min
+TriggerLimitBurst=60
+
+[Install]
+WantedBy=paths.target

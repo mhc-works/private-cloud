@@ -242,7 +242,7 @@ struct ChosenBackupDisk {
     /// `null` if the disk was never connected since the choice.
     #[schema(required)]
     name: Option<String>,
-    /// Whether it is in `disks`. If not, the Backup goes on by itself once the disk is back.
+    /// Whether it is in `disks` without a `problem`. If not, the Backup goes on by itself once that changes.
     is_connected: bool,
     /// After the choice or the last Backup. `null` if nobody could read it yet.
     #[schema(required)]
@@ -406,7 +406,7 @@ async fn disk_choice(
     .await?;
     let chosen = sqlx::query_as(
         "SELECT chosen_disk_id AS id, chosen_disk_name AS name, chosen_disk_free_bytes AS free_bytes,
-                disks @> jsonb_build_array(jsonb_build_object('id', chosen_disk_id)) AS is_connected
+                disks @> jsonb_build_array(jsonb_build_object('id', chosen_disk_id, 'problem', NULL)) AS is_connected
            FROM core.backup_state WHERE chosen_disk_id IS NOT NULL",
     )
     .fetch_optional(&mut **transaction)

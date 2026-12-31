@@ -576,7 +576,7 @@ export interface ChosenBackupDisk {
      */
     id: string;
     /**
-     * Whether it is in `disks`. If not, the Backup goes on by itself once the disk is back.
+     * Whether it is in `disks` without a `problem`. If not, the Backup goes on by itself once that changes.
      * @type {boolean}
      * @memberof ChosenBackupDisk
      */

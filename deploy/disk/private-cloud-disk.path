@@ -5,6 +5,10 @@ Description=Requests of the Backup of the Private Cloud about its disk
 
 [Path]
 PathChanged=/var/lib/private-cloud-disk-backup-request
+# A request causes a few changes, and the service sends at most one in five seconds. Beyond the limit the unit stops until
+# deploy.sh runs again.
+TriggerLimitIntervalSec=1min
+TriggerLimitBurst=300
 
 [Install]
 WantedBy=paths.target

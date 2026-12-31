@@ -68,7 +68,6 @@ impl DiskFolder {
     pub async fn space(&self) -> Result<(u64, u64), BackupError> {
         let mut stat = program::command("stat");
         // Blocks, available blocks and the size of a block
-        // `.` mounts the disk if needed. Without it `stat` could measure the empty mount point.
         stat.args(["-f", "-c", "%b %a %S"])
             .arg(self.folder.join("."));
         let output = program::run(&mut stat, "", OPEN_TIMEOUT).await;
@@ -86,11 +85,15 @@ impl DiskFolder {
     /// Whether the disk keeps its free share after a Backup of `bytes`.
     pub async fn check_free_space(&self, bytes: u64) -> Result<(), BackupError> {
         let (size, free) = self.space().await?;
-        if free.saturating_sub(bytes) < size / 100 * MINIMUM_FREE_PERCENT {
-            return Err(BackupError::DiskFull);
-        }
-        Ok(())
+        (bytes <= room(size, free))
+            .then_some(())
+            .ok_or(BackupError::DiskFull)
     }
+}
+
+/// How many bytes the Backup may still write to a disk with these bytes in total and free.
+fn room(size: u64, free: u64) -> u64 {
+    free.saturating_sub(size / 100 * MINIMUM_FREE_PERCENT)
 }
 
 /// The name of the newest Backup, for restic
@@ -113,16 +116,17 @@ impl StoredBackup {
 
 pub struct Repository {
     location: String,
+    /// `None` at the provider.
+    disk: Option<DiskFolder>,
     environment: Vec<(&'static str, String)>,
 }
 
 impl Repository {
     pub fn on_disk(disk: &DiskFolder, password: &str) -> Result<Self, BackupError> {
         disk.check()?;
-        Ok(Self::new(
-            disk.folder.to_string_lossy().into_owned(),
-            password,
-        ))
+        let mut repository = Self::new(disk.folder.to_string_lossy().into_owned(), password);
+        repository.disk = Some(disk.clone());
+        Ok(repository)
     }
 
     pub fn at_provider(access: &S3Access, password: &str) -> Self {
@@ -144,6 +148,7 @@ impl Repository {
                 ("RESTIC_CACHE_DIR", CACHE_DIRECTORY.to_owned()),
             ],
             location,
+            disk: None,
         }
     }
 
@@ -239,13 +244,7 @@ impl Repository {
         self.run_successfully(&["check"]).await.map(|_| ())
     }
 
-    /// Removes the Backups that the settings do not keep.
-    pub async fn remove_old(&self, settings: &BackupSettings) -> Result<(), BackupError> {
-        self.forget(settings, &[]).await
-    }
-
-    /// For a disk without room for a new Backup: removes old ones, but creates no repository and rewrites no data.
-    // shortcut: space in a file that a kept Backup shares stays used until a later run has room again.
+    /// For a disk without room for a new Backup: removes old ones, but creates no repository.
     pub async fn remove_old_without_room(
         &self,
         settings: &BackupSettings,
@@ -254,10 +253,20 @@ impl Repository {
             return Ok(());
         }
         self.run_successfully(&["unlock", "--remove-all"]).await?;
-        self.forget(settings, &["--max-repack-size", "0"]).await
+        self.remove_old(settings).await
     }
 
-    async fn forget(&self, settings: &BackupSettings, pruning: &[&str]) -> Result<(), BackupError> {
+    /// Removes the Backups that the settings do not keep. To free space in a file that a kept Backup shares, restic first
+    /// writes that part again. On the disk this may not use the share that stays free.
+    // shortcut: without room such space stays used until a later run has room again.
+    pub async fn remove_old(&self, settings: &BackupSettings) -> Result<(), BackupError> {
+        let rewritable_bytes = match &self.disk {
+            Some(disk) => {
+                let (size, free) = disk.space().await.map_err(|_| BackupError::CleanupFailed)?;
+                Some(room(size, free).to_string())
+            }
+            None => None,
+        };
         let days = settings.keep_days.to_string();
         let weeks = settings.keep_weeks.to_string();
         let months = settings.keep_months.to_string();
@@ -274,10 +283,28 @@ impl Repository {
             "--keep-monthly",
             &months,
         ];
-        arguments.extend(pruning);
+        if let Some(bytes) = &rewritable_bytes {
+            arguments.extend(["--max-repack-size", bytes]);
+        }
         self.run_successfully(&arguments)
             .await
             .map(|_| ())
             .map_err(|_| BackupError::CleanupFailed)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::room;
+
+    #[test]
+    fn a_tenth_of_the_disk_stays_free() {
+        assert_eq!(room(1000, 101), 1);
+        assert_eq!(room(1000, 100), 0);
+        assert_eq!(room(1000, 5), 0);
+        // Enough is free now. Only the size of the dump decides.
+        let free = 500;
+        assert!(400 <= room(1000, free));
+        assert!(401 > room(1000, free));
     }
 }

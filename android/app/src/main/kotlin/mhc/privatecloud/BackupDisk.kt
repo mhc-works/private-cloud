@@ -35,7 +35,7 @@ fun DiskDetails(backup: Backup, actions: BackupActions) {
     }
     var isChanging by rememberSaveable { mutableStateOf(false) }
     val chosen = choice.chosen
-    if (chosen != null) ChosenDisk(chosen)
+    if (chosen != null) ChosenDisk(chosen, isCopied = choice.disks.any { it.id == chosen.id && it.problem != null })
     // A screen reader says when the Pi has answered.
     Column(Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }) {
         if (choice.isPending) {
@@ -63,9 +63,11 @@ fun DiskDetails(backup: Backup, actions: BackupActions) {
 }
 
 @Composable
-private fun ChosenDisk(chosen: ChosenBackupDisk) {
+private fun ChosenDisk(chosen: ChosenBackupDisk, isCopied: Boolean) {
     Text(stringResource(R.string.backup_disk_chosen, diskName(chosen)), style = MaterialTheme.typography.bodyMedium)
-    if (!chosen.isConnected) return Warning(stringResource(R.string.backup_disk_not_connected))
+    if (!chosen.isConnected) {
+        return Warning(stringResource(if (isCopied) R.string.backup_disk_id_not_unique else R.string.backup_disk_not_connected))
+    }
     chosen.freeBytes?.let {
         Text(stringResource(R.string.backup_disk_free, sizeText(it)), style = MaterialTheme.typography.bodyMedium)
     }

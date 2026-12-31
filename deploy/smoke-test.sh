@@ -47,7 +47,7 @@ case "\$*" in
   *" pull "*) echo "manifest unknown"; exit 1 ;;
   "docker ps "*) printf '%s\n' "database example/nginx-proxy-manager-db:1" "npm example/nginx-proxy-manager:2" ;;
   "docker inspect "*" npm") echo 192.0.2.7 ;;
-  "awk "* | "install "* | "chown "* | "systemctl "*) ;;
+  "awk "* | "install "* | "chown "* | "rm "* | "systemctl "*) ;;
   *) exit 1 ;;
 esac
 STAND_IN
@@ -102,8 +102,8 @@ case "\$*" in
   *" curl "*/status) echo '{"status":"ok","database":"reachable","setup":"completed"}' ;;
   *" psql "*) cat > /dev/null ;;
   "awk "*"=/mnt/disks/disk "*" /etc/fstab") echo "UUID=invented /mnt/disks/disk ext4 noauto 0 2" ;;
-  "test -L /var/lib/private-cloud-disk/device" | "stat -c %u /mnt/private_cloud/backup/.") [ -e "$work_directory/choice" ] && echo 70 ;;
-  "cat /var/lib/private-cloud-disk/disks") printf '%s\t%s\t%s\t%s\t%s\n' 1234-ABCD Stick 8000000000 exfat not_ext4 \\
+  "test -L /var/lib/private-cloud-disk-mount/device" | "test /mnt/private_cloud/folder-ready -nt /var/lib/private-cloud-disk/chosen" | "stat -c %u /mnt/private_cloud/backup/.") [ -e "$work_directory/choice" ] && echo 70 ;;
+  "dd if=/var/lib/private-cloud-disk/disks "*) printf '%s\t%s\t%s\t%s\t%s\n' 1234-ABCD Stick 8000000000 exfat not_ext4 \\
     invented-1 First 1000000000000 ext4 ok invented-2 Second 4000000000000 ext4 ok ;;
   "tee /var/lib/private-cloud-disk-request/choice") cat > "$work_directory/choice" ;;
 esac
@@ -119,6 +119,14 @@ STAND_IN
   expect "deploy.sh with a chosen disk" "$output" "*the disk for the Backup is ready*OK*"
   case "$output" in *"Number (Enter"*) fail "deploy.sh asks again for a chosen disk" ;; esac
   expect "former setup in .env" "$(value_of CORE_BACKUP_FOLDER)" /mnt/disks/disk/private-cloud
+
+  # An older mount would show the container the whole disk.
+  printf '#!/usr/bin/env bash\necho "mount from util-linux 2.38.1 (libmount 2.38.1)"\n' > "$work_directory/bin/mount"
+  chmod +x "$work_directory/bin/mount"
+  output=$(answer_deploy '')
+  expect "deploy.sh with an old util-linux" "$output" "*WARNING: no Backup to a USB disk: util-linux 2.38 is older*OK*"
+  case "$output" in *private-cloud-disk*) fail "deploy.sh installs the units with an old util-linux" ;; esac
+  expect "disk-test.sh outside the CI" "$(env -u CI deploy/disk-test.sh a:test b:test || true)" "ERROR: this test runs only on a throw-away machine*"
 
   chmod 644 "$deploy_environment" && sed -i 's/^CORE_DB_PASSWORD=.*/CORE_DB_PASSWORD=/' "$deploy_environment"
   expect "deploy.sh with a readable .env" "$(run_deploy)" "*ERROR: .env has permissions 644*"

@@ -283,23 +283,25 @@ Connect the disk and choose it on the page "Backup" in the Android App. The page
 
 - **The disk needs ext4.** Others appear with the reason. The disk that the Pi runs from and disks that are encrypted, unformatted or part of a RAID or LVM do not appear. Nothing here formats a disk.
 - **The Pi mounts the folder on demand** at `/mnt/private_cloud/backup` and unmounts it after 10 minutes without use, also after a restart and when the disk comes back under another device name. `/etc/fstab` stays as it is. Never put anything else into `/mnt/private_cloud`: the container of the Backup sees all of it.
-- **Another disk:** Choose it in the App ("Use another disk"). If a Backup runs, the change waits for its end. The old Backups stay on the old disk.
+- **Another disk:** Choose it in the App ("Use another disk"). If a Backup runs, the change waits for its end. The old Backups stay on the old disk. If the Pi cannot use the new disk, it uses none until you choose again, also the old one.
 
 - **A setup by hand** with a line in `/etc/fstab`, as this guide described it before, no longer has an effect. `deploy.sh` changes nothing there and names the lines to remove. The folder has the same name, so after the choice the Backups go on in it.
 
 If the disk is missing, the run fails with `disk_missing`, and the page says so. Once it is connected again, the Backup goes on without a new choice. The service never creates the folder, so it never writes to the system disk instead. If somebody pulls the disk out during a Backup, the Pi can use it again only after 10 minutes without a Backup.
 
-While the folder is mounted, another service can mount the disk only for reading and writing, not with `ro`: the kernel allows one of the two per disk.
+**What services on the same disk share:** The kernel keeps one state per disk. While the folder is mounted, another service can mount the disk only for reading and writing, not with `ro`; if the other service has it mounted with `ro`, the Backup fails. The options `errors=`, `commit=` and `data=` come from whoever mounts the disk first. The Backup sets none of them.
+
+**Connect only disks that you trust.** A disk with the setting `errors=panic` stops the Pi when its file system is damaged. `sudo tune2fs -l <device>` shows it as "Errors behavior".
 
 | Problem | Next step |
 | --- | --- |
 | The disk is not in the list | `lsblk -o NAME,SIZE,FSTYPE,TRAN`: it needs `usb` and a partition with a file system |
-| "its ID is missing or another disk has the same" | One disk is a copy of the other. Disconnect one of them |
+| "its ID is missing or another disk has the same" | One disk is a copy of the other. Disconnect one of them. Until then no Backup goes to either |
 | "the Backup cannot use this disk", or in the App "The Pi cannot use the chosen disk" | `sudo journalctl -u 'private-cloud-disk*' -u 'mnt-private_cloud*'`. Either a Backup still uses the former disk, or `private-cloud` on the disk is a link, a file or a folder that does not belong to the user 70 |
-| The App says that the Pi does not answer with its USB disks | Run `deploy/deploy.sh` and read its warnings. Then `systemctl status private-cloud-disk.path` and `sudo journalctl -u private-cloud-disk` |
+| The App says that the Pi does not answer with its USB disks | Run `deploy/deploy.sh` and read its warnings. Then `systemctl status private-cloud-disk.path private-cloud-disk-check.path` and `sudo journalctl -u private-cloud-disk`. "trigger-limit-hit": too many requests in a minute stopped the unit. `deploy.sh` starts it again, or `sudo systemctl restart private-cloud-disk.path private-cloud-disk-check.path` |
 | "util-linux ... is older than 2.39" | Update to Raspberry Pi OS 13 (trixie) or newer |
 
-10 % of the disk always stay free. Before each run the service counts the full size of the dump; if it would not fit above that limit, the run fails with `disk_full` and writes no Backup to the disk. The provider still gets its Backup.
+The service checks before each run that 10 % of the disk stay free. It counts the full size of the dump; if that would not fit above the limit, the run fails with `disk_full` and writes no Backup to the disk. Another service can still fill the disk during the run. The provider still gets its Backup.
 
 ### S3 provider
 
@@ -426,6 +428,6 @@ It starts `docker-compose.yml` as a separate Compose project without published p
 
 `deploy/backup-test.sh [backup image:tag]` tests the Backup itself with throw-away data and an S3 server in a container: backup, both targets alone and together, missing disk, broken connection, wrong password, damaged Backup, Trial Restore and restore. It needs Cargo.
 
-`deploy/disk-test.sh <core image:tag> <backup image:tag>` tests the [USB disk](#usb-disk) with the real systemd: which requests the disk helper refuses, that neither it nor the container of the Backup reaches the disk or the files of others, Backup, Trial Restore and restore while a second service mounts and unmounts the same disk, a missing disk, another device name, and the way from the wish of the Admin in the database to the mounted folder, also for a change of the disk. It also plays a container of the Backup that somebody took over, with wrong requests and planted links. Every disk is a file that the test creates itself; before it writes to one, it checks that and stops otherwise. It installs units, so it refuses to run outside the CI (`CI=true`), on a Raspberry Pi and beside an installed Private Cloud.
+`deploy/disk-test.sh <core image:tag> <backup image:tag>` tests the [USB disk](#usb-disk) with the real systemd: which requests the disk helper refuses, that neither it nor the container of the Backup reaches the disk or the files of others, Backup, Trial Restore and restore while a second service mounts and unmounts the same disk, a missing disk, another device name, a disk whose folder `private-cloud` belongs to somebody else, and the way from the wish of the Admin in the database to the mounted folder, also for a change of the disk. It also plays a container of the Backup and a disk helper that somebody took over, with wrong requests and planted links. Every disk is a file that the test creates itself; before it formats, mounts or detaches one, it checks that and stops otherwise. It installs units, so it refuses to run outside the CI (`CI=true`), on a Raspberry Pi and beside an installed Private Cloud.
 
 The CI runs all three tests.

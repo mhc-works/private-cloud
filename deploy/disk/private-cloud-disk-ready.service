@@ -1,0 +1,22 @@
+# Only now the container of the Backup may get the disk: the folder on it has passed its checks. Both files belong to root.
+[Unit]
+Description=Release of the chosen disk for the Backup of the Private Cloud
+StartLimitIntervalSec=0
+After=private-cloud-disk-folder.service
+# After the first choice. Later it is active already.
+OnSuccess=mnt-private_cloud-backup.automount
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/mv -fT /var/lib/private-cloud-disk-mount/candidate /var/lib/private-cloud-disk-mount/device
+# The container of the Backup sees by the time of this file that the folder on the chosen disk is ready.
+ExecStart=/usr/bin/touch /mnt/private_cloud/folder-ready
+
+PrivateDevices=yes
+DevicePolicy=closed
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/private-cloud-disk-mount /mnt/private_cloud
+PrivateNetwork=yes
+RestrictNamespaces=yes

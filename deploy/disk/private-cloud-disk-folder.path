@@ -1,9 +1,0 @@
-# Prepares the folder after the disk helper has noted a choice.
-[Unit]
-Description=Choice of the disk for the Backup of the Private Cloud
-
-[Path]
-PathChanged=/var/lib/private-cloud-disk/chosen
-
-[Install]
-WantedBy=paths.target

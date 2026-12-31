@@ -1,6 +1,8 @@
 # What the container of the Backup sees: only the folder `private-cloud` of the chosen disk, never the disk.
 # - Every option belongs to this mount point alone. Another service that has the same disk mounted notices nothing.
 # - nosymfollow: without it a link called `private-cloud` on the disk would show the container any directory of the Pi.
+# - X-mount.noloop: refuses an image file, but only from util-linux 2.41 on. What protects with every version is the link
+#   itself: private-cloud-disk-check.service lets it point only to a disk of its own list.
 # - X-mount.subdir: util-linux before 2.39 ignores it and mounts the whole disk. deploy.sh refuses such a version.
 [Unit]
 Description=Folder of the Private Cloud on the Backup disk
@@ -8,7 +10,8 @@ Description=Folder of the Private Cloud on the Backup disk
 StartLimitIntervalSec=0
 
 [Mount]
-What=/var/lib/private-cloud-disk/device
+# Only root writes this link, and only after the folder has passed its checks (private-cloud-disk-ready.service).
+What=/var/lib/private-cloud-disk-mount/device
 Where=/mnt/private_cloud/backup
 Type=ext4
 Options=X-mount.subdir=private-cloud,nosymfollow,nosuid,nodev,noexec,noatime,X-mount.noloop

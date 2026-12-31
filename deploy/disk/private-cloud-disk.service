@@ -12,7 +12,8 @@ StateDirectory=private-cloud-disk
 UMask=0022
 TimeoutStartSec=30s
 
-# Another service can have the disk mounted while this one runs.
+# Another service can have the disk mounted while this one runs. This is a list of the usual places: elsewhere the helper could
+# read what every user of the Pi may read, but never write.
 InaccessiblePaths=-/mnt -/media -/srv -/opt -/run/private_cloud
 PrivateDevices=yes
 DevicePolicy=closed
@@ -33,5 +34,5 @@ LockPersonality=yes
 MemoryDenyWriteExecute=yes
 SystemCallArchitectures=native
 SystemCallFilter=@system-service
-SystemCallFilter=~@privileged @resources
+SystemCallFilter=~@privileged @resources @aio
 SystemCallErrorNumber=EPERM

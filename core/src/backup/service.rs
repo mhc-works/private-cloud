@@ -243,9 +243,12 @@ impl Service {
         let settings: BackupSettings = sqlx::query_as(SELECT_SETTINGS).fetch_one(pool).await?;
         let dumped = dump::write(pool, &self.database).await;
         let disk = match &self.disk {
-            Some(disk) => dumped.and_then(|()| disk.check()).map(|()| disk),
-            None => Err(BackupError::DiskMissing),
+            Some(disk) if settings.disk_enabled && dumped.is_ok() => {
+                disk::check(disk).await.map(|()| disk)
+            }
+            _ => dumped.and(Err(BackupError::DiskMissing)),
         };
+        self.report_disk(pool).await?;
         let room = match &disk {
             Ok(disk) if settings.disk_enabled => match dump::size() {
                 Ok(bytes) => disk.check_free_space(bytes).await,

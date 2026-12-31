@@ -752,6 +752,8 @@ async fn choice_of_the_admin_reaches_the_disk_helper() {
     let earlier = ada.backup().await;
     let on = json!({"enabled": true, "disk_enabled": true});
     assert_eq!(ada.change_settings(on).await, done());
+    helper.request("reload").await;
+    helper.write_list(&both);
     let backup = ada.finished_run(&earlier).await;
     assert_success(&backup["disk"]);
     let free_afterwards = retry("the free space after the Backup", async || {
@@ -770,13 +772,41 @@ async fn choice_of_the_admin_reaches_the_disk_helper() {
     assert_eq!(backup["disk_choice"]["chosen"]["id"], first);
     assert_success(&backup["disk"]);
 
-    // Another disk has no results yet.
+    // A copy of the chosen disk is connected too, so nobody knows which one the Pi mounts.
+    let (status, _) =
+        crate::http::send_with_token(&ada.core, "POST", "/backup/run", &ada.token).await;
+    assert_eq!(status, axum::http::StatusCode::NO_CONTENT);
+    helper.request("reload").await;
+    helper.write_list(&both.replace("ok", "id_not_unique"));
+    let backup = retry("the run beside a copy fails", async || {
+        let backup = ada.backup().await;
+        (backup["disk"]["error"] == "disk_missing").then_some(backup)
+    })
+    .await;
+    assert_eq!(backup["disk_choice"]["chosen"]["is_connected"], false);
+
+    // Another choice whose folder is not ready: the disk that is mounted is not used.
     helper.write_list(&both);
     helper.take(second);
+    let (status, _) =
+        crate::http::send_with_token(&ada.core, "POST", "/backup/run", &ada.token).await;
+    assert_eq!(status, axum::http::StatusCode::NO_CONTENT);
+    helper.request("reload").await;
+    helper.write_list(&both);
+    let backup = retry("the run without a ready folder fails", async || {
+        let backup = ada.backup().await;
+        (backup["disk_choice"]["chosen"]["id"] == second
+            && backup["disk"]["error"] == "disk_missing")
+            .then_some(backup)
+    })
+    .await;
+    assert_eq!(backup["disk_configured"], false);
+
+    // Another disk has no results of the first one.
     helper.prepare_folder();
     let backup = retry("the service reports the other disk", async || {
         let backup = ada.backup().await;
-        (backup["disk_choice"]["chosen"]["id"] == second).then_some(backup)
+        (backup["disk_configured"] == true).then_some(backup)
     })
     .await;
     assert_eq!(backup["disk"]["last_success_at"], Value::Null);

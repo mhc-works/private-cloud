@@ -1209,7 +1209,7 @@ components:
           type: string
         is_connected:
           type: boolean
-          description: Whether it is in `disks`. If not, the Backup goes on by itself once the disk is back.
+          description: Whether it is in `disks` without a `problem`. If not, the Backup goes on by itself once that changes.
         name:
           type:
           - string

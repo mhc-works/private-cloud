@@ -5,7 +5,7 @@ StopWhenUnneeded=yes
 StartLimitIntervalSec=0
 
 [Mount]
-What=/var/lib/private-cloud-disk/device
+What=/var/lib/private-cloud-disk-mount/candidate
 Where=/run/private_cloud/whole_disk
 DirectoryMode=0700
 Type=ext4

@@ -25,7 +25,7 @@ import kotlinx.serialization.Contextual
  *
  * @param freeBytes After the choice or the last Backup. `null` if nobody could read it yet.
  * @param id 
- * @param isConnected Whether it is in `disks`. If not, the Backup goes on by itself once the disk is back.
+ * @param isConnected Whether it is in `disks` without a `problem`. If not, the Backup goes on by itself once that changes.
  * @param name `null` if the disk was never connected since the choice.
  */
 @Serializable
@@ -39,7 +39,7 @@ data class ChosenBackupDisk (
     @SerialName(value = "id")
     val id: kotlin.String,
 
-    /* Whether it is in `disks`. If not, the Backup goes on by itself once the disk is back. */
+    /* Whether it is in `disks` without a `problem`. If not, the Backup goes on by itself once that changes. */
     @SerialName(value = "is_connected")
     val isConnected: kotlin.Boolean,
 

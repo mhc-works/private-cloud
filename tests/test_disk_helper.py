@@ -144,6 +144,35 @@ class DiskHelperTest(unittest.TestCase):
             self.assertEqual(os.readlink(self.state / "device"), f"/dev/disk/by-uuid/{ID}")
             self.assertEqual((self.state / "chosen").read_text(), ID + "\n")
 
+    def test_root_accepts_only_a_disk_of_its_own_list(self):
+        self.add("sda", USB, properties=self.ext4())
+        self.add("sdb", USB, properties={"ID_FS_USAGE": "raid", "ID_FS_TYPE": "linux_raid_member", "ID_FS_UUID": OTHER_ID})
+        disks = self.disks()
+        mount = self.root / "mount"
+        mount.mkdir()
+        proposal = self.state / "device"
+
+        def is_refused():
+            (mount / "device").symlink_to("/dev/disk/by-uuid/former")
+            with self.assertRaises(helper.Refused):
+                helper.check(disks, self.state, mount)
+            return list(mount.iterdir()) == []
+
+        self.assertTrue(is_refused())
+        for target in (str(self.root / "image"), "/dev/sda", ID, f"/dev/disk/by-uuid/../{ID}", f"/dev/disk/by-uuid/{OTHER_ID}",
+                       f"/tmp/dev/disk/by-uuid/{ID}", "/dev/disk/by-uuid/"):
+            with self.subTest(target):
+                proposal.symlink_to(target)
+                self.assertTrue(is_refused())
+                proposal.unlink()
+        proposal.write_text(ID)
+        self.assertTrue(is_refused())
+        proposal.unlink()
+        proposal.symlink_to(f"/dev/disk/by-uuid/{ID}")
+        helper.check(disks, self.state, mount)
+        self.assertEqual([path.name for path in mount.iterdir()], ["candidate"])
+        self.assertEqual(os.readlink(mount / "candidate"), f"/dev/disk/by-uuid/{ID}")
+
     def test_a_request_of_deploy_comes_first_and_one_of_the_container_cannot_stop_the_list(self):
         self.add("sda", USB, properties=self.ext4())
         self.add("sdb", USB, properties=self.ext4(OTHER_ID))
@@ -152,21 +181,21 @@ class DiskHelperTest(unittest.TestCase):
         with mock.patch.multiple(helper, REQUEST=root_request, BACKUP_REQUEST=backup_request, STATE_DIRECTORY=self.state,
                                  list_disks=lambda *_: disks), redirect_stdout(io.StringIO()):
             backup_request.symlink_to("/etc/hostname")
-            helper.main()
+            helper.main([])
             self.assertEqual(len((self.state / "disks").read_text().splitlines()), 2)
             self.assertFalse((self.state / "device").is_symlink())
 
             backup_request.unlink()
             backup_request.write_text(ID)
-            helper.main()
+            helper.main([])
             self.assertEqual(os.readlink(self.state / "device"), f"/dev/disk/by-uuid/{ID}")
 
             root_request.write_text(OTHER_ID)
-            helper.main()
+            helper.main([])
             self.assertEqual(os.readlink(self.state / "device"), f"/dev/disk/by-uuid/{OTHER_ID}")
             root_request.write_text("/dev/sda")
             with self.assertRaises(helper.Refused):
-                helper.main()
+                helper.main([])
 
     def test_reads_only_a_small_file_as_request(self):
         request = self.root / "choice"

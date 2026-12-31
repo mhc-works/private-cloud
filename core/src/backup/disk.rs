@@ -5,7 +5,7 @@ use std::path::Path;
 use std::time::{Duration, SystemTime};
 
 use super::repository::DiskFolder;
-use super::{BackupDisk, BackupDiskError, BackupDiskProblem};
+use super::{BackupDisk, BackupDiskError, BackupDiskProblem, BackupError};
 
 /// The helper writes here. In the container it is read-only.
 const STATE_DIRECTORY: &str = "/var/lib/private-cloud-disk";
@@ -53,6 +53,20 @@ pub fn chosen_id() -> Option<String> {
 /// Whether systemd has prepared the folder since the last choice, and mounts it on demand. It never touches the disk.
 pub fn is_ready(disk: &DiskFolder) -> bool {
     modified(&disk.mounts.join(FOLDER_READY)) >= chosen_at() && disk.is_set_up()
+}
+
+/// Before a Backup: whether the folder is ready and the disk is the only one with its ID. With a copy beside it, nobody knows
+/// which of the two the Pi mounts. If the helper does not answer, its last list counts.
+pub async fn check(disk: &DiskFolder) -> Result<(), BackupError> {
+    let chosen_id = chosen_id();
+    if chosen_id.is_some() {
+        let _ = reload().await;
+    }
+    let is_listed = chosen_id.is_none_or(|id| list().iter().any(|disk| disk.can_be_chosen_as(&id)));
+    if !is_listed || !is_ready(disk) {
+        return Err(BackupError::DiskMissing);
+    }
+    disk.check()
 }
 
 /// Removes requests that an earlier process of the service left: they must not have an effect later.

@@ -192,16 +192,19 @@ install_file() { # source, target, permissions (default: 644) -> status 0 if the
 
 DISK_PROGRAM_DIRECTORY=/usr/local/lib/private-cloud
 DISK_STATE_DIRECTORY=/var/lib/private-cloud-disk
+DISK_MOUNT_DIRECTORY=/var/lib/private-cloud-disk-mount # only root writes here, after its checks
 DISK_REQUEST=/var/lib/private-cloud-disk-request/choice
 # The container of the Backup owns this directory. Root never reads or writes in it: a file there can be a planted link.
 BACKUP_REQUEST_DIRECTORY=/var/lib/private-cloud-disk-backup-request
 BACKUP_MOUNT_POINT=/mnt/private_cloud/backup # also in docker-compose.yml and disk/
+FOLDER_TIMEOUT_SECONDS=90 # a disk that sleeps needs time to start
 OLDEST_UTIL_LINUX=2.39 # an older `mount` ignores X-mount.subdir and would show the Backup the whole disk
 OLD_BACKUP_FOLDER=/mnt/private-cloud-backup/disk/private-cloud # the example of the former setup by hand
 
 install_disk_units() {
   local file units_changed=no
-  sudo install -d -m 755 "$DISK_PROGRAM_DIRECTORY" "$(dirname "$DISK_REQUEST")" "$(dirname "$BACKUP_MOUNT_POINT")" "$BACKUP_REQUEST_DIRECTORY" \
+  sudo install -d -m 755 "$DISK_PROGRAM_DIRECTORY" "$(dirname "$DISK_REQUEST")" "$(dirname "$BACKUP_MOUNT_POINT")" \
+    "$DISK_MOUNT_DIRECTORY" "$BACKUP_REQUEST_DIRECTORY" \
     && sudo chown "$BACKUP_USER_ID:$BACKUP_USER_ID" "$BACKUP_REQUEST_DIRECTORY" \
     || fail "cannot create the directories for the disk of the Backup"
   install_file "$deploy_directory/disk/disk-helper" "$DISK_PROGRAM_DIRECTORY/disk-helper" 755 || true
@@ -211,8 +214,10 @@ install_disk_units() {
   done
   # A changed automatic mount works only after a restart of the Pi: to stop it now could disturb a Backup.
   if [ "$units_changed" = yes ]; then sudo systemctl daemon-reload || fail "systemd cannot read its units again"; fi
-  sudo systemctl enable --quiet mnt-private_cloud-backup.automount private-cloud-disk.path private-cloud-disk-folder.path \
-    && sudo systemctl restart private-cloud-disk.path private-cloud-disk-folder.path \
+  # Left over from a run that broke off. The first start of the helper would still take it.
+  sudo rm -f "$DISK_REQUEST"
+  sudo systemctl enable --quiet mnt-private_cloud-backup.automount private-cloud-disk.path private-cloud-disk-check.path \
+    && sudo systemctl restart private-cloud-disk.path private-cloud-disk-check.path \
     || fail "systemd does not take the units for the disk"
   # The first list for the App. It also creates the directory that the container of the Backup reads.
   sudo systemctl start private-cloud-disk.service || note "WARNING: cannot list the USB disks (sudo journalctl -u private-cloud-disk)"
@@ -221,19 +226,35 @@ install_disk_units() {
 # Uses the folder as the Backup does, so the Pi mounts the disk. The folder belongs to the user of the Backup.
 disk_is_ready() { [ "$(sudo stat -c %u "$BACKUP_MOUNT_POINT/." 2>/dev/null)" = "$BACKUP_USER_ID" ]; }
 
+# After a choice systemd checks the disk and prepares the folder (disk/private-cloud-disk-check.path).
+wait_for_folder() {
+  local _
+  for _ in $(seq "$FOLDER_TIMEOUT_SECONDS"); do
+    if sudo test /mnt/private_cloud/folder-ready -nt "$DISK_STATE_DIRECTORY/chosen"; then return 0; fi
+    sleep 1
+  done
+  return 1
+}
+
+# Only the helper writes this file, but somebody could have taken it over: follow no link, wait for no pipe, print no control
+# characters.
+read_disk_list() {
+  sudo dd if="$DISK_STATE_DIRECTORY/disks" iflag=nofollow,nonblock bs=64K count=1 status=none | LC_ALL=C tr -c '\11\12\40-\176' '?'
+}
+
 choose_disk() {
   local id name bytes file_system status description answer ids=()
-  sudo rm -f "$DISK_REQUEST" # left over from a run that broke off
   sudo systemctl start private-cloud-disk.service \
     || { note "WARNING: cannot list the USB disks (sudo journalctl -u private-cloud-disk)"; return 0; }
   while IFS=$'\t' read -r id name bytes file_system status; do
+    matches "$bytes" '[0-9]{1,18}' || continue
     description="$name, $(numfmt --to=si --suffix=B "$bytes"), $file_system"
     case "$status" in
       ok) ids+=("$id"); echo "  ${#ids[@]}  $description" ;;
       not_ext4) echo "  -  $description: not possible, the Backup needs ext4" ;;
       *) echo "  -  $description: not possible, its ID is missing or another disk has the same" ;;
     esac
-  done < <(sudo cat "$DISK_STATE_DIRECTORY/disks")
+  done < <(read_disk_list)
   if [ "${#ids[@]}" = 0 ]; then
     note "no USB disk for the Backup found: connect one with ext4 and choose it in the App, or run this script again (deploy/README.md, Backup)"
     return 0
@@ -245,7 +266,8 @@ choose_disk() {
     echo "  This number is not in the list."
   done
   echo "${ids[answer - 1]}" | sudo tee "$DISK_REQUEST" >/dev/null
-  if sudo systemctl start private-cloud-disk.service && sudo systemctl start private-cloud-disk-folder.service \
+  note "the Pi checks the disk (up to $FOLDER_TIMEOUT_SECONDS seconds)"
+  if sudo systemctl start private-cloud-disk.service && wait_for_folder \
     && sudo systemctl start mnt-private_cloud-backup.automount && disk_is_ready; then
     note "the disk for the Backup is ready"
   else
@@ -266,10 +288,10 @@ fi
 util_linux=$(mount --version | grep -Eo '[0-9]+\.[0-9]+' | head -n 1)
 if printf '%s\n' "$OLDEST_UTIL_LINUX" "$util_linux" | sort -V -C; then
   install_disk_units
-  if sudo test -L "$DISK_STATE_DIRECTORY/device" && disk_is_ready; then
+  if sudo test -L "$DISK_MOUNT_DIRECTORY/device" && disk_is_ready; then
     note "the disk for the Backup is ready"
   else
-    if sudo test -L "$DISK_STATE_DIRECTORY/device"; then
+    if sudo test -L "$DISK_MOUNT_DIRECTORY/device"; then
       note "WARNING: the chosen disk for the Backup is missing or not usable: the Backup to it fails until it is back"
     fi
     if is_interactive; then choose_disk; fi
