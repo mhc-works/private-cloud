@@ -1,0 +1,42 @@
+name: Web App
+# Checks only changes to the Web App, the contract (OpenAPI, design tokens) or the generator of the API client, which
+# belongs to the Android App. core-image.yml tests the Web App in a real browser against the whole stack.
+on:
+  pull_request: # without `paths:`, see tools/pull_request_changes.sh
+  push:
+    branches: [main]
+    paths: ['web/**', 'vertrag/**', 'android/api/build.gradle.kts', 'android/gradle/**', '!**/*.md', '.github/workflows/web.yml']
+# A new push to a pull request stops the run of the previous push.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.head_ref || github.run_id }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      relevant: ${{ steps.changes.outputs.relevant }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 2
+      - id: changes
+        run: tools/pull_request_changes.sh web vertrag android/api/build.gradle.kts android/gradle .github/workflows/web.yml
+  web-check:
+    needs: changes
+    # Also runs if the comparison failed: a skipped job counts as passed.
+    if: ${{ !cancelled() && needs.changes.outputs.relevant != 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+      # The runner has Node 24, the version of core/Dockerfile, in its tool cache.
+      - run: ls -d "$RUNNER_TOOL_CACHE"/node/24.*/x64/bin | sort -V | tail -1 >> "$GITHUB_PATH"
+      - run: web/scripts/check.sh
