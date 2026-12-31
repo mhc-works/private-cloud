@@ -8,7 +8,84 @@ export const de: Texts = {
   areas: 'Bereiche',
   today: 'Heute',
   checklists: 'Checklisten',
-  checklistsNotHereYet: 'Deine Checklisten gibt es im Browser noch nicht. Nutze sie bis dahin in der App auf deinem Handy.',
+
+  close: 'Schließen',
+  cancel: 'Abbrechen',
+  save: 'Speichern',
+  delete: 'Löschen',
+
+  todayRecent: 'Zuletzt bearbeitet',
+  todayEmpty: 'Hier ist noch nichts. Lege unter „Checklisten“ deine erste Checkliste an.',
+  path: 'Pfad',
+
+  syncNow: 'Jetzt abgleichen',
+  syncRunning: 'Abgleich läuft …',
+  syncDone: 'Alles ist abgeglichen',
+  syncOffline: 'Keine Verbindung zum Core',
+  syncProblem: 'Der Abgleich klappt nicht',
+  syncAutomatic: 'Die Web App gleicht von selbst ab: nach jeder Änderung und sobald wieder eine Verbindung besteht.',
+  syncWaiting: (count) => (count === 1 ? '1 Checkliste wartet auf den Abgleich.' : `${count} Checklisten warten auf den Abgleich.`),
+  itemSynced: 'Abgeglichen',
+  itemWaiting: 'Wartet auf den Abgleich',
+  itemConflict: 'Auf zwei Geräten verschieden geändert',
+
+  signOutQuestion: (count) =>
+    count === 1
+      ? '1 Checkliste hat Änderungen, die der Core noch nicht hat. Beim Abmelden werden sie endgültig gelöscht.'
+      : `${count} Checklisten haben Änderungen, die der Core noch nicht hat. Beim Abmelden werden sie endgültig gelöscht.`,
+  signOutAnyway: 'Löschen und abmelden',
+  unsentChangesKept:
+    'Dieser Tab hat noch Änderungen, die der Core nicht hat. Melde dich an, um sie zu senden, und schließe den Tab nicht vorher.',
+
+  otherUser: 'Wem gehören die Daten?',
+  otherUserQuestion: (count) =>
+    count === 1
+      ? 'Vorher hat jemand anderes diesen Tab genutzt. 1 Checkliste dieser Person fehlt vielleicht im Core. Wenn du fortfährst, wird sie endgültig gelöscht. Wenn du dich abmeldest, bleibt sie für diese Person erhalten.'
+      : `Vorher hat jemand anderes diesen Tab genutzt. ${count} Checklisten dieser Person fehlen vielleicht im Core. Wenn du fortfährst, werden sie endgültig gelöscht. Wenn du dich abmeldest, bleiben sie für diese Person erhalten.`,
+  sameNameQuestion: (count) =>
+    count === 1
+      ? 'Dein Konto wurde neu eingerichtet. In diesem Tab ist noch 1 Checkliste von vorher, die dem Core vielleicht fehlt. In dein Konto übernehmen oder endgültig löschen?'
+      : `Dein Konto wurde neu eingerichtet. In diesem Tab sind noch ${count} Checklisten von vorher, die dem Core vielleicht fehlen. In dein Konto übernehmen oder endgültig löschen?`,
+  takeOver: 'Übernehmen',
+  deleteAndContinue: 'Löschen und fortfahren',
+
+  checklistsLoading: 'Lade Checklisten …',
+  checklistsEmpty: 'Noch keine Checklisten.',
+  checklist: 'Checkliste',
+  checklistNew: 'Neue Checkliste',
+  checklistTitle: 'Titel',
+  checklistProgress: (checked, all) => `${checked} von ${all} abgehakt`,
+  checklistUnreadable: 'Diese Checkliste braucht eine neuere Version der Web App.',
+  checklistMissing: 'Diese Checkliste gibt es nicht mehr.',
+  checklistNoEntries: 'Noch keine Einträge.',
+  checklistChecked: 'Abgehakt',
+  checklistMore: 'Mehr',
+  checklistRename: 'Umbenennen',
+  checklistReorder: 'Reihenfolge ändern',
+  checklistReorderDone: 'Reihenfolge fertig',
+  checklistReset: 'Häkchen zurücksetzen',
+  checklistResetQuestion: 'Alle Häkchen dieser Checkliste entfernen?',
+  checklistResetConfirm: 'Zurücksetzen',
+  checklistResetDone: 'Alle Häkchen sind entfernt.',
+  checklistDelete: 'Checkliste löschen',
+  checklistDeleteQuestion: (title) => `„${title}“ auf allen deinen Geräten löschen?`,
+  checklistDeleteUnreadableQuestion: 'Diese Checkliste auf allen deinen Geräten löschen?',
+  checklistDeleteVersions: 'Alle noch offenen Fassungen werden mit gelöscht.',
+  entryNew: 'Neuer Eintrag',
+  entryAdd: 'Hinzufügen',
+  entriesAdded: (count) => (count === 1 ? '1 Eintrag hinzugefügt.' : `${count} Einträge hinzugefügt.`),
+  entryEdit: 'Eintrag bearbeiten',
+  entryText: 'Text',
+  entryEditNamed: (text) => `${text} bearbeiten`,
+  entryChecked: (text) => `Abgehakt: ${text}`,
+  entryUnchecked: (text) => `Nicht abgehakt: ${text}`,
+  entryDeleted: (text) => `Gelöscht: ${text}`,
+  entryMoveUp: (text) => `${text} nach oben`,
+  entryMoveDown: (text) => `${text} nach unten`,
+  entryMoved: (text, place, count) => `${text}: Platz ${place} von ${count}`,
+  textChangedMeanwhile: (current) =>
+    `Ein anderes Gerät hat das inzwischen in „${current}“ geändert. Speichere noch einmal, um es zu ersetzen.`,
+  textTooLarge: 'Die Checkliste würde zu groß.',
 
   signIn: 'Anmelden',
   signInText: 'Melde dich mit dem Passkey an, den du auch in der App nutzt.',
@@ -90,6 +167,8 @@ export const de: Texts = {
     'Die Antwort des Core ging verloren. Das Setup kann trotzdem abgeschlossen sein: Dann zeigt diese Seite die Anmeldung, und du meldest dich mit dem eben angelegten Passkey an. Sonst bitte erneut versuchen.',
   recoveryUnanswered:
     'Die Antwort des Core ging verloren. Der neue Passkey kann trotzdem schon gelten: Bitte mit ihm anmelden. Geht das nicht, auf dem Pi einen neuen Recovery Code ausgeben.',
+  changeRejected:
+    'Der Core hat eine Änderung nicht angenommen. Sie bleibt in diesem Tab, und die Web App sendet sie beim nächsten Abgleich erneut.',
   sessionEnded:
     'Deine Session gilt nicht mehr: auf einem anderen Gerät abgemeldet oder 24 Stunden nicht genutzt. Bitte erneut anmelden.',
   signOutNotConfirmed:

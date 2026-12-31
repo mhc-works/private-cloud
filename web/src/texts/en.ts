@@ -26,7 +26,83 @@ export const en = {
   areas: 'Areas',
   today: 'Today',
   checklists: 'Checklists',
-  checklistsNotHereYet: 'Your checklists are not in the browser yet. Until then, use them in the App on your phone.',
+
+  close: 'Close',
+  cancel: 'Cancel',
+  save: 'Save',
+  delete: 'Delete',
+
+  todayRecent: 'Edited last',
+  todayEmpty: 'Nothing here yet. Create your first checklist under “Checklists”.',
+  path: 'Path',
+
+  syncNow: 'Sync now',
+  syncRunning: 'Syncing …',
+  syncDone: 'Everything is synced',
+  syncOffline: 'No connection to the Core',
+  syncProblem: 'The sync does not work',
+  syncAutomatic: 'The Web App syncs by itself after each change and when there is a connection again.',
+  syncWaiting: (count: number) => (count === 1 ? '1 checklist is waiting for the sync.' : `${count} checklists are waiting for the sync.`),
+  itemSynced: 'Synced',
+  itemWaiting: 'Waiting for the sync',
+  itemConflict: 'Changed differently on two devices',
+
+  signOutQuestion: (count: number) =>
+    count === 1
+      ? '1 checklist has changes that the Core does not have yet. Signing out deletes them for good.'
+      : `${count} checklists have changes that the Core does not have yet. Signing out deletes them for good.`,
+  signOutAnyway: 'Delete and sign out',
+  unsentChangesKept: 'This tab still has changes that the Core does not have yet. Sign in to send them, and do not close the tab before.',
+
+  otherUser: 'Whose data is this?',
+  otherUserQuestion: (count: number) =>
+    count === 1
+      ? 'Somebody else used this tab before. The Core may lack 1 checklist of theirs. If you continue, it is deleted for good. If you sign out, it stays for that User.'
+      : `Somebody else used this tab before. The Core may lack ${count} checklists of theirs. If you continue, they are deleted for good. If you sign out, they stay for that User.`,
+  sameNameQuestion: (count: number) =>
+    count === 1
+      ? 'Your account was set up again. 1 checklist from before is still in this tab, and the Core may lack it. Take it over into your account, or delete it for good?'
+      : `Your account was set up again. ${count} checklists from before are still in this tab, and the Core may lack them. Take them over into your account, or delete them for good?`,
+  takeOver: 'Take over',
+  deleteAndContinue: 'Delete and continue',
+
+  checklistsLoading: 'Loading checklists …',
+  checklistsEmpty: 'No checklists yet.',
+  checklist: 'Checklist',
+  checklistNew: 'New checklist',
+  checklistTitle: 'Title',
+  checklistProgress: (checked: number, all: number) => `${checked} of ${all} checked`,
+  checklistUnreadable: 'This checklist needs a newer version of the Web App.',
+  checklistMissing: 'This checklist does not exist any more.',
+  checklistNoEntries: 'No entries yet.',
+  checklistChecked: 'Checked',
+  checklistMore: 'More',
+  checklistRename: 'Rename',
+  checklistReorder: 'Reorder',
+  checklistReorderDone: 'Done reordering',
+  checklistReset: 'Reset check marks',
+  checklistResetQuestion: 'Remove all check marks of this checklist?',
+  checklistResetConfirm: 'Reset',
+  checklistResetDone: 'All check marks are removed.',
+  checklistDelete: 'Delete checklist',
+  checklistDeleteQuestion: (title: string) => `Delete “${title}” on all your devices?`,
+  checklistDeleteUnreadableQuestion: 'Delete this checklist on all your devices?',
+  checklistDeleteVersions: 'All versions still to be decided on are deleted too.',
+  entryNew: 'New entry',
+  entryAdd: 'Add',
+  entriesAdded: (count: number) => (count === 1 ? '1 entry added.' : `${count} entries added.`),
+  entryEdit: 'Edit entry',
+  entryText: 'Text',
+  entryEditNamed: (text: string) => `Edit ${text}`,
+  entryChecked: (text: string) => `Checked: ${text}`,
+  entryUnchecked: (text: string) => `Not checked: ${text}`,
+  entryDeleted: (text: string) => `Deleted: ${text}`,
+  entryMoveUp: (text: string) => `Move ${text} up`,
+  entryMoveDown: (text: string) => `Move ${text} down`,
+  entryMoved: (text: string, place: number, count: number) => `${text}: place ${place} of ${count}`,
+  textChangedMeanwhile: (current: string) =>
+    `Another device changed this to “${current}” in the meantime. Save again to replace it.`,
+  textTooLarge: 'The checklist would become too large.',
 
   signIn: 'Sign in',
   signInText: 'Sign in with the passkey that you also use in the App.',
@@ -92,6 +168,7 @@ export const en = {
     'The answer of the Core got lost. The Setup may be complete nevertheless: then this page shows the sign-in, and you sign in with the passkey you just created. Otherwise please try again.',
   recoveryUnanswered:
     'The answer of the Core got lost. The new passkey may be valid nevertheless: please sign in with it. If that does not work, get a new Recovery Code on the Pi.',
+  changeRejected: 'The Core did not accept a change. It stays in this tab, and the Web App sends it again with the next sync.',
   sessionEnded:
     'Your Session is no longer valid: signed out on another device, or not used for 24 hours. Please sign in again.',
   signOutNotConfirmed:

@@ -23,6 +23,8 @@ html {
     outlined-container-height: var(--touch-target),
     text-container-height: var(--touch-target),
   ));
+  @include mat.icon-button-overrides((state-layer-size: var(--touch-target)));
+  @include mat.menu-overrides((container-color: var(--mat-sys-background), container-shape: 8px));
   --touch-target: 48px;
   background: var(--mat-sys-background);
   color: var(--mat-sys-on-background);
@@ -66,4 +68,29 @@ form {
 mat-form-field {
   margin-block-end: 16px;
   width: 100%;
+}
+
+// A heading with icons and buttons at its edge
+.heading {
+  align-items: center;
+  display: flex;
+  gap: 8px;
+  margin-block-end: 16px;
+
+  > :first-child {
+    flex: 1;
+    margin: 0;
+    min-width: 0;
+  }
+}
+
+// Only for a screen reader
+.visually-hidden {
+  clip-path: inset(50%);
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  position: absolute;
+  white-space: nowrap;
+  width: 1px;
 }

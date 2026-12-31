@@ -4,13 +4,15 @@ import { MatButton } from '@angular/material/button';
 import { ErrorCode, type DeviceSession, type User } from '../api/generated/index.ts';
 import type { Failure } from '../logic/failure.ts';
 import { failureText, texts, timeText } from '../texts/texts.ts';
+import { Confirmation } from './dialog.ts';
+import { Items } from './items.ts';
 import { PageTitle } from './page-title.ts';
 import { Session } from './session.ts';
 
 /** Who is signed in, on which devices, and the sign-out. */
 @Component({
   selector: 'app-account',
-  imports: [MatButton, PageTitle],
+  imports: [Confirmation, MatButton, PageTitle],
   template: `
     <h1 [appPageTitle]="texts.account">{{ user()?.name ?? texts.account }}</h1>
     @if (failure(); as failure) {
@@ -39,7 +41,12 @@ import { Session } from './session.ts';
         }
       </ul>
     }
-    <button matButton (click)="session.signOut()">{{ texts.signOut }}</button>
+    <!-- Signing out deletes the Items from this tab. -->
+    <button matButton (click)="items.waitingCount() > 0 ? isAsking.set(true) : items.signOut()">{{ texts.signOut }}</button>
+    @if (isAsking()) {
+      <app-confirmation [heading]="texts.signOut" [question]="texts.signOutQuestion(items.waitingCount())"
+        [confirmation]="texts.signOutAnyway" (closed)="isAsking.set(false)" (confirmed)="items.signOut()" />
+    }
   `,
   styles: `
     ul { list-style: none; margin: 0 0 16px; padding: 0; }
@@ -52,7 +59,9 @@ export class Account {
   protected readonly texts = texts;
   protected readonly failureText = failureText;
   protected readonly timeText = timeText;
-  protected readonly session = inject(Session);
+  private readonly session = inject(Session);
+  protected readonly items = inject(Items);
+  protected readonly isAsking = signal(false);
   protected readonly user = signal<User | undefined>(undefined);
   protected readonly devices = signal<DeviceSession[] | undefined>(undefined);
   protected readonly failure = signal<Failure | undefined>(undefined);

@@ -1,0 +1,104 @@
+<nav [attr.aria-label]="texts.path">
+  <a matButton routerLink="/checklists">{{ texts.checklists }}</a>
+  <span aria-hidden="true">›</span>
+  <span class="current" aria-current="page">{{ checklist()?.title ?? texts.checklist }}</span>
+</nav>
+<div class="heading">
+  <h1 [appPageTitle]="texts.checklist">{{ checklist()?.title ?? texts.checklist }}</h1>
+  @if (checklist(); as checklist) {
+    <app-item-state-icon [isWaiting]="checklist.isWaiting" [hasConflict]="hasOpenTitle()" />
+    @if (isReordering()) {
+      <button matButton="filled" class="more" (click)="setReordering(false)">{{ texts.checklistReorderDone }}</button>
+    } @else {
+      <button matButton="outlined" class="more" [matMenuTriggerFor]="menu">{{ texts.checklistMore }}</button>
+    }
+  }
+</div>
+<mat-menu #menu>
+  @if (checklist()?.isReadable) {
+    <button mat-menu-item (click)="dialog.set('rename')">{{ texts.checklistRename }}</button>
+    <button mat-menu-item (click)="setReordering(true)">{{ texts.checklistReorder }}</button>
+    <button mat-menu-item (click)="dialog.set('reset')">{{ texts.checklistReset }}</button>
+  }
+  <button mat-menu-item (click)="dialog.set('delete')">{{ texts.checklistDelete }}</button>
+</mat-menu>
+
+@if (checklist(); as checklist) {
+  @if (!checklist.isReadable) {
+    <p>{{ texts.checklistUnreadable }}</p>
+  } @else {
+    @if (entries().length === 0) {
+      <p>{{ texts.checklistNoEntries }}</p>
+    }
+    <div>
+      <ul role="list" class="open">
+        @for (entry of isReordering() ? entries() : openEntries(); track entry.id) {
+          <ng-container [ngTemplateOutlet]="row" [ngTemplateOutletContext]="{ $implicit: entry }" />
+        }
+      </ul>
+      @if (!isReordering()) {
+        <app-new-entry [checklistId]="id()" (added)="added($event)" />
+      }
+    </div>
+    @if (!isReordering() && checkedEntries().length > 0) {
+      <h2>{{ texts.checklistChecked }}</h2>
+      <ul role="list">
+        @for (entry of checkedEntries(); track entry.id) {
+          <ng-container [ngTemplateOutlet]="row" [ngTemplateOutletContext]="{ $implicit: entry }" />
+        }
+      </ul>
+    }
+  }
+} @else if (items.areLoaded()) {
+  <p>{{ texts.checklistMissing }}</p>
+} @else {
+  <app-items-loading />
+}
+<p class="visually-hidden" role="status">{{ announcement() }}</p>
+
+<ng-template #row let-entry>
+  <li [attr.data-entry]="entry.id" [class.checked]="entry.isChecked">
+    <label>
+      <input #box type="checkbox" [checked]="entry.isChecked" (change)="setChecked(entry, box.checked)" />
+      <span>{{ entry.text }}</span>
+    </label>
+    @if (isReordering()) {
+      <button matIconButton class="up" [attr.aria-label]="texts.entryMoveUp(entry.text)" [disabled]="entry === entries()[0]"
+        disabledInteractive (click)="move(entry, -1)">
+        <app-icon name="moveUp" />
+      </button>
+      <button matIconButton class="down" [attr.aria-label]="texts.entryMoveDown(entry.text)"
+        [disabled]="entry === entries()[entries().length - 1]" disabledInteractive (click)="move(entry, 1)">
+        <app-icon name="moveDown" />
+      </button>
+    } @else if (hasConflict(entry)) {
+      <!-- Until the User decided, nobody can edit or delete it. -->
+      <app-item-state-icon [hasConflict]="true" />
+    } @else {
+      <button matIconButton [attr.aria-label]="texts.entryEditNamed(entry.text)" (click)="edit(entry)">
+        <app-icon name="edit" />
+      </button>
+    }
+  </li>
+</ng-template>
+
+@if (checklist(); as checklist) {
+  @switch (dialog()) {
+    @case ('rename') {
+      <app-text-dialog [heading]="texts.checklistRename" [label]="texts.checklistTitle" [current]="checklist.title"
+        [draftKey]="id() + ' title'" [save]="rename" (closed)="closeDialog()" />
+    }
+    @case ('entry') {
+      <app-text-dialog [heading]="texts.entryEdit" [label]="texts.entryText" [current]="editedText()"
+        [draftKey]="id() + ' ' + editedEntryId()" [save]="changeText" [canDelete]="true" (closed)="closeDialog()" (deleted)="deleteEntry()" />
+    }
+    @case ('reset') {
+      <app-confirmation [heading]="texts.checklistReset" [question]="texts.checklistResetQuestion"
+        [confirmation]="texts.checklistResetConfirm" (closed)="closeDialog()" (confirmed)="resetChecks()" />
+    }
+    @case ('delete') {
+      <app-confirmation [heading]="texts.checklistDelete" [question]="deleteQuestion()" [confirmation]="texts.delete"
+        (closed)="closeDialog()" (confirmed)="delete()" />
+    }
+  }
+}

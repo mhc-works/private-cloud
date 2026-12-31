@@ -13,6 +13,9 @@ export const texts = translations.find(({ language }) => language === languageOf
 
 const timeFormat = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' });
 
+/** The order of the alphabet, for lists. */
+export const compareTexts = new Intl.Collator(locale).compare;
+
 /** Date and time as on the clock of this device. */
 export function timeText(time: string): string {
   return timeFormat.format(new Date(time));
@@ -42,6 +45,7 @@ export function failureText(failure: Failure): string {
     case 'recoveryUnanswered':
     case 'sessionEnded':
     case 'signOutNotConfirmed':
+    case 'changeRejected':
       return texts[failure.kind];
   }
 }

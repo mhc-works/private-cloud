@@ -1,0 +1,97 @@
+:host {
+  --mat-button-text-horizontal-padding: 8px;
+  display: block;
+  max-width: 800px;
+  min-width: 0;
+}
+
+nav {
+  align-items: center;
+  display: flex;
+  gap: 4px;
+  margin-inline-start: -8px;
+
+  a {
+    flex: none;
+  }
+
+  .current {
+    overflow: hidden;
+    padding-inline-start: 8px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+.more {
+  flex: none;
+}
+
+ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+h2 {
+  font: var(--mat-sys-title-small);
+  margin-block: 24px 8px;
+}
+
+li {
+  align-items: center;
+  display: flex;
+  // Above the field for the next entry
+  scroll-margin-block-end: calc(var(--bar-height) + 96px);
+}
+
+label {
+  align-items: center;
+  cursor: pointer;
+  display: flex;
+  flex: 1;
+  gap: 12px;
+  min-height: var(--touch-target);
+  min-width: 0;
+
+  span {
+    padding-block: 8px;
+    white-space: pre-wrap;
+  }
+}
+
+input {
+  accent-color: var(--mat-sys-primary);
+  flex: none;
+  height: 20px;
+  margin: 0 0 0 4px;
+  width: 20px;
+
+  &:focus-visible {
+    outline: 2px solid var(--mat-sys-primary);
+    outline-offset: 2px;
+  }
+}
+
+// Muted, but with the contrast of WCAG AA (4.5:1) in light and dark
+.checked {
+  --muted: color-mix(in srgb, var(--mat-sys-on-background) 65%, var(--mat-sys-background));
+
+  span {
+    color: var(--muted);
+    text-decoration: line-through;
+  }
+
+  input {
+    accent-color: var(--muted);
+  }
+}
+
+app-new-entry {
+  background: var(--mat-sys-background);
+  bottom: var(--bar-height);
+  display: block;
+  padding-block: 8px;
+  position: sticky;
+  z-index: 1;
+}

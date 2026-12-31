@@ -10,7 +10,8 @@ import { signIn } from '../logic/sign-in.ts';
 @Injectable({ providedIn: 'root' })
 export class Session {
   private readonly application = inject(ApplicationRef);
-  private readonly token = signal<string | undefined>(undefined);
+  private readonly currentToken = signal<string | undefined>(undefined);
+  readonly token = this.currentToken.asReadonly();
   readonly isActive = computed(() => this.token() !== undefined);
   /** A sign-in, Setup or recovery is running. */
   readonly isStarting = signal(false);
@@ -43,12 +44,14 @@ export class Session {
     this.isStarting.set(false);
     if (!answer.ok) return this.failure.set(answer.failure);
     this.hasUser.set(true);
-    this.token.set(answer.value);
+    this.currentToken.set(answer.value);
   }
 
-  /** Every request with the Session goes through here: if the Core no longer knows the Session, the browser forgets it. */
-  async request<T>(call: (api: DefaultApi) => Promise<T>): Promise<CoreAnswer<T>> {
-    const token = this.token();
+  /**
+   * Every request with the Session goes through here: if the Core no longer knows the Session, the browser forgets it. With
+   * its own `token` a Sync never goes on in the Session of another User.
+   */
+  async request<T>(call: (api: DefaultApi) => Promise<T>, token = this.token()): Promise<CoreAnswer<T>> {
     if (token === undefined) return failed({ kind: 'sessionEnded' });
     const answer = await askCore(call, token);
     if (!answer.ok && answer.failure.kind === 'sessionEnded' && this.token() === token) this.forget(answer.failure);
@@ -66,7 +69,7 @@ export class Session {
   }
 
   private forget(reason?: Failure): void {
-    this.token.set(undefined);
+    this.currentToken.set(undefined);
     this.failure.set(reason);
   }
 

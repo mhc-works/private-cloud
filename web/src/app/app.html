@@ -9,13 +9,24 @@
 @if (session.isActive()) {
   <nav [attr.aria-label]="texts.areas">
     @for (area of areas; track area.address) {
-      <a [routerLink]="area.address" routerLinkActive="current" ariaCurrentWhenActive="page">
+      <a [routerLink]="addressOf(area)" routerLinkActive="current" ariaCurrentWhenActive="page">
         <app-icon [name]="area.icon" />
         {{ area.name }}
       </a>
     }
   </nav>
-  <main><router-outlet /></main>
+  <main>
+    @if (items.otherUser(); as question) {
+      <app-other-user [question]="question" />
+    } @else {
+      <router-outlet />
+    }
+  </main>
 } @else {
-  <main><app-entry /></main>
+  <main>
+    @if (items.waitingCount() > 0) {
+      <p>{{ texts.unsentChangesKept }}</p>
+    }
+    <app-entry />
+  </main>
 }

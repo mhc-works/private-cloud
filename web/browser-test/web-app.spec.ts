@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { expect, test as base, type BrowserContext, type Page, type PlaywrightWorkerArgs, type TestInfo } from '@playwright/test';
 
 import { createAndroidPasskey } from './android-passkey.ts';
+import { testChecklists } from './checklists.ts';
 
 const USER = 'Ada Lovelace';
 const PHONE = 'Phone of Ada';
@@ -114,9 +115,9 @@ async function signIn(page: Page, address = 'account'): Promise<void> {
 
 async function pressSignIn(page: Page): Promise<void> {
   await expect(async () => {
-    const button = page.getByRole('button', { name: 'Sign in with passkey' });
+    const button = page.getByRole('button', { name: /^(Sign in with passkey|Mit Passkey anmelden)$/ });
     if (await button.isVisible()) await button.click();
-    await expect(page.getByRole('link', { name: 'Account' })).toBeVisible({ timeout: 2_000 });
+    await expect(page.getByRole('link', { name: /^(Account|Konto)$/ })).toBeVisible({ timeout: 2_000 });
   }).toPass();
 }
 
@@ -394,13 +395,15 @@ async function expectUsable(page: Page): Promise<void> {
     };
     const found: string[] = [];
     if (document.documentElement.scrollWidth > innerWidth) found.push('the page is wider than the window');
-    for (const element of document.querySelectorAll('a, button')) {
+    for (const element of document.querySelectorAll('a, button, label:has(input)')) {
+      if (!element.checkVisibility()) continue;
       const { width, height } = element.getBoundingClientRect();
       if (width < 48 || height < 48) found.push(`${element.textContent.trim()}: ${width} x ${height} px`);
     }
     for (const element of document.querySelectorAll('body *')) {
       const isText = [...element.childNodes].some((node) => node.nodeType === Node.TEXT_NODE && node.textContent!.trim());
-      if (!isText || !element.checkVisibility()) continue;
+      // WCAG has no rule for the contrast of what is disabled.
+      if (!isText || !element.checkVisibility() || element.closest(':disabled, [aria-disabled="true"]')) continue;
       const [darker, lighter] = [luminance(getComputedStyle(element).color), luminance(backgroundOf(element))].sort((a, b) => a - b);
       const contrast = (lighter! + 0.05) / (darker! + 0.05);
       if (contrast < 4.5) found.push(`${element.textContent!.trim()}: contrast ${contrast.toFixed(1)}`);
@@ -445,6 +448,19 @@ test.describe('in German', () => {
     await page.getByRole('button', { name: 'Mit Passkey anmelden' }).click();
     await expect(page.getByRole('alert')).toHaveText('Der Core ist nicht bereit: Seine Datenbank antwortet nicht.');
   });
+});
+
+testChecklists({
+  test,
+  widths: WIDTHS,
+  nothingStored: NOTHING,
+  signIn,
+  pressSignIn,
+  askAsPhone: (page, method, path, body) => askCore(page, method, path, body, phoneToken),
+  expectUsable,
+  storedData,
+  openProfile,
+  expectNoTrace,
 });
 
 test.describe('recovery', () => {
