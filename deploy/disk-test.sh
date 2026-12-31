@@ -421,6 +421,12 @@ expect "Trial Restore" "$(sql "SELECT last_trial_success_at IS NOT NULL FROM cor
 sql "UPDATE core.backup_settings SET keep_days = 11"
 restored=$(printf '1\n%s\n\n' "$password" | "${compose[@]}" run --rm -T core_restore 2>&1) || fail "the restore fails: $restored"
 expect "restored value" "$(sql "SELECT keep_days FROM core.backup_settings")" 9
+# The Pi does not see the open files of the container, but it cannot unmount the disk below them.
+in_backup "exec 3> $BACKUP_MOUNT_POINT/own && sleep $((4 * IDLE_SECONDS)) && echo written >&3 && rm $BACKUP_MOUNT_POINT/own" > "$work_directory/open_file" &
+open_file=$!
+sleep $((3 * IDLE_SECONDS))
+expect "disk below an open file of the container" "$(mounted_source)" "$(own_device first) /private-cloud"
+wait "$open_file" || fail "the container cannot use its open file: $(cat "$work_directory/open_file")"
 # The service looks for work every five seconds. That must not keep the disk mounted.
 expect_unmounted
 
