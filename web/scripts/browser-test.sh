@@ -20,6 +20,8 @@ cat > "$certificate/nginx.conf" <<NGINX
 events {}
 http {
   access_log off;
+  # The test names another client to be outside the home network.
+  map \$http_x_test_client \$client { default \$http_x_test_client; "" $home_client; }
   server {
     listen 443 ssl;
     ssl_certificate /tls/certificate;
@@ -27,7 +29,7 @@ http {
     location / {
       proxy_pass http://core_nginx;
       proxy_set_header Host \$host;
-      proxy_set_header X-Real-IP $home_client;
+      proxy_set_header X-Real-IP \$client;
       proxy_set_header X-Forwarded-Proto https;
     }
   }
@@ -38,6 +40,11 @@ docker exec "$run-proxy" nginx -c /tls/nginx.conf || fail "the proxy does not st
 
 setup_code=$(issue_code setup-code) || fail "setup-code fails"
 export SETUP_CODE="${setup_code%%$'\n'*}"
+# The tests issue the Recovery Codes as the Admin does on the Pi.
+export ISSUE_CODE="$work_directory/issue-code"
+printf '#!/usr/bin/env bash\ncd %q && exec %s run --rm -T core_migrate "$@" 2>/dev/null\n' "$PWD" "${compose[*]@Q}" > "$ISSUE_CODE"
+chmod +x "$ISSUE_CODE"
+export OUTSIDE_CLIENT="$outside_client"
 export ANDROID_FINGERPRINT="$fingerprint" DOMAIN="$domain"
 PROXY_ADDRESS=$(sed -n 's/^CORE_PROXY_ADDRESS=//p' "$environment_file")
 CERTIFICATE_KEY_HASH=$(openssl x509 -in "$certificate/certificate" -pubkey -noout | openssl pkey -pubin -outform der \

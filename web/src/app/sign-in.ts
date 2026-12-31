@@ -3,34 +3,46 @@ import { MatButton } from '@angular/material/button';
 
 import { failureText, texts } from '../texts/texts.ts';
 import { PageTitle } from './page-title.ts';
+import { Recovery } from './recovery.ts';
 import { Session } from './session.ts';
 
+/** Sign-in with an existing passkey, or with a Recovery Code if the passkey is lost. */
 @Component({
   selector: 'app-sign-in',
-  imports: [MatButton, PageTitle],
+  imports: [MatButton, PageTitle, Recovery],
   template: `
     <h1 [appPageTitle]="texts.signIn">{{ texts.signIn }}</h1>
-    @if (session.failure(); as failure) {
+    @if (!isRecovering() && session.failure(); as failure) {
       <p class="failure" role="alert">{{ failureText(failure) }}</p>
     }
     <p>{{ texts.signInText }}</p>
-    <button matButton="filled" [disabled]="isRunning()" disabledInteractive (click)="signIn()">
-      {{ isRunning() ? texts.signInRunning : texts.signInStart }}
+    <button matButton="filled" [disabled]="session.isStarting()" disabledInteractive (click)="signIn()">
+      {{ session.isStarting() && !isRecovering() ? texts.signInRunning : texts.signInStart }}
     </button>
     <p>{{ texts.signInForeignComputer }}</p>
     <p>{{ texts.signInTabOnly }}</p>
+    @if (isRecovering()) {
+      <app-recovery />
+    } @else {
+      <button matButton [disabled]="session.isStarting()" disabledInteractive (click)="openRecovery()">{{ texts.recoveryOpen }}</button>
+    }
   `,
 })
 export class SignIn {
   protected readonly texts = texts;
   protected readonly failureText = failureText;
   protected readonly session = inject(Session);
-  protected readonly isRunning = signal(false);
+  protected readonly isRecovering = signal(false);
 
-  protected async signIn(): Promise<void> {
-    if (this.isRunning()) return;
-    this.isRunning.set(true);
-    await this.session.signIn();
-    this.isRunning.set(false);
+  protected signIn(): void {
+    if (this.session.isStarting()) return;
+    this.isRecovering.set(false);
+    void this.session.signIn();
+  }
+
+  protected openRecovery(): void {
+    if (this.session.isStarting()) return;
+    this.session.failure.set(undefined);
+    this.isRecovering.set(true);
   }
 }

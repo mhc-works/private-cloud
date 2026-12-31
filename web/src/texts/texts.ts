@@ -32,8 +32,14 @@ export function failureText(failure: Failure): string {
     case 'timedOut':
     case 'unexpectedAnswer':
     case 'noPasskeyUsed':
+    case 'noPasskeyCreated':
     case 'passkeysNotSupported':
     case 'passkeyProblem':
+    case 'nameInvalid':
+    case 'codeMissing':
+    case 'homeNetworkOnly':
+    case 'setupUnanswered':
+    case 'recoveryUnanswered':
     case 'sessionEnded':
     case 'signOutNotConfirmed':
       return texts[failure.kind];

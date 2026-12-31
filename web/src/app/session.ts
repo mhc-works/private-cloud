@@ -3,6 +3,7 @@ import { ApplicationRef, Injectable, computed, inject, signal } from '@angular/c
 import type { DefaultApi } from '../api/generated/index.ts';
 import { askCore, failed, type CoreAnswer } from '../logic/core-connection.ts';
 import type { Failure } from '../logic/failure.ts';
+import { recover, setUp } from '../logic/registration.ts';
 import { signIn } from '../logic/sign-in.ts';
 
 /** The Session of this tab. The token is only in memory, so it is gone with the tab. */
@@ -11,6 +12,10 @@ export class Session {
   private readonly application = inject(ApplicationRef);
   private readonly token = signal<string | undefined>(undefined);
   readonly isActive = computed(() => this.token() !== undefined);
+  /** A sign-in, Setup or recovery is running. */
+  readonly isStarting = signal(false);
+  /** The Core has a User, so the Setup is over. */
+  readonly hasUser = signal(false);
   /** Why there is no Session, if the User should know. */
   readonly failure = signal<Failure | undefined>(undefined);
 
@@ -18,11 +23,27 @@ export class Session {
     addEventListener('pagehide', () => this.leavePage());
   }
 
-  async signIn(): Promise<void> {
+  signIn(): Promise<void> {
+    return this.start(signIn);
+  }
+
+  setUp(name: string, code: string): Promise<void> {
+    return this.start(() => setUp(name, code));
+  }
+
+  recover(code: string): Promise<void> {
+    return this.start(() => recover(code));
+  }
+
+  private async start(getToken: () => Promise<CoreAnswer<string>>): Promise<void> {
+    if (this.isStarting()) return;
+    this.isStarting.set(true);
     this.failure.set(undefined);
-    const answer = await signIn();
-    if (answer.ok) this.token.set(answer.value);
-    else this.failure.set(answer.failure);
+    const answer = await getToken();
+    this.isStarting.set(false);
+    if (!answer.ok) return this.failure.set(answer.failure);
+    this.hasUser.set(true);
+    this.token.set(answer.value);
   }
 
   /** Every request with the Session goes through here: if the Core no longer knows the Session, the browser forgets it. */

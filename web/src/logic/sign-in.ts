@@ -6,29 +6,31 @@ import type { Failure } from './failure.ts';
 export async function signIn(): Promise<CoreAnswer<string>> {
   const begun = await askCore((api) => api.beginSignIn());
   if (!begun.ok) return begun;
-  const passkey = await askForPasskey(begun.value.options);
+  const passkey = await askForPasskey(() => {
+    const publicKey = PublicKeyCredential.parseRequestOptionsFromJSON(JSON.parse(begun.value.options));
+    return navigator.credentials.get({ publicKey });
+  });
   if (!passkey.ok) return passkey;
   const session = await askCore((api) =>
     api.completeSignIn({
-      completeSignInRequest: {
-        ceremony: begun.value.ceremony,
-        answer: passkey.value,
-        device_name: deviceName(navigator.userAgent),
-        is_persistent: false, // the token lives only in this tab
-      },
+      completeSignInRequest: { ceremony: begun.value.ceremony, answer: passkey.value, ...sessionOfThisTab() },
     }),
   );
   return session.ok ? { ok: true, value: session.value.token } : session;
 }
 
-/** The browser checks that the options belong to the domain of this page. */
-async function askForPasskey(options: string): Promise<CoreAnswer<string>> {
+/** Device name and kind of the new Session. */
+export function sessionOfThisTab() {
+  return { device_name: deviceName(navigator.userAgent), is_persistent: false }; // the token lives only in this tab
+}
+
+/** The browser checks that the options in `ask` belong to the domain of this page. */
+export async function askForPasskey(ask: () => Promise<Credential | null>): Promise<CoreAnswer<string>> {
   if (!('PublicKeyCredential' in window && 'parseRequestOptionsFromJSON' in PublicKeyCredential)) {
     return failed({ kind: 'passkeysNotSupported' });
   }
   try {
-    const publicKey = PublicKeyCredential.parseRequestOptionsFromJSON(JSON.parse(options));
-    return { ok: true, value: JSON.stringify(await navigator.credentials.get({ publicKey })) };
+    return { ok: true, value: JSON.stringify(await ask()) };
   } catch (error) {
     return failed(passkeyFailure(error));
   }

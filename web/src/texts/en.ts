@@ -36,6 +36,31 @@ export const en = {
   signInStart: 'Sign in with passkey',
   signInRunning: 'Signing in …',
 
+  coreChecking: 'Checking the Core …',
+  coreNotReady: 'The Core is not ready',
+
+  setup: 'Setup',
+  setupText:
+    'This Core has no User yet. The first User becomes Admin and signs in with a passkey; there is no password. The Setup works only in the home network.',
+  setupName: 'Username',
+  setupNameHelp: 'You need it only to recover a lost passkey.',
+  setupCode: 'Setup Code',
+  setupStart: 'Create passkey',
+  setupRunning: 'Setup is running …',
+
+  recoveryOpen: 'Lost your passkey?',
+  recovery: 'Replace the passkey',
+  recoveryText:
+    'The Admin gets the Recovery Code on the Pi. With it you create a new passkey here. All previous passkeys and all Sessions on other devices end. This works only in the home network.',
+  recoveryCode: 'Recovery Code',
+  recoveryCodeName: 'name',
+  recoveryStart: 'Create new passkey',
+  recoveryRunning: 'Replacing the passkey …',
+
+  codeCommand: 'On the Pi:',
+  passkeyStorage:
+    'Save the passkey in your password manager or on your phone. If it is only on this computer, it does not work in the App, and it is lost with the computer.',
+
   account: 'Account',
   accountLoading: 'Loading devices …',
   devices: 'Your devices',
@@ -55,8 +80,18 @@ export const en = {
   timedOut: 'The Core does not answer in time. Please check the connection.',
   unexpectedAnswer: 'Something unexpected answered instead of the Core. Please try again later.',
   noPasskeyUsed: 'No passkey was used: the dialog was closed, it took too long, or there is no passkey for this Core here.',
+  noPasskeyCreated:
+    'No passkey was created: the dialog was closed, it took too long, or the device has no screen lock. Please try again.',
   passkeysNotSupported: 'This browser is too old for the sign-in. Please update it.',
   passkeyProblem: 'The browser could not use a passkey. Please try again.',
+  nameInvalid: 'Please enter a name with at most 64 characters.',
+  codeMissing: 'Please enter the code from the Pi.',
+  homeNetworkOnly:
+    'This works only in the home network, so that nobody outside gets access. Please connect this device to the Wi-Fi at home and try again. If it is already connected, the domain does not lead it directly to the Pi: turn off “secure DNS” in the browser and a VPN. If that does not help, the Admin finds the settings for the DNS at home in deploy/README.md, under “Setup”.',
+  setupUnanswered:
+    'The answer of the Core got lost. The Setup may be complete nevertheless: then this page shows the sign-in, and you sign in with the passkey you just created. Otherwise please try again.',
+  recoveryUnanswered:
+    'The answer of the Core got lost. The new passkey may be valid nevertheless: please sign in with it. If that does not work, get a new Recovery Code on the Pi.',
   sessionEnded:
     'Your Session is no longer valid: signed out on another device, or not used for 24 hours. Please sign in again.',
   signOutNotConfirmed:
