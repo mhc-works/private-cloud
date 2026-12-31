@@ -273,7 +273,7 @@ The service `core_backup` backs up the whole database, encrypted with restic (AD
 
 **Keep the password of the Backup and the access to the provider in the password manager.** The Superapp shows the password only once. Without it nobody can read the Backups, and there is no way to reset it.
 
-The page "Backup" in the Android App turns it on: Today › Account › Backup, only for the Admin. It creates the password, takes the targets and shows the state of each one. Every change needs the passkey. Prepare the targets first:
+The page "Backup" in the Android App turns it on: Today › Account › Backup, only for the Admin. It creates the password, takes the targets and shows the state of each one. It opens only with biometrics or the screen lock of the device, so the device needs a screen lock. Prepare the targets first:
 
 ### USB disk
 

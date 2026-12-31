@@ -56,14 +56,13 @@ fn example_body(contract: &Value, operation: &Value, code: &str) -> Value {
         return Value::Null;
     };
     let schema = contract.pointer(reference.trim_start_matches('#')).unwrap();
-    let fields = schema["required"].as_array().unwrap().iter();
+    let fields = schema["required"].as_array().into_iter().flatten();
     Value::Object(Map::from_iter(fields.map(|field| {
         let field = field.as_str().unwrap();
         let value = match field {
             "name" => "Ada".into(),
             "code" => code.into(),
             "revisions" => json!([]),
-            "confirmation" => json!({"ceremony": "unknown", "answer": "{}"}),
             "password_id" => json!("00000000-0000-0000-0000-000000000000"),
             "provider" => backup::provider(json!({})),
             "settings" => backup::settings(json!({})),

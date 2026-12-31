@@ -22,7 +22,6 @@ import mhc.privatecloud.api.models.ChangeBackupSettingsRequest
 import mhc.privatecloud.api.models.ConfirmBackupPasswordRequest
 import mhc.privatecloud.api.models.CreateBackupPasswordRequest
 import mhc.privatecloud.api.models.ErrorCode
-import mhc.privatecloud.api.models.PasskeyConfirmation
 import mhc.privatecloud.api.models.ProviderCheckState
 import java.time.ZoneId
 import java.util.UUID
@@ -80,11 +79,11 @@ private val Backup.canChangeByItself get() = settings.enabled || isRunning || pr
 
 /**
  * The Backup of the Core for the Admin (ADR 0018). One object belongs to one visit of the page: it holds the new password
- * only in memory. Each change asks for the passkey. The actions return whether they worked.
+ * only in memory. The page asks the device who is there before it
+ * makes one ([PageLock]). The actions return whether they worked.
  */
 class BackupControl(
     private val core: CoreConnection,
-    private val passkeys: Passkeys,
     private val sessions: SessionStore,
     /** The Backup starts at a time of the Admin, not of the Pi. */
     private val timeZone: () -> ZoneId = ZoneId::systemDefault,
@@ -152,7 +151,7 @@ class BackupControl(
             val latest = request { it.getBackup() }
             if (latest !is AccountResult.Ok) return@act latest
             if (latest.value.settings != seen) return@act AccountResult.Failed(Failure.BackupChangedMeanwhile)
-            val result = confirmed { api, confirmation -> api.changeBackupSettings(ChangeBackupSettingsRequest(confirmation, settings)) }
+            val result = request { it.changeBackupSettings(ChangeBackupSettingsRequest(settings)) }
             // The page offers only values that the Core takes. The name of the time zone comes from the device.
             if (result == INVALID_INPUT) AccountResult.Failed(Failure.UnknownTimeZone(settings.timeZone)) else result
         }
@@ -161,7 +160,7 @@ class BackupControl(
     // --- Password ---
 
     suspend fun createPassword(): Boolean = act {
-        val result = confirmed { api, confirmation -> api.createBackupPassword(CreateBackupPasswordRequest(confirmation)) }
+        val result = request { it.createBackupPassword(CreateBackupPasswordRequest()) }
         if (result is AccountResult.Ok) {
             mutableView.update {
                 val isFirst = it.backup?.password == BackupPasswordState.MISSING
@@ -175,8 +174,7 @@ class BackupControl(
     suspend fun confirmPassword(): Boolean {
         val password = view.value.newPassword ?: return false
         return act {
-            val result =
-                confirmed { api, confirmation -> api.confirmBackupPassword(ConfirmBackupPasswordRequest(confirmation, password.id)) }
+            val result = request { it.confirmBackupPassword(ConfirmBackupPasswordRequest(password.id)) }
             // The answer to an earlier attempt can be lost although the Core took the password.
             if (result == NOT_READY && password.isFirst) {
                 val latest = request { it.getBackup() }
@@ -200,42 +198,27 @@ class BackupControl(
     // --- Provider and runs ---
 
     suspend fun changeProvider(form: ProviderForm): Boolean = act {
-        confirmed { api, confirmation ->
-            api.changeBackupProvider(ChangeBackupProviderRequest(confirmation, form.provider, form.secretAccessKey))
-        }
+        request { it.changeBackupProvider(ChangeBackupProviderRequest(form.provider, form.secretAccessKey)) }
     }
 
     suspend fun checkProvider(): Boolean = act { request { it.checkBackupProvider() } }
 
     suspend fun backUpNow(): Boolean = act { request { it.runBackup() } }
 
-    /** One action of the Admin; `null` if they cancelled it. Afterwards the page shows what the Core really has. */
-    private suspend fun act(action: suspend () -> AccountResult<*>?): Boolean {
+    /** One action of the Admin. Afterwards the page shows what the Core really has. */
+    private suspend fun act(action: suspend () -> AccountResult<*>): Boolean {
         if (mutableView.getAndUpdate { it.copy(isBusy = true) }.isBusy) return false
         try {
             return oneAtATime.withLock {
                 mutableView.update { it.copy(failure = null) }
                 val result = action()
                 if (result is AccountResult.Failed) mutableView.update { it.copy(failure = result.failure) }
-                if (result != null) reload()
+                reload()
                 result is AccountResult.Ok
             }
         } finally {
             mutableView.update { it.copy(isBusy = false) }
         }
-    }
-
-    /** A change that the Admin confirms with the passkey; `null` if they cancelled. */
-    private suspend fun <T> confirmed(change: (DefaultApi, PasskeyConfirmation) -> T): AccountResult<T>? {
-        val ceremony = when (val begin = request { it.beginConfirmation() }) {
-            is AccountResult.Ok -> begin.value
-            is AccountResult.Failed -> return begin
-            AccountResult.SessionEnded -> return AccountResult.SessionEnded
-        }
-        val answer = core.askForPasskey(ceremony.options, PasskeyPurpose.SIGN_IN, { passkeys.signIn(it) }) { failure ->
-            return failure?.let { AccountResult.Failed(it) }
-        }
-        return request { change(it, PasskeyConfirmation(ceremony = ceremony.ceremony, answer = answer)) }
     }
 
     private suspend fun <T> request(call: (DefaultApi) -> T): AccountResult<T> = core.requestWithSession(sessions, call)

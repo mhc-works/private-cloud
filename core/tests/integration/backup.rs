@@ -44,7 +44,7 @@ impl SignedInAda {
         body
     }
 
-    pub async fn confirmation(&self) -> Value {
+    async fn confirmation(&self) -> Value {
         let (status, begun) =
             send_with_token(&self.core, "POST", "/confirmation/begin", &self.token).await;
         assert_eq!(status, StatusCode::OK, "{begun}");
@@ -52,9 +52,7 @@ impl SignedInAda {
         json!({"ceremony": begun["ceremony"], "answer": self.authenticator.sign_in(options)})
     }
 
-    /// A change with a fresh confirmation.
-    pub async fn change(&self, method: &str, path: &str, mut body: Value) -> (StatusCode, Value) {
-        body["confirmation"] = self.confirmation().await;
+    pub async fn change(&self, method: &str, path: &str, body: Value) -> (StatusCode, Value) {
         send_json_with_token(&self.core, method, path, &self.token, &body).await
     }
 
@@ -167,10 +165,12 @@ async fn backup_is_only_for_the_admin() {
         ("POST", "/backup/provider/check", json!({})),
         ("POST", "/backup/run", json!({})),
     ] {
-        let mut body = body;
-        body["confirmation"] = confirmation.clone();
-        let answer = send_json_with_token(&ada.core, method, path, "bob", &body).await;
-        assert_eq!(answer, error(403, "admin_only"), "{method} {path}");
+        let mut confirmed = body.clone();
+        confirmed["confirmation"] = confirmation.clone();
+        for body in [body, confirmed] {
+            let answer = send_json_with_token(&ada.core, method, path, "bob", &body).await;
+            assert_eq!(answer, error(403, "admin_only"), "{method} {path} {body}");
+        }
     }
     // The database refuses it too, whatever the Core asks.
     let visible: i64 = sqlx::query_scalar(
@@ -196,7 +196,7 @@ async fn begin_as(
 }
 
 #[tokio::test]
-async fn change_needs_a_fresh_passkey_of_the_same_session() {
+async fn confirmation_must_be_fresh_and_of_the_same_session() {
     let ada = SignedInAda::new(Value::Null).await;
     let body = |confirmation: &Value| json!({"settings": settings(json!({"keep_days": 9})), "confirmation": confirmation});
     let change = async |token: &str, body: &Value| {
@@ -204,10 +204,27 @@ async fn change_needs_a_fresh_passkey_of_the_same_session() {
     };
 
     let unknown = json!({"ceremony": "unknown", "answer": "{}"});
-    assert_eq!(
-        change(&ada.token, &body(&unknown)).await,
-        error(400, "unknown_ceremony")
-    );
+    for (method, path, mut body) in [
+        ("PUT", "/backup/settings", body(&unknown)),
+        ("POST", "/backup/password", json!({})),
+        (
+            "POST",
+            "/backup/password/confirm",
+            json!({"password_id": "00000000-0000-0000-0000-000000000000"}),
+        ),
+        (
+            "PUT",
+            "/backup/provider",
+            json!({"provider": provider(json!({})), "secret_access_key": "x"}),
+        ),
+    ] {
+        body["confirmation"] = unknown.clone();
+        assert_eq!(
+            ada.change(method, path, body).await,
+            error(400, "unknown_ceremony"),
+            "{method} {path}"
+        );
+    }
     let other_session = token(&ada.sign_in(Value::Null).await.1);
     let confirmation = ada.confirmation().await;
     assert_eq!(

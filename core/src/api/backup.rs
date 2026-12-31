@@ -1,4 +1,4 @@
-//! The Backup, only for the Admin. A change needs a fresh confirmation with the passkey.
+//! The Backup, only for the Admin. A change can carry a fresh confirmation with the passkey.
 
 use axum::Json;
 use axum::extract::State;
@@ -27,25 +27,29 @@ impl From<BackupSettingsError> for ErrorCode {
 
 #[derive(Deserialize, ToSchema)]
 pub struct ChangeBackupSettingsRequest {
-    confirmation: PasskeyConfirmation,
+    /// Without it the Core checks only the Admin.
+    confirmation: Option<PasskeyConfirmation>,
     settings: BackupSettings,
 }
 
 #[derive(Deserialize, ToSchema)]
 pub struct CreateBackupPasswordRequest {
-    confirmation: PasskeyConfirmation,
+    /// Without it the Core checks only the Admin.
+    confirmation: Option<PasskeyConfirmation>,
 }
 
 #[derive(Deserialize, ToSchema)]
 pub struct ConfirmBackupPasswordRequest {
-    confirmation: PasskeyConfirmation,
+    /// Without it the Core checks only the Admin.
+    confirmation: Option<PasskeyConfirmation>,
     /// The value from `create_backup_password`.
     password_id: Uuid,
 }
 
 #[derive(Deserialize, ToSchema)]
 pub struct ChangeBackupProviderRequest {
-    confirmation: PasskeyConfirmation,
+    /// Without it the Core checks only the Admin.
+    confirmation: Option<PasskeyConfirmation>,
     provider: BackupProvider,
     /// The secret part of the key. No operation ever returns it.
     secret_access_key: String,
@@ -93,7 +97,7 @@ pub async fn change_backup_settings(
     session: VerifiedSession,
     JsonBody(request): JsonBody<ChangeBackupSettingsRequest>,
 ) -> Result<StatusCode, ErrorCode> {
-    let transaction = begin_change(&state, session, &request.confirmation).await?;
+    let transaction = begin_change(&state, session, request.confirmation.as_ref()).await?;
     backup::change_settings(transaction, &request.settings).await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -120,7 +124,7 @@ pub async fn create_backup_password(
     session: VerifiedSession,
     JsonBody(request): JsonBody<CreateBackupPasswordRequest>,
 ) -> Result<Json<NewBackupPassword>, ErrorCode> {
-    let transaction = begin_change(&state, session, &request.confirmation).await?;
+    let transaction = begin_change(&state, session, request.confirmation.as_ref()).await?;
     Ok(Json(backup::create_password(transaction).await?))
 }
 
@@ -143,7 +147,7 @@ pub async fn confirm_backup_password(
     session: VerifiedSession,
     JsonBody(request): JsonBody<ConfirmBackupPasswordRequest>,
 ) -> Result<StatusCode, ErrorCode> {
-    let transaction = begin_change(&state, session, &request.confirmation).await?;
+    let transaction = begin_change(&state, session, request.confirmation.as_ref()).await?;
     backup::confirm_password(transaction, request.password_id).await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -169,7 +173,7 @@ pub async fn change_backup_provider(
     session: VerifiedSession,
     JsonBody(request): JsonBody<ChangeBackupProviderRequest>,
 ) -> Result<StatusCode, ErrorCode> {
-    let transaction = begin_change(&state, session, &request.confirmation).await?;
+    let transaction = begin_change(&state, session, request.confirmation.as_ref()).await?;
     backup::change_provider(transaction, &request.provider, &request.secret_access_key).await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -221,13 +225,15 @@ pub async fn run_backup(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// First the role, then the passkey: nobody else gets as far as the ceremony.
+/// First the role, then the passkey if the client sent an answer of it: nobody else gets as far as the ceremony.
 async fn begin_change(
     state: &AppState,
     session: VerifiedSession,
-    confirmation: &PasskeyConfirmation,
+    confirmation: Option<&PasskeyConfirmation>,
 ) -> Result<sqlx::Transaction<'static, sqlx::Postgres>, ErrorCode> {
-    drop(backup::begin_as_admin(&state.database, session).await?);
-    confirmation.check(state, session).await?;
+    if let Some(confirmation) = confirmation {
+        drop(backup::begin_as_admin(&state.database, session).await?);
+        confirmation.check(state, session).await?;
+    }
     Ok(backup::begin_as_admin(&state.database, session).await?)
 }

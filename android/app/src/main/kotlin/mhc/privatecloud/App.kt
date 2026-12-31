@@ -98,7 +98,9 @@ fun App(app: AppActions) {
             status,
             waitingCount,
             account = { onOpenBackup -> AccountScreen(viewState, app, address, waitingCount, onOpenBackup) },
-            backup = { BackupScreen(app, address, status.hasNetwork) },
+            backup = {
+                LockedPage(stringResource(R.string.backup_title)) { isOpen -> BackupScreen(app, address, status.hasNetwork, isOpen) }
+            },
         )
         false -> OwnerCheckScreen(app, view, status, onSignOut = { app.signOut(viewState, address) })
         null -> Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {} // some milliseconds

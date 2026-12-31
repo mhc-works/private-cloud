@@ -57,6 +57,12 @@ sealed interface Failure {
     /** The Core completed the operation, but the keystore of the device did not store the Session. */
     data class SessionNotStored(val purpose: PasskeyPurpose) : Failure
 
+    /** The device has no screen lock, so it cannot check who holds it. */
+    data object ScreenLockMissing : Failure
+
+    /** The device could not ask for biometrics or the screen lock, for example after too many attempts. */
+    data object PresenceNotChecked : Failure
+
     /** Another device changed the settings of the Backup after this one loaded them. */
     data object BackupChangedMeanwhile : Failure
 

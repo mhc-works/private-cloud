@@ -40,7 +40,7 @@ pub async fn complete(
     Ok(token)
 }
 
-/// Checks that the User of the Session is present and has a passkey, for a change that a stolen Session must not allow.
+/// Checks that the User of the Session is present and has a passkey, for a change that carries a confirmation.
 pub async fn confirm(
     database: &Database,
     passkeys: &Passkeys,

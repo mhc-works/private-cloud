@@ -57,6 +57,7 @@ import mhc.privatecloud.logic.BackupControl
 import mhc.privatecloud.logic.BackupTargetState
 import mhc.privatecloud.logic.BackupView
 import mhc.privatecloud.logic.CoreAddress
+import mhc.privatecloud.logic.Failure
 import mhc.privatecloud.logic.canUseDisk
 import mhc.privatecloud.logic.canUseProvider
 import mhc.privatecloud.logic.state
@@ -75,14 +76,12 @@ class BackupActions(private val control: BackupControl, private val scope: Corou
         scope.launch { control.load() }
     }
 
-    fun forgetFailure() = control.forgetFailure()
-
     fun forgetPassword() = control.forgetPassword()
 }
 
 /** The page of the Admin: at first three steps that turn the Backup on, later its state and its settings. */
 @Composable
-fun BackupScreen(app: AppActions, address: CoreAddress, hasNetwork: Boolean) {
+fun BackupScreen(app: AppActions, address: CoreAddress, hasNetwork: Boolean, isOpen: Boolean) {
     val control = remember(address) { app.backup(address) }
     val view by control.view.collectAsState()
     val scope = rememberCoroutineScope()
@@ -95,6 +94,7 @@ fun BackupScreen(app: AppActions, address: CoreAddress, hasNetwork: Boolean) {
 
     val canChange = hasNetwork && view.loadFailure == null && !view.isBusy
     BackupContent(view, hasNetwork, address, BackupActions(control, scope, canChange))
+    if (isOpen) view.failure?.let { FailureDialog(it, onDismiss = control::forgetFailure) }
 }
 
 @Composable
@@ -122,16 +122,18 @@ fun BackupContent(view: BackupView, hasNetwork: Boolean, address: CoreAddress, a
             }
         }
     }
-    view.failure?.let { failure ->
-        AlertDialog(
-            onDismissRequest = actions::forgetFailure,
-            title = { Text(stringResource(R.string.backup_action_failed)) },
-            text = {
-                Text(failureText(failure), Modifier.verticalScroll(rememberScrollState()), style = MaterialTheme.typography.bodyLarge)
-            },
-            confirmButton = { TextButton(onClick = actions::forgetFailure) { Text(stringResource(R.string.close)) } },
-        )
-    }
+}
+
+@Composable
+private fun FailureDialog(failure: Failure, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.backup_action_failed)) },
+        text = {
+            Text(failureText(failure), Modifier.verticalScroll(rememberScrollState()), style = MaterialTheme.typography.bodyLarge)
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.close)) } },
+    )
 }
 
 /** Password, targets, on. Without a password the later steps show only their names. */

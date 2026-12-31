@@ -49,7 +49,7 @@ class MainActivity : ComponentActivity() {
             scope = application.scope,
             passkeyAccess = { address -> PasskeyAccess(CoreConnection(address), passkeys, sessions, deviceName) },
             account = { address -> Account(CoreConnection(address), sessions, items) },
-            backup = { address -> BackupControl(CoreConnection(address), passkeys, sessions) },
+            backup = { address -> BackupControl(CoreConnection(address), sessions) },
         )
         lifecycleScope.launch {
             // Also the Core can be back while the network stays the same, for example after a restart.

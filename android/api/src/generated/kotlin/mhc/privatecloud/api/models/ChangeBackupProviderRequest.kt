@@ -25,23 +25,24 @@ import kotlinx.serialization.Contextual
 /**
  * 
  *
- * @param confirmation 
  * @param provider 
  * @param secretAccessKey The secret part of the key. No operation ever returns it.
+ * @param confirmation Without it the Core checks only the Admin.
  */
 @Serializable
 
 data class ChangeBackupProviderRequest (
-
-    @SerialName(value = "confirmation")
-    val confirmation: PasskeyConfirmation,
 
     @SerialName(value = "provider")
     val provider: BackupProvider,
 
     /* The secret part of the key. No operation ever returns it. */
     @SerialName(value = "secret_access_key")
-    val secretAccessKey: kotlin.String
+    val secretAccessKey: kotlin.String,
+
+    /* Without it the Core checks only the Admin. */
+    @SerialName(value = "confirmation")
+    val confirmation: PasskeyConfirmation? = null
 
 ) {
 
