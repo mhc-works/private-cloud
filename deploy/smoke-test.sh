@@ -194,6 +194,12 @@ for file in "ngsw-worker.js text/javascript" "ngsw.json application/json" "manif
   expect "${file% *} with its type" "${file_headers,,}" "*content-type: ${file#* }* 200"
   expect "${file% *} is always up to date" "${file_headers,,}" "*cache-control: no-cache*"
 done
+compressed=(--http1.0 -H "Accept-Encoding: gzip")
+for file in "" "$script" ngsw.json manifest.webmanifest favicon.svg; do
+  expect "compressed /app/$file" "$(headers_of "${compressed[@]}" "$site/app/$file")" "*Content-Encoding: gzip* 200"
+done
+api_headers=$(headers_of "${compressed[@]}" "$site/status")
+if grep -qi "Content-Encoding" <<< "$api_headers"; then fail "nginx compresses an answer of the API"; fi
 expect "start page for the service worker" "$(request "$outside_client" "$site/app/index.html")" "$start_page"
 item_id="01890a5d-ac96-774b-bcce-b302099a8057" # invented
 expect "address of an Item" "$(request "$outside_client" "$site/app/checklists/$item_id")" "$start_page"
