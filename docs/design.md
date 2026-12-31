@@ -51,6 +51,10 @@ The numbers are dp in the Android App and CSS pixels in the Web App. The Web App
 - Works with a screen reader, with the largest font of the system, and in the Web App with the keyboard alone. Icons without text have a label.
 - Touch targets are at least 48 dp. Text has at least the contrast of WCAG AA, and color is never the only sign.
 
+## Critical settings
+
+A page whose settings could do real harm in other hands, e.g. the Backup, asks once when the User opens it who is there: the Android App for biometrics or the screen lock (`LockedPage`), the Web App for the passkey. Before that it shows and loads nothing. After that no single change asks again. Leaving the page locks it, and so do more than 5 minutes in the background; input on it stays. All other pages never ask.
+
 ## Checked entries
 
 Checked entries of a list, e.g. a Checklist, move below the open ones, under their own heading ("Checked"). Their text is struck through, and text and check box are muted. This is only the display: the stored order does not change, so an entry without its check mark returns to its place. While reordering, all entries are in the stored order.

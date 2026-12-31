@@ -24,19 +24,20 @@ import kotlinx.serialization.Contextual
 /**
  * 
  *
- * @param confirmation 
  * @param passwordId The value from `create_backup_password`.
+ * @param confirmation Without it the Core checks only the Admin.
  */
 @Serializable
 
 data class ConfirmBackupPasswordRequest (
 
-    @SerialName(value = "confirmation")
-    val confirmation: PasskeyConfirmation,
-
     /* The value from `create_backup_password`. */
     @Contextual @SerialName(value = "password_id")
-    val passwordId: java.util.UUID
+    val passwordId: java.util.UUID,
+
+    /* Without it the Core checks only the Admin. */
+    @SerialName(value = "confirmation")
+    val confirmation: PasskeyConfirmation? = null
 
 ) {
 

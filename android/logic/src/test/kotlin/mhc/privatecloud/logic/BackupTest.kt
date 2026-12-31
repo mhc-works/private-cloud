@@ -1,6 +1,6 @@
 package mhc.privatecloud.logic
 
-import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
@@ -46,14 +46,10 @@ class BackupTest {
         start()
     }
     private val sessions = MemorySessionStore("my-token")
-    private val confirmationOptions = """{"rpId":"core.example.org","challenge":"abc"}"""
-    private val deviceAnswer = """{"id":"cred"}"""
-    private val device = TestDevice(PasskeyAnswer.Given(deviceAnswer))
     private val answerLost = MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST)
 
     init {
         answers[GET] = backupResponse()
-        answers[BEGIN] = ceremonyResponse(confirmationOptions)
     }
 
     @AfterTest
@@ -87,11 +83,9 @@ class BackupTest {
 
     private fun check(state: String) = """{"state":"$state","error":null,"keeps_versions":null,"key_deletes_versions":null}"""
 
-    private fun control(passkeys: Passkeys = device, zone: String = "Europe/Berlin") =
-        BackupControl(server.connection(), passkeys, sessions) { ZoneId.of(zone) }
+    private fun control(zone: String = "Europe/Berlin") = BackupControl(server.connection(), sessions) { ZoneId.of(zone) }
 
-    private suspend fun loadedControl(passkeys: Passkeys = device, zone: String = "Europe/Berlin") =
-        control(passkeys, zone).also { it.load() }
+    private suspend fun loadedControl(zone: String = "Europe/Berlin") = control(zone).also { it.load() }
 
     private fun sent(line: String): Map<String, JsonElement>? =
         requests.lastOrNull { it.line == line }?.let { Json.parseToJsonElement(it.body).jsonObject }
@@ -100,7 +94,7 @@ class BackupTest {
         assertEquals(Json.parseToJsonElement(expected), sent(PUT_SETTINGS)?.get("settings"))
 
     @Test
-    fun `the page loads the Backup without a passkey`() = runBlocking {
+    fun `the page loads the Backup with the Session`() = runBlocking {
         val control = control()
         assertNull(control.view.value.backup)
 
@@ -109,7 +103,6 @@ class BackupTest {
         assertEquals(BackupPasswordState.CONFIRMED, control.view.value.backup?.password)
         assertEquals(listOf(GET), requests.map { it.line })
         assertEquals("Bearer my-token", requests.single().authorization)
-        assertEquals(emptyList(), device.signInOptions)
     }
 
     @Test
@@ -141,25 +134,13 @@ class BackupTest {
     }
 
     @Test
-    fun `switching on needs the passkey and takes the time zone of the device`() = runBlocking {
+    fun `switching on takes the time zone of the device`() = runBlocking {
         val control = loadedControl()
 
         assertTrue(control.switchOn(usesDisk = true, usesProvider = false))
 
-        assertEquals(listOf(GET, GET, BEGIN, PUT_SETTINGS, GET), requests.map { it.line })
-        assertEquals(listOf(confirmationOptions), device.signInOptions)
-        val confirmation = """{"ceremony":"c-1","answer":${Json.encodeToString(deviceAnswer)}}"""
-        assertEquals(Json.parseToJsonElement(confirmation), sent(PUT_SETTINGS)?.get("confirmation"))
+        assertEquals(listOf(GET, GET, PUT_SETTINGS, GET), requests.map { it.line })
         assertSentSettings(settings(enabled = true, timeZone = "Europe/Berlin", diskEnabled = true))
-    }
-
-    @Test
-    fun `every change begins its own confirmation`() = runBlocking {
-        val control = loadedControl()
-        control.switchOn(usesDisk = true, usesProvider = false)
-        control.switchOff()
-        assertEquals(2, device.signInOptions.size)
-        assertEquals(2, requests.count { it.line == BEGIN })
     }
 
     @Test
@@ -184,31 +165,12 @@ class BackupTest {
     }
 
     @Test
-    fun `a Backup that is on keeps a target, and nobody is asked for a passkey in vain`() = runBlocking {
+    fun `a Backup that is on keeps a target`() = runBlocking {
         answers[GET] = backupResponse(enabled = true, diskEnabled = true)
         val control = loadedControl()
         assertFalse(control.changeTargets(usesDisk = false, usesProvider = false))
         assertEquals(Failure.BackupTargetMissing, control.view.value.failure)
-        assertEquals(emptyList(), device.signInOptions)
-    }
-
-    @Test
-    fun `cancelling the passkey changes nothing and is no failure`() = runBlocking {
-        val control = loadedControl(passkeys = TestDevice(PasskeyAnswer.Cancelled))
-        val before = control.view.value
-        assertFalse(control.switchOn(usesDisk = true, usesProvider = false))
-        assertEquals(before, control.view.value)
         assertNull(sent(PUT_SETTINGS))
-    }
-
-    // Otherwise another server could use the answer at the real Core.
-    @Test
-    fun `the confirmation of another domain does not reach the device`() = runBlocking {
-        answers[BEGIN] = ceremonyResponse("""{"rpId":"other.example.org","challenge":"abc"}""")
-        val control = loadedControl()
-        assertFalse(control.switchOff())
-        assertEquals(Failure.ForeignPasskeyDomain(TEST_ADDRESS), control.view.value.failure)
-        assertEquals(emptyList(), device.signInOptions)
     }
 
     @Test
@@ -225,7 +187,7 @@ class BackupTest {
     }
 
     @Test
-    fun `backing up now and checking the provider need no passkey`() = runBlocking {
+    fun `backing up now and checking the provider change no settings`() = runBlocking {
         val control = loadedControl()
         assertTrue(control.backUpNow())
         assertTrue(control.checkProvider())
@@ -409,16 +371,9 @@ class BackupTest {
 
     @Test
     fun `a second tap during an action does nothing`() = runBlocking {
-        val dialog = CompletableDeferred<PasskeyAnswer>()
-        val slowDevice = object : Passkeys {
-            override suspend fun create(optionsJson: String) = dialog.await()
-            override suspend fun signIn(optionsJson: String) = dialog.await()
-        }
-        val control = loadedControl(slowDevice)
-        val first = async { control.switchOff() }
-        control.view.first { it.isBusy }
+        val control = loadedControl()
+        val first = async(start = CoroutineStart.UNDISPATCHED) { control.switchOff() } // runs until it waits for the Core
         assertFalse(control.switchOff())
-        dialog.complete(PasskeyAnswer.Given(deviceAnswer))
         assertTrue(first.await())
         assertFalse(control.view.value.isBusy)
         assertEquals(1, requests.count { it.line == PUT_SETTINGS })
@@ -434,7 +389,6 @@ class BackupTest {
 
     private companion object {
         const val GET = "GET /backup"
-        const val BEGIN = "POST /confirmation/begin"
         const val PUT_SETTINGS = "PUT /backup/settings"
         const val PUT_PROVIDER = "PUT /backup/provider"
         const val CREATE = "POST /backup/password"

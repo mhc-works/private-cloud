@@ -4,6 +4,8 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- To sync by itself when there is a network again. Android grants it without asking the User. -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- To ask for biometrics or the screen lock before a page with critical settings. Android grants it without asking. -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
 
     <!-- Only https to the Core (ADR 0014): no cleartext traffic. No backup and no transfer to a new device: content
          goes only to the Core. -->

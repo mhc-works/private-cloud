@@ -959,12 +959,14 @@ components:
     ChangeBackupProviderRequest:
       type: object
       required:
-      - confirmation
       - provider
       - secret_access_key
       properties:
         confirmation:
-          $ref: '#/components/schemas/PasskeyConfirmation'
+          oneOf:
+          - $ref: '#/components/schemas/PasskeyConfirmation'
+            description: Without it the Core checks only the Admin.
+          - type: 'null'
         provider:
           $ref: '#/components/schemas/BackupProvider'
         secret_access_key:
@@ -973,11 +975,13 @@ components:
     ChangeBackupSettingsRequest:
       type: object
       required:
-      - confirmation
       - settings
       properties:
         confirmation:
-          $ref: '#/components/schemas/PasskeyConfirmation'
+          oneOf:
+          - $ref: '#/components/schemas/PasskeyConfirmation'
+            description: Without it the Core checks only the Admin.
+          - type: 'null'
         settings:
           $ref: '#/components/schemas/BackupSettings'
     ChangedItem:
@@ -1084,11 +1088,13 @@ components:
     ConfirmBackupPasswordRequest:
       type: object
       required:
-      - confirmation
       - password_id
       properties:
         confirmation:
-          $ref: '#/components/schemas/PasskeyConfirmation'
+          oneOf:
+          - $ref: '#/components/schemas/PasskeyConfirmation'
+            description: Without it the Core checks only the Admin.
+          - type: 'null'
         password_id:
           type: string
           format: uuid
@@ -1149,11 +1155,12 @@ components:
       - degraded
     CreateBackupPasswordRequest:
       type: object
-      required:
-      - confirmation
       properties:
         confirmation:
-          $ref: '#/components/schemas/PasskeyConfirmation'
+          oneOf:
+          - $ref: '#/components/schemas/PasskeyConfirmation'
+            description: Without it the Core checks only the Admin.
+          - type: 'null'
     DatabaseStatus:
       type: string
       enum:

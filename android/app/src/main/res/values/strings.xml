@@ -142,11 +142,15 @@
     <string name="text_changed_meanwhile">Another device changed this to “%1$s” in the meantime. Save again to replace it.</string>
     <string name="text_too_large">The checklist would become too large.</string>
 
+    <string name="page_lock_text">This page has critical settings. Confirm with your fingerprint, your face or the screen lock that it is you.</string>
+    <string name="page_lock_open">Unlock</string>
+    <!-- In the dialog of Android, below the name of the page. -->
+    <string name="page_lock_prompt">Confirm that it is you</string>
     <string name="backup_title">Backup</string>
     <string name="backup_loading">Loading the Backup …</string>
     <string name="backup_offline">No connection to the Core. You can change something again as soon as it is back.</string>
     <string name="backup_action_failed">That did not work</string>
-    <string name="backup_intro">The Pi saves everything in the Core by itself, encrypted. Three steps turn it on. Each change needs your passkey.</string>
+    <string name="backup_intro">The Pi saves everything in the Core by itself, encrypted. Three steps turn it on.</string>
     <!-- Number and name of a step of the first setup. -->
     <string name="backup_step">%1$d. %2$s</string>
     <string name="backup_password_title">Password</string>
@@ -302,6 +306,8 @@
     <string name="failure_session_not_stored_setup">The Core created the first User, but this device could not store the Session. The Setup cannot be repeated; please sign in with the passkey you just created.</string>
     <string name="failure_session_not_stored_sign_in">This device could not store the Session. Please sign in again.</string>
     <string name="failure_session_not_stored_recovery">The new passkey is registered, but this device could not store the Session; please sign in with the new passkey.</string>
+    <string name="failure_screen_lock_missing">This device has no screen lock. Set one up in the settings of the device, then try again.</string>
+    <string name="failure_presence_not_checked">The device could not check that it is you. Wait a moment and try again.</string>
     <string name="failure_backup_changed">Another device has changed the settings meanwhile. The page now shows the new ones. Your change is not saved.</string>
     <string name="failure_backup_target_missing">The Backup needs at least one target. To stop it, turn off the Backup as a whole.</string>
     <string name="failure_backup_password_expired">It is unclear whether this password counts: it is older than 15 minutes, another one replaced it, or an answer of the Core was lost. Create a new one, and store that one instead.</string>

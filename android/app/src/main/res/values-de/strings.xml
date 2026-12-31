@@ -134,10 +134,13 @@
     <string name="backup_loading">Lade das Backup …</string>
     <string name="backup_offline">Keine Verbindung zum Core. Sobald sie wieder besteht, kannst du etwas ändern.</string>
     <string name="backup_action_failed">Das hat nicht geklappt</string>
-    <string name="backup_intro">Der Pi sichert alles aus dem Core von selbst, verschlüsselt. Drei Schritte schalten das ein. Jede Änderung bestätigst du mit deinem Passkey.</string>
+    <string name="backup_intro">Der Pi sichert alles aus dem Core von selbst, verschlüsselt. Drei Schritte schalten das ein.</string>
     <string name="backup_password_title">Passwort</string>
     <string name="backup_targets_title">Ziele</string>
     <string name="backup_switch_on_title">Einschalten</string>
+    <string name="page_lock_text">Diese Seite hat kritische Einstellungen. Bestätige mit Fingerabdruck, Gesicht oder Bildschirmsperre, dass du es bist.</string>
+    <string name="page_lock_open">Entsperren</string>
+    <string name="page_lock_prompt">Bestätige, dass du es bist</string>
     <string name="backup_title">Backup</string>
     <string name="backup_step">%1$d. %2$s</string>
     <string name="backup_password_missing">Die App erzeugt ein starkes Passwort. Du siehst es nur einmal, also halte deinen Passwortmanager bereit.</string>
@@ -283,6 +286,8 @@
     <string name="failure_session_not_stored_setup">Der Core hat den ersten User angelegt, aber dieses Gerät konnte die Session nicht speichern. Das Setup lässt sich nicht wiederholen; bitte mit dem eben angelegten Passkey anmelden.</string>
     <string name="failure_session_not_stored_sign_in">Dieses Gerät konnte die Session nicht speichern. Bitte erneut anmelden.</string>
     <string name="failure_session_not_stored_recovery">Der neue Passkey ist registriert, aber dieses Gerät konnte die Session nicht speichern; bitte mit dem neuen Passkey anmelden.</string>
+    <string name="failure_screen_lock_missing">Dieses Gerät hat keine Bildschirmsperre. Richte in den Einstellungen des Geräts eine ein und versuche es dann erneut.</string>
+    <string name="failure_presence_not_checked">Das Gerät konnte nicht prüfen, ob du es bist. Warte einen Moment und versuche es erneut.</string>
     <string name="failure_backup_changed">Ein anderes Gerät hat die Einstellungen inzwischen geändert. Die Seite zeigt jetzt den neuen Stand. Deine Änderung ist nicht gespeichert.</string>
     <string name="failure_backup_target_missing">Das Backup braucht mindestens ein Ziel. Willst du es stoppen, schalte das ganze Backup aus.</string>
     <string name="failure_backup_password_expired">Es ist unklar, ob dieses Passwort gilt: Es ist älter als 15 Minuten, ein anderes hat es ersetzt, oder eine Antwort des Core ging verloren. Erzeuge ein neues und lege stattdessen das ab.</string>

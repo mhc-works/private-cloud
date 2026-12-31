@@ -25,18 +25,19 @@ import kotlinx.serialization.Contextual
 /**
  * 
  *
- * @param confirmation 
  * @param settings 
+ * @param confirmation Without it the Core checks only the Admin.
  */
 @Serializable
 
 data class ChangeBackupSettingsRequest (
 
-    @SerialName(value = "confirmation")
-    val confirmation: PasskeyConfirmation,
-
     @SerialName(value = "settings")
-    val settings: BackupSettings
+    val settings: BackupSettings,
+
+    /* Without it the Core checks only the Admin. */
+    @SerialName(value = "confirmation")
+    val confirmation: PasskeyConfirmation? = null
 
 ) {
 

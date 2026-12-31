@@ -325,11 +325,11 @@ export interface BeginSetupRequest {
  */
 export interface ChangeBackupProviderRequest {
     /**
-     * 
+     * Without it the Core checks only the Admin.
      * @type {PasskeyConfirmation}
      * @memberof ChangeBackupProviderRequest
      */
-    confirmation: PasskeyConfirmation;
+    confirmation?: PasskeyConfirmation | null;
     /**
      * 
      * @type {BackupProvider}
@@ -350,11 +350,11 @@ export interface ChangeBackupProviderRequest {
  */
 export interface ChangeBackupSettingsRequest {
     /**
-     * 
+     * Without it the Core checks only the Admin.
      * @type {PasskeyConfirmation}
      * @memberof ChangeBackupSettingsRequest
      */
-    confirmation: PasskeyConfirmation;
+    confirmation?: PasskeyConfirmation | null;
     /**
      * 
      * @type {BackupSettings}
@@ -509,11 +509,11 @@ export interface CompleteSignInRequest {
  */
 export interface ConfirmBackupPasswordRequest {
     /**
-     * 
+     * Without it the Core checks only the Admin.
      * @type {PasskeyConfirmation}
      * @memberof ConfirmBackupPasswordRequest
      */
-    confirmation: PasskeyConfirmation;
+    confirmation?: PasskeyConfirmation | null;
     /**
      * The value from `create_backup_password`.
      * @type {string}
@@ -595,11 +595,11 @@ export enum CoreStatus {
  */
 export interface CreateBackupPasswordRequest {
     /**
-     * 
+     * Without it the Core checks only the Admin.
      * @type {PasskeyConfirmation}
      * @memberof CreateBackupPasswordRequest
      */
-    confirmation: PasskeyConfirmation;
+    confirmation?: PasskeyConfirmation | null;
 }
 /**
  * 

@@ -12,7 +12,7 @@ import kotlinx.serialization.json.contentOrNull
 
 /**
  * The answer of the device to the options of this Core, for every ceremony. Without an answer [stop] gets the reason, or
- * `null` if the User cancelled. A confirmation uses an existing passkey, like the sign-in.
+ * `null` if the User cancelled.
  */
 internal suspend inline fun CoreConnection.askForPasskey(
     optionsJson: String,

@@ -1,4 +1,4 @@
-//! A fresh confirmation with the passkey, for changes that an unlocked phone in foreign hands must not allow.
+//! A fresh confirmation with the passkey, which a client can send with a change. The Core then checks it.
 
 use axum::Json;
 use axum::extract::State;

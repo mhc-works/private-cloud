@@ -60,6 +60,8 @@ fun failureText(failure: Failure): String = when (failure) {
             PasskeyPurpose.RECOVERY -> R.string.failure_session_not_stored_recovery
         },
     )
+    Failure.ScreenLockMissing -> stringResource(R.string.failure_screen_lock_missing)
+    Failure.PresenceNotChecked -> stringResource(R.string.failure_presence_not_checked)
     Failure.BackupChangedMeanwhile -> stringResource(R.string.failure_backup_changed)
     Failure.BackupTargetMissing -> stringResource(R.string.failure_backup_target_missing)
     Failure.BackupPasswordExpired -> stringResource(R.string.failure_backup_password_expired)
