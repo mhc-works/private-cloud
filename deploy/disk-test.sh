@@ -150,7 +150,7 @@ install_disk_units
 [ -e "$DISK_STATE_DIRECTORY/disks" ] || fail "deploy.sh makes no list"
 [ ! -L "$DISK_STATE_DIRECTORY/device" ] || fail "a request that was left over chose a disk"
 
-mounted_source() { # -> "<device> <directory on it>", or nothing. findmnt would use the folder and so keep it mounted.
+mounted_source() { # -> "<device> <directory on it>", or nothing. It does not touch the folder, so it cannot mount the disk again.
   awk -v mount_point="$BACKUP_MOUNT_POINT" '$5 == mount_point && / - ext4 / { directory = $4; sub(/.* - ext4 /, ""); print $1 " " directory }' /proc/self/mountinfo
 }
 use_folder() { stat -c %u "$BACKUP_MOUNT_POINT/." 2>&1 || true; } # mounts the disk like the Backup
@@ -166,6 +166,7 @@ chosen_id() { basename "$(readlink "$DISK_STATE_DIRECTORY/device")"; }
 expect_unmounted() { # after the last use
   for _ in $(seq 60); do
     if [ -z "$(mounted_source)" ]; then return; fi
+    stat --file-system "$BACKUP_MOUNT_POINT" >/dev/null # like a monitoring service, which must not keep it mounted
     sleep 1
   done
   fail "the disk stays mounted"
