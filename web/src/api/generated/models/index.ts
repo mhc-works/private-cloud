@@ -545,12 +545,6 @@ export interface Changes {
  */
 export interface ChooseBackupDiskRequest {
     /**
-     * Without it the Core checks only the Admin.
-     * @type {PasskeyConfirmation}
-     * @memberof ChooseBackupDiskRequest
-     */
-    confirmation?: PasskeyConfirmation | null;
-    /**
      * From `disk_choice.disks` of `get_backup`.
      * @type {string}
      * @memberof ChooseBackupDiskRequest

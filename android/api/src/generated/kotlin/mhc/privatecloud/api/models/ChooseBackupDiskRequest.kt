@@ -15,7 +15,6 @@
 
 package mhc.privatecloud.api.models
 
-import mhc.privatecloud.api.models.PasskeyConfirmation
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerialName
@@ -25,7 +24,6 @@ import kotlinx.serialization.Contextual
  * 
  *
  * @param id From `disk_choice.disks` of `get_backup`.
- * @param confirmation Without it the Core checks only the Admin.
  */
 @Serializable
 
@@ -33,11 +31,7 @@ data class ChooseBackupDiskRequest (
 
     /* From `disk_choice.disks` of `get_backup`. */
     @SerialName(value = "id")
-    val id: kotlin.String,
-
-    /* Without it the Core checks only the Admin. */
-    @SerialName(value = "confirmation")
-    val confirmation: PasskeyConfirmation? = null
+    val id: kotlin.String
 
 ) {
 

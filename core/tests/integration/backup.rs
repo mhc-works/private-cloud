@@ -222,7 +222,6 @@ async fn confirmation_must_be_fresh_and_of_the_same_session() {
             "/backup/provider",
             json!({"provider": provider(json!({})), "secret_access_key": "x"}),
         ),
-        ("PUT", "/backup/disk", json!({"id": DISK_ID})),
     ] {
         body["confirmation"] = unknown.clone();
         assert_eq!(

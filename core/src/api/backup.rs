@@ -48,8 +48,6 @@ pub struct ConfirmBackupPasswordRequest {
 
 #[derive(Deserialize, ToSchema)]
 pub struct ChooseBackupDiskRequest {
-    /// Without it the Core checks only the Admin.
-    confirmation: Option<PasskeyConfirmation>,
     /// From `disk_choice.disks` of `get_backup`.
     id: String,
 }
@@ -170,10 +168,10 @@ pub async fn confirm_backup_password(
     request_body = ChooseBackupDiskRequest,
     responses(
         (status = 204, description = "The choice is requested"),
-        (status = 400, description = "`invalid_input`: the last list has no disk with this ID that can be chosen, or `unknown_ceremony`", body = ErrorResponse),
+        (status = 400, description = "`invalid_input`: the last list has no disk with this ID that can be chosen", body = ErrorResponse),
         (status = 401, description = "`not_signed_in`", body = ErrorResponse),
-        (status = 403, description = "`admin_only` or `confirmation_rejected`", body = ErrorResponse),
-        (status = 503, description = "`unavailable`: no database or no certificate of the Android App", body = ErrorResponse),
+        (status = 403, description = "`admin_only`", body = ErrorResponse),
+        (status = 503, description = "`unavailable`: no database", body = ErrorResponse),
     )
 )]
 pub async fn choose_backup_disk(
@@ -181,7 +179,7 @@ pub async fn choose_backup_disk(
     session: VerifiedSession,
     JsonBody(request): JsonBody<ChooseBackupDiskRequest>,
 ) -> Result<StatusCode, ErrorCode> {
-    let transaction = begin_change(&state, session, request.confirmation.as_ref()).await?;
+    let transaction = backup::begin_as_admin(&state.database, session).await?;
     backup::choose_disk(transaction, &request.id).await?;
     Ok(StatusCode::NO_CONTENT)
 }

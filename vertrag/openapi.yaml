@@ -72,7 +72,7 @@ paths:
         '204':
           description: The choice is requested
         '400':
-          description: '`invalid_input`: the last list has no disk with this ID that can be chosen, or `unknown_ceremony`'
+          description: '`invalid_input`: the last list has no disk with this ID that can be chosen'
           content:
             application/json:
               schema:
@@ -84,13 +84,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         '403':
-          description: '`admin_only` or `confirmation_rejected`'
+          description: '`admin_only`'
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         '503':
-          description: '`unavailable`: no database or no certificate of the Android App'
+          description: '`unavailable`: no database'
           content:
             application/json:
               schema:
@@ -1183,11 +1183,6 @@ components:
       required:
       - id
       properties:
-        confirmation:
-          oneOf:
-          - $ref: '#/components/schemas/PasskeyConfirmation'
-            description: Without it the Core checks only the Admin.
-          - type: 'null'
         id:
           type: string
           description: From `disk_choice.disks` of `get_backup`.
