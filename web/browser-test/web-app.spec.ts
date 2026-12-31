@@ -286,10 +286,16 @@ test('a device ends the Session of another one', async ({ page, browser }, testI
 });
 
 /** A profile on the disk, unlike the private windows of the other tests; `usedProfile` starts its browser again. */
-async function openProfile(playwright: PlaywrightWorkerArgs['playwright'], testInfo: TestInfo, usedProfile?: string) {
+async function openProfile(
+  playwright: PlaywrightWorkerArgs['playwright'],
+  testInfo: TestInfo,
+  usedProfile?: string,
+  channel?: string,
+) {
   const profile = usedProfile ?? (await mkdtemp(join(tmpdir(), 'web-app-profile-')));
   const { baseURL, launchOptions, locale } = testInfo.project.use;
-  const context = await playwright.chromium.launchPersistentContext(profile, { ...launchOptions, baseURL: baseURL!, locale: locale! });
+  const options = { ...launchOptions, ...(channel ? { channel } : {}), baseURL: baseURL!, locale: locale! };
+  const context = await playwright.chromium.launchPersistentContext(profile, options);
   return { context, profile, problems: watch(context) };
 }
 
@@ -461,44 +467,27 @@ test.describe('in German', () => {
   });
 });
 
-testChecklists({
+const support = {
   test,
+  user: USER,
+  phone: PHONE,
   widths: WIDTHS,
   nothingStored: NOTHING,
+  addPasskey,
   signIn,
   pressSignIn,
-  askAsPhone: (page, method, path, body) => askCore(page, method, path, body, phoneToken),
+  expectSignIn,
+  askAsPhone: (page: Page, method: string, path: string, body?: object) => askCore(page, method, path, body, phoneToken),
+  endOtherSessions,
+  devices,
   expectUsable,
   storedData,
   openProfile,
   expectNoTrace,
-});
-
-testConflicts({
-  test,
-  widths: WIDTHS,
-  addPasskey,
-  signIn,
-  pressSignIn,
-  askAsPhone: (page, method, path, body) => askCore(page, method, path, body, phoneToken),
-  expectUsable,
-  openProfile,
-});
-
-testRememberMe({
-  test,
-  user: USER,
-  phone: PHONE,
-  nothingStored: NOTHING,
-  addPasskey,
-  pressSignIn,
-  expectSignIn,
-  askAsPhone: (page, method, path, body) => askCore(page, method, path, body, phoneToken),
-  endOtherSessions,
-  devices,
-  storedData,
-  openProfile,
-});
+};
+testChecklists(support);
+testConflicts(support);
+testRememberMe(support);
 
 test.describe('recovery', () => {
   async function openRecovery(page: Page): Promise<void> {

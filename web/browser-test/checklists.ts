@@ -1,105 +1,26 @@
 import { randomUUID } from 'node:crypto';
 import { rm } from 'node:fs/promises';
 
-import { expect, type BrowserContext, type Page, type PlaywrightWorkerArgs, type TestInfo, type TestType } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 
-/** What web-app.spec.ts already has: one stack knows one Setup, so the tests of all areas run in that file. */
-interface Support {
-  test: TestType<any, any>;
-  widths: { width: number; height: number }[];
-  nothingStored: object;
-  /** Signs in at the address. */
-  signIn(page: Page, address: string): Promise<void>;
-  pressSignIn(page: Page): Promise<void>;
-  askAsPhone(page: Page, method: string, path: string, body?: object): Promise<any>;
-  expectUsable(page: Page): Promise<void>;
-  storedData(page: Page): Promise<object>;
-  openProfile(
-    playwright: PlaywrightWorkerArgs['playwright'],
-    testInfo: TestInfo,
-  ): Promise<{ context: BrowserContext; profile: string; problems: string[] }>;
-  expectNoTrace(profile: string, texts: string[]): Promise<void>;
-}
-
-interface PhoneChecklist {
-  id: string;
-  revisionId: string;
-}
+import { MAXIMUM_CONTENT_BYTES } from '../src/logic/local-items.ts';
+import { createChecklist, newEntry, phoneOf, type Support } from './support.ts';
 
 export function testChecklists(support: Support): void {
-  const { test, signIn, pressSignIn, askAsPhone, expectUsable } = support;
+  const { test, signIn, pressSignIn, expectSignIn, expectUsable } = support;
+  const { push, entriesOf } = phoneOf(support);
 
   const openEntries = (page: Page) => page.locator('app-checklist-detail ul.open li');
   const checkedEntries = (page: Page) => page.locator('app-checklist-detail ul:not(.open) li');
-  const newEntry = (page: Page) => page.getByLabel('New entry');
   const dialog = (page: Page) => page.getByRole('dialog');
 
   async function expectSynced(page: Page): Promise<void> {
     await expect(page.locator('app-checklist-detail').getByRole('img', { name: 'Synced', exact: true })).toBeVisible();
   }
 
-  async function createChecklist(page: Page, title: string, entries: string[]): Promise<void> {
-    await page.getByRole('button', { name: 'New checklist' }).click();
-    await expect(dialog(page).getByLabel('Title')).toBeFocused();
-    await page.keyboard.type(title);
-    await page.keyboard.press('Enter');
-    await expect(page.getByRole('heading', { name: title, level: 1 })).toBeFocused();
-    await newEntry(page).click();
-    for (const entry of entries) {
-      await page.keyboard.type(entry);
-      await page.keyboard.press('Enter');
-    }
-    await expect(openEntries(page)).toHaveText(entries);
-    if (entries.length > 0) await expect(newEntry(page)).toBeFocused();
-  }
-
   async function choose(page: Page, action: string): Promise<void> {
     await page.getByRole('button', { name: 'More' }).click();
     await page.getByRole('menuitem', { name: action }).click();
-  }
-
-  /** The phone sends one Revision; with `base` it changes an existing Checklist. */
-  async function pushFromPhone(page: Page, title: string, texts: string[], base?: PhoneChecklist): Promise<PhoneChecklist> {
-    const checklist = { id: base?.id ?? randomUUID(), revisionId: randomUUID() };
-    const entries = texts.map((text, index) => ({
-      id: `entry-${index}`,
-      text,
-      checked: { value: false, changed_at: 1 },
-      position: { value: index + 1, changed_at: 1 },
-    }));
-    const { results } = await askAsPhone(page, 'POST', '/sync/push', {
-      revisions: [
-        {
-          id: checklist.revisionId,
-          item_id: checklist.id,
-          module: 'checklists',
-          item_type: 'checklist',
-          encoding: 'json',
-          content: JSON.stringify({ title, entries }),
-          deleted: false,
-          parent_id: base?.revisionId ?? null,
-        },
-      ],
-    });
-    expect(results[0].rejection).toBeNull();
-    return checklist;
-  }
-
-  /** What the phone gets from the Core: the entries that are not deleted, in the order of the positions. */
-  async function entriesOnPhone(page: Page, title: string): Promise<string[] | undefined> {
-    let since = 0;
-    for (;;) {
-      const changes = await askAsPhone(page, 'GET', `/sync/changes?since=${since}`);
-      for (const { revision } of changes.items) {
-        const content = JSON.parse(revision.content);
-        if (revision.deleted || content.title !== title) continue;
-        return content.entries
-          .toSorted((one: any, other: any) => one.position.value - other.position.value)
-          .map((entry: any) => (entry.checked.value ? `✓ ${entry.text}` : entry.text));
-      }
-      if (!changes.has_more) return undefined;
-      since = changes.last_change;
-    }
   }
 
   test.describe('Checklists', () => {
@@ -109,16 +30,13 @@ export function testChecklists(support: Support): void {
       await expect(page).toHaveURL(/\/app\/checklists\/[0-9a-f-]{36}$/);
       await expect(page).toHaveTitle('Checklist');
 
-      // An empty entry, a line break, and the Enter that only ends a composition
+      // An empty entry, and the Enter that only ends a composition
       await page.keyboard.press('Enter');
       await page.keyboard.type('Stove');
-      await page.keyboard.press('Shift+Enter');
-      await page.keyboard.type('with gas');
-      await expect(newEntry(page)).toHaveValue('Stove\nwith gas');
       await newEntry(page).dispatchEvent('keydown', { key: 'Enter', isComposing: true });
       await expect(openEntries(page)).toHaveText(['Passport', 'Tent', 'Camera']);
       await page.keyboard.press('Enter');
-      await expect(openEntries(page)).toHaveText(['Passport', 'Tent', 'Camera', 'Stove\nwith gas']);
+      await expect(openEntries(page)).toHaveText(['Passport', 'Tent', 'Camera', 'Stove']);
 
       const tent = page.getByRole('checkbox', { name: 'Tent' });
       await tent.focus();
@@ -126,22 +44,22 @@ export function testChecklists(support: Support): void {
       await expect(page.getByRole('heading', { name: 'Checked', level: 2 })).toBeVisible();
       await expect(checkedEntries(page)).toHaveText(['Tent']);
       await expect(checkedEntries(page).locator('label span')).toHaveCSS('text-decoration-line', 'line-through');
-      await expect(openEntries(page)).toHaveText(['Passport', 'Camera', 'Stove\nwith gas']);
+      await expect(openEntries(page)).toHaveText(['Passport', 'Camera', 'Stove']);
       await expect(page.getByRole('checkbox', { name: 'Camera' })).toBeFocused();
       await expect(page.getByRole('status').filter({ hasText: 'Checked: Tent' })).toHaveCount(1);
 
       await expectSynced(page);
-      expect(await entriesOnPhone(page, 'Trip')).toEqual(['Passport', '✓ Tent', 'Camera', 'Stove\nwith gas']);
+      expect(await entriesOf(page, 'Trip')).toEqual(['Passport', '✓ Tent', 'Camera', 'Stove']);
 
       // While reordering, all entries are in the stored order. A step passes one of them.
       await choose(page, 'Reorder');
-      await expect(openEntries(page)).toHaveText(['Passport', 'Tent', 'Camera', 'Stove\nwith gas']);
+      await expect(openEntries(page)).toHaveText(['Passport', 'Tent', 'Camera', 'Stove']);
       await page.getByRole('button', { name: 'Move Camera up' }).click();
-      await expect(openEntries(page)).toHaveText(['Passport', 'Camera', 'Tent', 'Stove\nwith gas']);
+      await expect(openEntries(page)).toHaveText(['Passport', 'Camera', 'Tent', 'Stove']);
       await expect(page.getByRole('button', { name: 'Move Camera up' })).toBeFocused();
       await page.keyboard.press('Enter');
       await page.keyboard.press('Enter'); // at the start already
-      await expect(openEntries(page)).toHaveText(['Camera', 'Passport', 'Tent', 'Stove\nwith gas']);
+      await expect(openEntries(page)).toHaveText(['Camera', 'Passport', 'Tent', 'Stove']);
       await expect(page.getByRole('button', { name: 'Move Camera up' })).toBeFocused();
       await page.getByRole('button', { name: 'Done reordering' }).click();
       await expect(page.getByRole('button', { name: 'More' })).toBeFocused();
@@ -152,37 +70,48 @@ export function testChecklists(support: Support): void {
       await expect(checkedEntries(page)).toHaveCount(1);
       await choose(page, 'Reset check marks');
       await dialog(page).getByRole('button', { name: 'Reset' }).click();
-      await expect(openEntries(page)).toHaveText(['Camera', 'Passport', 'Tent', 'Stove\nwith gas']);
+      await expect(openEntries(page)).toHaveText(['Camera', 'Passport', 'Tent', 'Stove']);
       await expect(page.getByRole('heading', { name: 'Checked' })).toHaveCount(0);
       await expectSynced(page);
-      expect(await entriesOnPhone(page, 'Trip')).toEqual(['Camera', 'Passport', 'Tent', 'Stove\nwith gas']);
+      expect(await entriesOf(page, 'Trip')).toEqual(['Camera', 'Passport', 'Tent', 'Stove']);
     });
 
-    test('pasted lines become entries, and a text that does not fit stays in the field', async ({ page, context }) => {
+    test('pasted lines stay one entry, and a text that does not fit stays in the field', async ({ page, context }) => {
       await context.grantPermissions(['clipboard-read', 'clipboard-write']);
       await signIn(page, 'checklists');
-      await createChecklist(page, 'Pasted', []);
-      const paste = async (text: string) => {
-        await page.evaluate((copied) => navigator.clipboard.writeText(copied), text);
-        await newEntry(page).click();
-        await page.keyboard.press('Control+V');
-      };
-      await paste('Flour\r\n\r\n  Sugar \nMilk\n');
-      await expect(openEntries(page)).toHaveText(['Flour', 'Sugar', 'Milk']);
-      await expect(page.getByRole('status').filter({ hasText: '3 entries added.' })).toHaveCount(1);
+      await createChecklist(page, 'Pasted');
+      await page.evaluate(() => navigator.clipboard.writeText('Flour\nSugar'));
+      await page.keyboard.press('Control+V');
+      await expect(newEntry(page)).toHaveValue('Flour Sugar');
+      await page.keyboard.press('Enter');
+      await expect(openEntries(page)).toHaveText(['Flour Sugar']);
+      await expect(page.getByRole('status').filter({ hasText: 'Added: Flour Sugar' })).toHaveCount(1);
       await expect(newEntry(page)).toHaveValue('');
       await expect(newEntry(page)).toBeFocused();
-      await paste('Eggs\n');
-      await expect(newEntry(page)).toHaveValue('Eggs\n');
-      await expect(openEntries(page)).toHaveCount(3);
 
-      const long = 'x'.repeat(300_000);
+      const long = 'x'.repeat(MAXIMUM_CONTENT_BYTES);
       await newEntry(page).fill(long);
       await page.getByRole('button', { name: 'Add' }).click();
       await expect(page.getByRole('alert')).toHaveText('The checklist would become too large.');
       await expect(newEntry(page)).toHaveValue(long);
-      await expect(openEntries(page)).toHaveCount(3);
+      await expect(openEntries(page)).toHaveCount(1);
       await newEntry(page).fill('');
+      await expectSynced(page);
+    });
+
+    test('a check mark that no longer fits is not shown as stored', async ({ page }) => {
+      const [checked, position] = [false, 1].map((value) => ({ value, changed_at: 1 }));
+      const contentWith = (filling: string) =>
+        JSON.stringify({ title: 'Brimful', entries: [{ id: 'last', text: 'Last', checked, position }], filling });
+      const content = contentWith('x'.repeat(MAXIMUM_CONTENT_BYTES - contentWith('').length));
+      const { itemId } = await push(page, '', [], { content });
+      await signIn(page, `checklists/${itemId}`);
+      await expectSynced(page);
+      const last = page.getByRole('checkbox', { name: 'Last' });
+      await last.click();
+      await expect(page.getByRole('alert')).toHaveText('The checklist would become too large.');
+      await expect(last).not.toBeChecked();
+      await expect(page.getByRole('status').filter({ hasText: 'Checked: Last' })).toHaveCount(0);
       await expectSynced(page);
     });
 
@@ -223,15 +152,15 @@ export function testChecklists(support: Support): void {
       await expect(page.getByRole('heading', { name: 'Offline', level: 1 })).toBeVisible(); // where the User left the area
       await expectSynced(page);
       expect(await warns()).toBe(false);
-      expect(await entriesOnPhone(page, 'Offline')).toEqual(['✓ Before', 'Without network']);
+      expect(await entriesOf(page, 'Offline')).toEqual(['✓ Before', 'Without network']);
       await page.getByRole('link', { name: 'Account' }).click();
       await page.getByRole('button', { name: 'Sign out on this device' }).click();
-      await expect(page.getByRole('heading', { name: 'Sign in', level: 1 })).toBeVisible();
+      await expectSignIn(page);
     });
 
     test('a lost answer neither loses nor doubles an entry', async ({ page }) => {
       await signIn(page, 'checklists');
-      await createChecklist(page, 'Interrupted', []);
+      await createChecklist(page, 'Interrupted');
       await expectSynced(page);
       let lost = 0;
       const devTools = await page.context().newCDPSession(page);
@@ -249,12 +178,12 @@ export function testChecklists(support: Support): void {
       await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
       await expectSynced(page);
       await expect(openEntries(page)).toHaveText(['Once']);
-      expect(await entriesOnPhone(page, 'Interrupted')).toEqual(['Once']);
+      expect(await entriesOf(page, 'Interrupted')).toEqual(['Once']);
     });
 
     test('a change of the phone never takes away what the User types', async ({ page }) => {
-      const checklist = await pushFromPhone(page, 'Shared', ['Bread', 'Butter']);
-      await signIn(page, `checklists/${checklist.id}`);
+      const checklist = await push(page, 'Shared', ['Bread', 'Butter']);
+      await signIn(page, `checklists/${checklist.itemId}`);
       await expect(openEntries(page)).toHaveText(['Bread', 'Butter']);
       await newEntry(page).fill('Half a wo');
       await page.getByRole('button', { name: 'Edit Bread' }).click();
@@ -262,7 +191,7 @@ export function testChecklists(support: Support): void {
       await expect(field).toBeFocused();
       await field.fill('Rye bread');
 
-      await pushFromPhone(page, 'Shared', ['White bread', 'Butter', 'Jam'], checklist);
+      await push(page, 'Shared', ['White bread', 'Butter', 'Jam'], { base: checklist });
       await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
       await expect(openEntries(page)).toHaveText(['White bread', 'Butter', 'Jam']);
       await expect(field).toHaveValue('Rye bread');
@@ -296,9 +225,9 @@ export function testChecklists(support: Support): void {
       await expect(page).toHaveURL(/\/app\/checklists$/);
       await expect(page.getByRole('heading', { name: 'Checklists', level: 1 })).toBeFocused();
       await expect(page.getByRole('link', { name: 'Breakfast' })).toHaveCount(0);
-      await expect.poll(() => entriesOnPhone(page, 'Breakfast')).toBeUndefined();
+      await expect.poll(() => entriesOf(page, 'Breakfast')).toBeUndefined();
       // The same answer as for the Checklist of somebody else
-      for (const id of [checklist.id, randomUUID()]) {
+      for (const id of [checklist.itemId, randomUUID()]) {
         await page.goto(`checklists/${id}`);
         await pressSignIn(page);
         await expect(page.getByText('This checklist does not exist any more.')).toBeVisible();
@@ -306,10 +235,8 @@ export function testChecklists(support: Support): void {
     });
 
     test('a content of a newer version is shown as such, and nothing changes it', async ({ page }) => {
-      const id = randomUUID();
-      const revision = { id: randomUUID(), item_id: id, module: 'checklists', item_type: 'checklist', deleted: false };
-      await askAsPhone(page, 'POST', '/sync/push', { revisions: [{ ...revision, encoding: 'json-2', content: '{"new":1}', parent_id: null }] });
-      await signIn(page, `checklists/${id}`);
+      const { itemId } = await push(page, '', [], { encoding: 'json-2', content: '{"new":1}' });
+      await signIn(page, `checklists/${itemId}`);
       await expect(page.locator('app-checklist-detail').getByText('needs a newer version of the Web App')).toBeVisible();
       await page.getByRole('button', { name: 'More' }).click();
       await expect(page.getByRole('menuitem')).toHaveText(['Delete checklist']);
@@ -322,7 +249,7 @@ export function testChecklists(support: Support): void {
 
     test('a Session that ends takes no change with it', async ({ page, context }) => {
       await signIn(page, 'checklists');
-      await createChecklist(page, 'Kept', []);
+      await createChecklist(page, 'Kept');
       await expectSynced(page);
       await context.setOffline(true);
       await newEntry(page).fill('Unsent');
@@ -330,12 +257,10 @@ export function testChecklists(support: Support): void {
       await expect(openEntries(page)).toHaveText(['Unsent']);
       const otherPage = await page.context().browser()!.newPage({ baseURL: new URL('/app/', page.url()).href });
       await otherPage.goto('favicon.svg');
-      for (const session of await askAsPhone(otherPage, 'GET', '/sessions')) {
-        if (!session.is_current) await askAsPhone(otherPage, 'DELETE', `/sessions/${session.id}`);
-      }
+      await support.endOtherSessions(otherPage);
       await context.setOffline(false);
 
-      await expect(page.getByRole('heading', { name: 'Sign in', level: 1 })).toBeVisible();
+      await expectSignIn(page);
       await expect(page.getByText('This tab still has changes that the Core does not have yet.')).toBeVisible();
       await expect(page.getByText('Unsent')).toHaveCount(0);
 
@@ -347,19 +272,19 @@ export function testChecklists(support: Support): void {
       await expect(page.getByText('Unsent')).toHaveCount(0);
       await expectUsable(page);
       await page.getByRole('main').getByRole('button', { name: 'Sign out' }).click();
-      await expect(page.getByRole('heading', { name: 'Sign in', level: 1 })).toBeVisible();
+      await expectSignIn(page);
       await page.unroute('**/me');
 
       await pressSignIn(page);
       await expect(openEntries(page)).toHaveText(['Unsent']);
       await expectSynced(page);
-      expect(await entriesOnPhone(otherPage, 'Kept')).toEqual(['Unsent']);
+      expect(await entriesOf(otherPage, 'Kept')).toEqual(['Unsent']);
       await otherPage.close();
     });
 
     test('Today shows the Checklists edited last', async ({ page }) => {
       await page.waitForTimeout(1_000); // the Core counts whole seconds
-      await pushFromPhone(page, 'Newest', ['One']);
+      await push(page, 'Newest', ['One']);
       await signIn(page, 'today');
       await expect(page.locator('app-checklist-list a').first()).toContainText('Newest');
       await expect(page.locator('app-checklist-list a').first()).toContainText('0 of 1 checked');
@@ -415,7 +340,7 @@ export function testChecklists(support: Support): void {
           return document.documentElement.outerHTML;
         });
         expect(keptPage).not.toContain('Secret');
-        await expect(page.getByRole('heading', { name: 'Sign in', level: 1 })).toBeVisible();
+        await expectSignIn(page);
         await context.close();
         await support.expectNoTrace(profile, ['Secretlist', 'Secretentry', 'Secretdraft']);
         expect(problems).toEqual([]);
@@ -429,8 +354,8 @@ export function testChecklists(support: Support): void {
       test.use({ locale: 'de-DE' });
 
       test('the Checklists are German', async ({ page }) => {
-        const checklist = await pushFromPhone(page, 'Reise', ['Zelt']);
-        await signIn(page, `checklists/${checklist.id}`);
+        const checklist = await push(page, 'Reise', ['Zelt']);
+        await signIn(page, `checklists/${checklist.itemId}`);
         await page.getByRole('checkbox', { name: 'Zelt' }).check();
         await expect(page.getByRole('heading', { name: 'Abgehakt' })).toBeVisible();
         await expect(page.getByLabel('Neuer Eintrag')).toBeVisible();

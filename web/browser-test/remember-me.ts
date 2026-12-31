@@ -4,26 +4,9 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { expect, type BrowserContext, type Page, type PlaywrightWorkerArgs, type TestInfo, type TestType } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 
-interface Support {
-  test: TestType<any, any>;
-  user: string;
-  phone: string;
-  nothingStored: object;
-  addPasskey(page: Page): Promise<void>;
-  pressSignIn(page: Page): Promise<void>;
-  expectSignIn(page: Page): Promise<void>;
-  askAsPhone(page: Page, method: string, path: string, body?: object): Promise<any>;
-  endOtherSessions(page: Page): Promise<void>;
-  devices(page: Page): Promise<(string | null)[]>;
-  storedData(page: Page): Promise<object>;
-  openProfile(
-    playwright: PlaywrightWorkerArgs['playwright'],
-    testInfo: TestInfo,
-    usedProfile?: string,
-  ): Promise<{ context: BrowserContext; profile: string; problems: string[] }>;
-}
+import { createChecklist, newEntry, phoneOf, type Support } from './support.ts';
 
 /** Until the service worker has all program files. */
 export async function expectProgramFiles(page: Page): Promise<void> {
@@ -44,10 +27,10 @@ export async function expectProgramFiles(page: Page): Promise<void> {
 
 /** The Session with "Remember me": storage, several tabs, start without a network, new versions, installation. */
 export function testRememberMe(support: Support): void {
-  const { test, pressSignIn, expectSignIn, askAsPhone } = support;
+  const { test, pressSignIn, expectSignIn } = support;
+  const { entriesOf } = phoneOf(support);
 
   const entries = (page: Page) => page.locator('app-checklist-detail ul.open li');
-  const newEntry = (page: Page) => page.getByLabel('New entry');
   const box = (page: Page) => page.getByRole('checkbox', { name: 'Remember me' });
   const synced = (page: Page) => page.locator('app-checklist-detail').getByRole('img', { name: 'Synced', exact: true });
   const waiting = (page: Page) => page.locator('app-checklist-detail').getByRole('img', { name: 'Waiting for the sync' });
@@ -60,15 +43,6 @@ export function testRememberMe(support: Support): void {
     await pressSignIn(page);
   }
 
-  async function createChecklist(page: Page, title: string): Promise<void> {
-    await page.getByRole('button', { name: 'New checklist' }).click();
-    await expect(page.getByRole('dialog').getByLabel('Title')).toBeFocused();
-    await page.keyboard.type(title);
-    await page.keyboard.press('Enter');
-    await expect(page.getByRole('heading', { name: title, level: 1 })).toBeVisible();
-    await expect(synced(page)).toBeVisible();
-  }
-
   async function add(page: Page, text: string): Promise<void> {
     await newEntry(page).fill(text);
     await page.keyboard.press('Enter');
@@ -77,14 +51,6 @@ export function testRememberMe(support: Support): void {
   async function signOut(page: Page): Promise<void> {
     await page.getByRole('link', { name: 'Account' }).click();
     await page.getByRole('button', { name: 'Sign out on this device' }).click();
-  }
-
-  /** The entries that every other device gets. */
-  async function entriesOnPhone(page: Page, title: string): Promise<string[] | undefined> {
-    const { items, has_more } = await askAsPhone(page, 'GET', '/sync/changes?since=0');
-    expect(has_more).toBe(false);
-    const contents = items.map(({ revision }: any) => JSON.parse(revision.encoding === 'json' ? revision.content : '{}'));
-    return contents.find((content: any) => content.title === title)?.entries.map(({ text }: { text: string }) => text);
   }
 
   const databases = (page: Page) => page.evaluate(async () => (await indexedDB.databases()).map(({ name }) => name));
@@ -136,7 +102,7 @@ export function testRememberMe(support: Support): void {
         await page.getByRole('link', { name: 'Journey' }).click();
         await expect(entries(page)).toHaveText(['Ticket', 'Sandwich']);
         await expect(synced(page)).toBeVisible();
-        expect(await entriesOnPhone(page, 'Journey')).toEqual(['Ticket', 'Sandwich']);
+        expect(await entriesOf(page, 'Journey')).toEqual(['Ticket', 'Sandwich']);
         expect(await support.devices(page)).toEqual(['Chrome (Linux)', support.phone]);
 
         // The same address outside of the Web App still comes from the Core.
@@ -173,7 +139,7 @@ export function testRememberMe(support: Support): void {
         await expect(tab.getByRole('button', { name: 'Everything is synced' })).toHaveCount(1);
       }
       expect(await entries(other).allTextContents()).toEqual(await entries(page).allTextContents());
-      expect((await entriesOnPhone(other, 'Together'))?.toSorted()).toEqual(texts);
+      expect((await entriesOf(other, 'Together'))?.toSorted()).toEqual(texts);
 
       // Half a text in the other tab is not lost by a change here.
       await newEntry(other).fill('Half a wo');
@@ -274,7 +240,7 @@ export function testRememberMe(support: Support): void {
         await expect(entries(tab)).toHaveText(['With box']);
         await expect(synced(tab)).toBeVisible();
       }
-      expect(await entriesOnPhone(page, 'Kept in the browser')).toEqual(['With box']);
+      expect(await entriesOf(page, 'Kept in the browser')).toEqual(['With box']);
 
       // Without the box the changes go out from the memory, and then nothing stays in the browser.
       await endWithUnsent('Without box');
@@ -283,7 +249,7 @@ export function testRememberMe(support: Support): void {
       await pressSignIn(page);
       await expect(entries(page)).toHaveText(['With box', 'Without box']);
       await expect(synced(page)).toBeVisible();
-      expect(await entriesOnPhone(page, 'Kept in the browser')).toEqual(['With box', 'Without box']);
+      expect(await entriesOf(page, 'Kept in the browser')).toEqual(['With box', 'Without box']);
       await expect.poll(() => databases(page)).toEqual([]);
       await expectSignIn(other);
       await signOut(page);
@@ -368,6 +334,36 @@ export function testRememberMe(support: Support): void {
       await expect.poll(() => support.devices(page)).toEqual([support.phone]);
     });
 
+    test('a sign-out that a tab learns too late still deletes everything there', async ({ page, context }) => {
+      await support.addPasskey(page);
+      await page.goto('account');
+      await pressSignIn(page);
+      const remembering = await context.newPage();
+      await signInRemembered(remembering, 'checklists');
+      await createChecklist(remembering, 'Signed out');
+      await remembering.route('**/sync/push', (route) => route.abort());
+      await add(remembering, 'Unsent');
+      await expect(waiting(remembering)).toBeVisible();
+
+      await page.evaluate(() => {
+        const { postMessage } = BroadcastChannel.prototype;
+        BroadcastChannel.prototype.postMessage = function (message) {
+          Object.assign(window, { sendMessage: () => postMessage.call(this, message) });
+        };
+      });
+      await signOut(page);
+      await page.getByRole('button', { name: 'Delete and sign out' }).click();
+      await expectSignIn(page);
+      await expect.poll(() => databases(page)).toEqual([]);
+      // The other tab looks before the message arrives, and takes it for a deletion by the browser.
+      await remembering.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+      await expect(remembering.getByText('This tab still has changes')).toBeVisible();
+      await page.evaluate(() => (window as any).sendMessage());
+      await expect(remembering.getByText('This tab still has changes')).toHaveCount(0);
+      await expect(remembering.getByRole('alert')).toHaveCount(0);
+      await expectSignIn(remembering);
+    });
+
     test('a storage that becomes full is named and loses nothing', async ({ page }) => {
       await signInRemembered(page, 'checklists');
       await createChecklist(page, 'Full');
@@ -400,36 +396,62 @@ export function testRememberMe(support: Support): void {
       await expect(entries(page)).toHaveText(['After', 'Does not fit']);
       await expect(page.getByRole('alert')).toHaveCount(0);
       await expect(synced(page)).toBeVisible();
-      expect(await entriesOnPhone(page, 'Full')).toEqual(['After', 'Does not fit']);
+      expect(await entriesOf(page, 'Full')).toEqual(['After', 'Does not fit']);
     });
 
-    for (const problem of ['full', 'blocked']) {
-      test(`a ${problem} storage is named, and the sign-in works without it`, async ({ page, context }) => {
-        await support.addPasskey(page);
-        if (problem === 'full') {
-          const devTools = await context.newCDPSession(page);
-          await devTools.send('Storage.overrideQuotaForOrigin', { origin: new URL(page.url()).origin, quotaSize: 1 });
-        } else {
-          await page.addInitScript(() => {
-            indexedDB.open = () => {
-              throw new DOMException('', 'SecurityError');
-            };
-          });
-        }
-        await page.goto('account');
-        await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
-        await expect(page.getByRole('alert')).toHaveCount(0);
-        await box(page).check();
-        await expect(async () => {
-          await page.getByRole('button', { name: 'Sign in with passkey' }).click();
-          await expect(page.getByRole('alert')).toContainText('The browser could not use its storage.', { timeout: 2_000 });
-        }).toPass();
-        await expect.poll(() => support.devices(page)).toEqual([support.phone]);
-        await box(page).uncheck();
-        await pressSignIn(page);
-        await expect(page.getByRole('heading', { name: support.user })).toBeVisible();
-      });
+    /** The sign-in with the box fails and leaves no Session in the Core; without the box it works. */
+    async function signInWithoutStorage(page: Page): Promise<void> {
+      await support.addPasskey(page);
+      await page.goto('account');
+      await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+      await expect(page.getByRole('alert')).toHaveCount(0);
+      await box(page).check();
+      await expect(async () => {
+        await page.getByRole('button', { name: 'Sign in with passkey' }).click({ timeout: 2_000 });
+        await expect(page.getByRole('alert')).toContainText('The browser could not use its storage.', { timeout: 2_000 });
+      }).toPass({ timeout: 20_000 });
+      await expect.poll(() => support.devices(page)).toEqual([support.phone]);
+      await box(page).uncheck();
+      await pressSignIn(page);
+      await expect(page.getByRole('heading', { name: support.user })).toBeVisible();
     }
+
+    test('a full storage is named, and the sign-in works without it', async ({ page, context }) => {
+      const devTools = await context.newCDPSession(page);
+      await devTools.send('Storage.overrideQuotaForOrigin', { origin: new URL(page.url()).origin, quotaSize: 1 });
+      await signInWithoutStorage(page);
+    });
+
+    test('a browser that blocks the storage is named, and sign-in and sign-out work without it', async ({ playwright }, testInfo) => {
+      const blockingProfile = await mkdtemp(join(tmpdir(), 'web-app-profile-'));
+      await mkdir(join(blockingProfile, 'Default'));
+      const BLOCKED = 2; // the setting "Don't allow sites to save data on your device"
+      const preferences = { profile: { default_content_setting_values: { cookies: BLOCKED } } };
+      await writeFile(join(blockingProfile, 'Default/Preferences'), JSON.stringify(preferences));
+      // Only the full Chromium reads the preferences, not the small one that Playwright starts without a window.
+      const { context, problems } = await support.openProfile(playwright, testInfo, blockingProfile, 'chromium');
+      try {
+        const page = await context.newPage();
+        await page.goto('favicon.svg');
+        const isBlocked = () => navigator.locks.request('test', () => false).catch(({ name }) => name === 'SecurityError');
+        expect(await page.evaluate(isBlocked)).toBe(true);
+        await signInWithoutStorage(page);
+        await signOut(page);
+        await expectSignIn(page);
+        await expect.poll(() => support.devices(page)).toEqual([support.phone]);
+        await expect(page.getByRole('alert')).toHaveCount(0);
+
+        await pressSignIn(page);
+        await page.route('**/sign-out', (route) => route.abort());
+        await signOut(page);
+        await expectSignIn(page);
+        await expect(page.getByRole('alert')).toContainText('the Core did not confirm the sign-out');
+        expect(problems).toEqual([]);
+      } finally {
+        await context.close();
+        await rm(blockingProfile, { recursive: true, force: true });
+      }
+    });
 
     test('data that the browser deletes under an open tab goes out from its memory', async ({ page, context }) => {
       await signInRemembered(page, 'checklists');
@@ -451,7 +473,7 @@ export function testRememberMe(support: Support): void {
       await expect(entries(page)).toHaveText(['Unsent']);
       await expect(newEntry(page)).toHaveValue('Typed');
       await expect(synced(page)).toBeVisible();
-      expect(await entriesOnPhone(page, 'Evicted')).toEqual(['Unsent']);
+      expect(await entriesOf(page, 'Evicted')).toEqual(['Unsent']);
       await signOut(page);
       await expectSignIn(page);
     });
@@ -503,7 +525,7 @@ export function testRememberMe(support: Support): void {
       await context.unroute('**/sync/push');
       await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
       await expect(synced(page)).toBeVisible();
-      expect(await entriesOnPhone(page, 'Update')).toEqual(['Not sent yet', 'With the old page']);
+      expect(await entriesOf(page, 'Update')).toEqual(['Not sent yet', 'With the old page']);
     });
 
     test('the Web App can be installed', async ({ page, context }) => {

@@ -1,35 +1,16 @@
-import { randomUUID } from 'node:crypto';
 import { rm } from 'node:fs/promises';
 
-import { expect, type BrowserContext, type Page, type PlaywrightWorkerArgs, type TestInfo, type TestType } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 
 import { expectProgramFiles } from './remember-me.ts';
-
-interface Support {
-  test: TestType<any, any>;
-  widths: { width: number; height: number }[];
-  addPasskey(page: Page): Promise<void>;
-  signIn(page: Page, address: string): Promise<void>;
-  pressSignIn(page: Page): Promise<void>;
-  askAsPhone(page: Page, method: string, path: string, body?: object): Promise<any>;
-  expectUsable(page: Page): Promise<void>;
-  openProfile(
-    playwright: PlaywrightWorkerArgs['playwright'],
-    testInfo: TestInfo,
-    usedProfile?: string,
-  ): Promise<{ context: BrowserContext; profile: string; problems: string[] }>;
-}
-
-interface Revision {
-  id: string;
-  itemId: string;
-}
+import { newEntry, phoneOf, type Revision, type Support } from './support.ts';
 
 const DIFFERENT = 'Changed differently on two devices';
 
 /** The decisions on Conflicts. The phone plays both other devices: it changes the same Revision twice. */
 export function testConflicts(support: Support): void {
-  const { test, signIn, askAsPhone, expectUsable } = support;
+  const { test, signIn, expectUsable } = support;
+  const { push, checklists } = phoneOf(support);
 
   const detail = (page: Page) => page.locator('app-checklist-detail');
   const openEntries = (page: Page) => detail(page).locator('ul.open li');
@@ -38,49 +19,8 @@ export function testConflicts(support: Support): void {
   const apply = (page: Page) => dialog(page).getByRole('button', { name: 'Apply' });
   const listRow = (page: Page, title: string) => page.locator('app-checklist-list li').filter({ hasText: title });
 
-  /** One Revision of a Checklist with the entries `entry-0`, `entry-1`, ...; `undefined` as text leaves one out. */
-  async function push(
-    page: Page,
-    title: string,
-    texts: (string | undefined)[],
-    { base, ...changes }: { base?: Revision; parent_id?: null; encoding?: string; deleted?: boolean } = {},
-  ): Promise<Revision> {
-    const revision = { id: randomUUID(), itemId: base?.itemId ?? randomUUID() };
-    const entries = texts.flatMap((text, index) => {
-      if (text === undefined) return [];
-      const [checked, position] = [false, index + 1].map((value) => ({ value, changed_at: 1 }));
-      return [{ id: `entry-${index}`, text, checked, position }];
-    });
-    const { results } = await askAsPhone(page, 'POST', '/sync/push', {
-      revisions: [
-        {
-          id: revision.id,
-          item_id: revision.itemId,
-          module: 'checklists',
-          item_type: 'checklist',
-          encoding: 'json',
-          content: JSON.stringify({ title, entries }),
-          deleted: false,
-          parent_id: base?.id ?? null,
-          ...changes,
-        },
-      ],
-    });
-    expect(results[0].rejection).toBeNull();
-    return revision;
-  }
-
   /** What every other device gets. */
-  async function onPhone(page: Page, { itemId }: Revision) {
-    const { items, has_more } = await askAsPhone(page, 'GET', '/sync/changes?since=0');
-    expect(has_more).toBe(false);
-    const { revision, conflicts } = items.find(({ id }: { id: string }) => id === itemId);
-    const { title, entries } = JSON.parse(revision.content);
-    const texts = entries
-      .toSorted((one: any, other: any) => one.position.value - other.position.value)
-      .map(({ text }: { text: string }) => text);
-    return { title, texts, deleted: revision.deleted, conflicts: conflicts.length };
-  }
+  const onPhone = async (page: Page, { itemId }: Revision) => (await checklists(page)).find(({ id }) => id === itemId)!;
 
   const fetchChanges = (page: Page) => page.evaluate(() => void document.dispatchEvent(new Event('visibilitychange')));
 
@@ -105,11 +45,11 @@ export function testConflicts(support: Support): void {
       await expect(detail(page).getByText(DIFFERENT)).toHaveCount(0);
 
       // The rest stays usable.
-      await page.getByLabel('New entry').fill('Plums');
+      await newEntry(page).fill('Plums');
       await page.keyboard.press('Enter');
       await page.getByRole('checkbox', { name: 'Red apples' }).check();
       await expect(synced(page)).toBeVisible();
-      expect(await onPhone(page, base)).toMatchObject({ texts: ['Red apples', 'Pears', 'Plums'], conflicts: 1 });
+      expect(await onPhone(page, base)).toMatchObject({ texts: ['✓ Red apples', 'Pears', 'Plums'], conflicts: 1 });
 
       await marker.focus();
       await page.keyboard.press('Enter');
@@ -146,7 +86,7 @@ export function testConflicts(support: Support): void {
       await expect(page.getByRole('button', { name: 'Edit Red apples' })).toBeFocused();
       await expect(synced(page)).toBeVisible();
       await expect(page.locator('.conflict')).toHaveCount(0);
-      const all = ['Red apples', 'Green apples', 'Yellow apples', 'Pears', 'Plums'];
+      const all = ['✓ Red apples', 'Green apples', 'Yellow apples', 'Pears', 'Plums'];
       expect(await onPhone(page, base)).toMatchObject({ texts: all, conflicts: 0 });
     });
 
@@ -173,7 +113,7 @@ export function testConflicts(support: Support): void {
       await choose(page, 'Keep');
       await expect(page.getByRole('button', { name: 'Edit Broom' })).toBeFocused();
       await expect(synced(page)).toBeVisible();
-      expect(await onPhone(page, base)).toEqual({ title: 'Terrace', texts: ['Broom', 'Hose'], deleted: false, conflicts: 0 });
+      expect(await onPhone(page, base)).toMatchObject({ title: 'Terrace', texts: ['Broom', 'Hose'], deleted: false, conflicts: 0 });
     });
 
     test('a Checklist that one device deleted stays or goes', async ({ page }) => {
