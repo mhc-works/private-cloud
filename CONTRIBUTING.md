@@ -5,7 +5,8 @@ Contributions are welcome as pull requests to
 through a pull request, never by a direct push.
 
 GitHub allows the merge only when the checks of every part pass. A part that you do not change skips its
-checks, and a skipped check counts as passed.
+checks, and a skipped check counts as passed. The check `review-fix-push` never skips: a pull request that
+changes source code also needs a review by the maintainer with `/review-fix-push` on its newest commit.
 
 ## Before you start
 
