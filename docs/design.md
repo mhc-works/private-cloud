@@ -50,6 +50,10 @@ The numbers are dp in the Android App and CSS pixels in the Web App. The Web App
 - Works with a screen reader, with the largest font of the system, and in the Web App with the keyboard alone. Icons without text have a label.
 - Touch targets are at least 48 dp. Text has at least the contrast of WCAG AA, and color is never the only sign.
 
+## Checked entries
+
+Checked entries of a list, e.g. a Checklist, move below the open ones, under their own heading ("Checked"). Their text is struck through, and text and check box are muted. This is only the display: the stored order does not change, so an entry without its check mark returns to its place. While reordering, all entries are in the stored order.
+
 ## Words
 
 The German interface uses German words, also for the terms of the glossary: "Aufgaben", not "Tasks"; "Fassung", not "Revision". Code, API and docs keep the English terms.

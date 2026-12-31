@@ -11,12 +11,14 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -28,6 +30,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -36,11 +39,15 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import mhc.privatecloud.logic.Checklist
@@ -48,6 +55,9 @@ import mhc.privatecloud.logic.ChecklistEntry
 import mhc.privatecloud.logic.TextResult
 
 private val sentences = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done)
+
+/** Opacity of a checked entry. It keeps the contrast of WCAG AA (4.5:1) in light and dark. */
+private const val CHECKED_ENTRY_ALPHA = 0.65f
 
 /** One Checklist. `checklist` is `null` if it does not exist any more, or while the database [isLoading]. */
 @Composable
@@ -85,7 +95,19 @@ fun ChecklistScreen(
             return@Column
         }
 
-        LazyColumn(modifier = Modifier.weight(1f), contentPadding = PaddingValues(24.dp)) {
+        val (checkedEntries, openEntries) = checklist.entries.partition { it.isChecked }
+        val listState = rememberLazyListState()
+        val checkedIds = checkedEntries.map { it.id }.toSet()
+        var shownCheckedIds by remember { mutableStateOf(checkedIds) }
+        // The list keeps its topmost visible entry in place. If that entry moves to the other part, the list would scroll there.
+        SideEffect {
+            val topmostKey = listState.layoutInfo.visibleItemsInfo.find { it.index == listState.firstVisibleItemIndex }?.key
+            if ((topmostKey in checkedIds) != (topmostKey in shownCheckedIds)) {
+                listState.requestScrollToItem(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
+            }
+            shownCheckedIds = checkedIds
+        }
+        LazyColumn(modifier = Modifier.weight(1f), state = listState, contentPadding = PaddingValues(24.dp)) {
             item {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.weight(1f)) { Heading(checklist.title) }
@@ -112,7 +134,7 @@ fun ChecklistScreen(
             } else if (checklist.entries.isEmpty()) {
                 item { Text(stringResource(R.string.checklist_no_entries), style = MaterialTheme.typography.bodyLarge) }
             }
-            items(checklist.entries, key = { it.id }) { entry ->
+            fun entryRows(entries: List<ChecklistEntry>) = items(entries, key = { it.id }) { entry ->
                 EntryRow(
                     entry = entry,
                     isReordering = isReordering,
@@ -123,7 +145,19 @@ fun ChecklistScreen(
                     onMove = { steps -> change { app.checklists.move(id, entry.id, steps) } },
                     onEdit = { editedEntryId = entry.id },
                     onDecide = { decideOn(entry.id) },
+                    modifier = Modifier.animateItem(),
                 )
+            }
+            if (isReordering) {
+                // The stored order: an entry returns to its place there when the User removes its check mark.
+                entryRows(checklist.entries)
+            } else {
+                entryRows(openEntries)
+                if (checkedEntries.isNotEmpty()) {
+                    // The key is no string, so it never equals the ID of an entry.
+                    item(key = R.string.checklist_checked_entries) { CheckedEntriesHeading(Modifier.animateItem()) }
+                }
+                entryRows(checkedEntries)
             }
         }
         if (checklist.isReadable && !isReordering) NewEntryField(app, id)
@@ -214,6 +248,15 @@ private fun ChecklistMenu(canChange: Boolean, onRename: () -> Unit, onReorder: (
     }
 }
 
+@Composable
+private fun CheckedEntriesHeading(modifier: Modifier) {
+    Text(
+        stringResource(R.string.checklist_checked_entries),
+        modifier = modifier.padding(top = 24.dp, bottom = 8.dp).semantics { heading() },
+        style = MaterialTheme.typography.titleSmall,
+    )
+}
+
 /**
  * A tap on the row checks the entry. While reordering, arrows replace the button for editing; they work with TalkBack too.
  * An entry with a Conflict has the button for the decision instead: until then nobody can edit or delete it.
@@ -229,8 +272,10 @@ private fun EntryRow(
     onMove: (steps: Int) -> Unit,
     onEdit: () -> Unit,
     onDecide: () -> Unit,
+    modifier: Modifier,
 ) {
-    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    val checkedColor = MaterialTheme.colorScheme.onSurface.copy(alpha = CHECKED_ENTRY_ALPHA)
+    Row(modifier = modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Row(
             modifier = Modifier
                 .weight(1f)
@@ -239,8 +284,18 @@ private fun EntryRow(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Checkbox(checked = entry.isChecked, onCheckedChange = null)
-            Text(entry.text, modifier = Modifier.padding(vertical = 8.dp), style = MaterialTheme.typography.bodyLarge)
+            Checkbox(
+                checked = entry.isChecked,
+                onCheckedChange = null,
+                colors = CheckboxDefaults.colors(checkedColor = checkedColor),
+            )
+            Text(
+                entry.text,
+                modifier = Modifier.padding(vertical = 8.dp),
+                color = if (entry.isChecked) checkedColor else Color.Unspecified,
+                textDecoration = if (entry.isChecked) TextDecoration.LineThrough else null,
+                style = MaterialTheme.typography.bodyLarge,
+            )
         }
         if (isReordering) {
             IconButton(onClick = { onMove(-1) }, enabled = !isFirst) {
