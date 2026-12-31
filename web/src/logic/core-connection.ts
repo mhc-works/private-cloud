@@ -26,9 +26,15 @@ export async function askCore<T>(call: (api: DefaultApi) => Promise<T>, token?: 
   }
 }
 
-/** `no-store` keeps the answers, which hold data of the User, out of the cache of the browser. */
-const fetchWithoutTrace: typeof fetch = (address, options) =>
-  fetch(address, { ...options, cache: 'no-store', signal: AbortSignal.timeout(REQUEST_TIMEOUT_MILLISECONDS) });
+/**
+ * `no-store` keeps the answers, which hold data of the User, out of the cache of the browser, and `ngsw-bypass` keeps the
+ * request away from the service worker, which would also turn a missing network into an answer.
+ */
+const fetchWithoutTrace: typeof fetch = (address, options) => {
+  const headers = new Headers(options?.headers);
+  headers.set('ngsw-bypass', '');
+  return fetch(address, { ...options, headers, cache: 'no-store', signal: AbortSignal.timeout(REQUEST_TIMEOUT_MILLISECONDS) });
+};
 
 async function rejection(response: Response, isWithSession: boolean): Promise<Failure> {
   const { status } = response;

@@ -70,6 +70,19 @@ mat-form-field {
   width: 100%;
 }
 
+input[type='checkbox'] {
+  accent-color: var(--mat-sys-primary);
+  flex: none;
+  height: 20px;
+  margin: 0 0 0 4px;
+  width: 20px;
+
+  &:focus-visible {
+    outline: 2px solid var(--mat-sys-primary);
+    outline-offset: 2px;
+  }
+}
+
 // A heading with icons and buttons at its edge
 .heading {
   align-items: center;

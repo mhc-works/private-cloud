@@ -5,8 +5,9 @@ import type { OtherUser as Question } from '../logic/local-items.ts';
 import { texts } from '../texts/texts.ts';
 import { Items } from './items.ts';
 import { PageTitle } from './page-title.ts';
+import { Session } from './session.ts';
 
-/** After an expired Session somebody else signed in, and the tab still has changes of the previous User. */
+/** After an expired Session somebody else signed in, and there are still changes of the previous User. */
 @Component({
   selector: 'app-other-user',
   imports: [MatButton, PageTitle],
@@ -19,11 +20,12 @@ import { PageTitle } from './page-title.ts';
       <p>{{ texts.otherUserQuestion(question().count) }}</p>
     }
     <button matButton="outlined" (click)="items.deleteAndContinue()">{{ texts.deleteAndContinue }}</button>
-    <button matButton (click)="items.signOut()">{{ texts.signOut }}</button>
+    <button matButton (click)="session.signOut({ keepsItems: true })">{{ texts.signOut }}</button>
   `,
 })
 export class OtherUser {
   readonly question = input.required<Question>();
   protected readonly texts = texts;
   protected readonly items = inject(Items);
+  protected readonly session = inject(Session);
 }

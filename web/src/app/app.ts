@@ -6,6 +6,7 @@ import { Entry } from './entry.ts';
 import { Icon, type IconName } from './icon.ts';
 import { Items } from './items.ts';
 import { OtherUser } from './other-user.ts';
+import { SessionData } from './session-data.ts';
 import { Session } from './session.ts';
 
 interface Area {
@@ -34,6 +35,7 @@ export class App {
   protected readonly texts = texts;
   protected readonly areas = AREAS;
   protected readonly session = inject(Session);
+  protected readonly data = inject(SessionData);
   protected readonly items = inject(Items);
   /** The current address and, for each area by its start, the last one in it. */
   private readonly visited = signal<{ current: string; last: Record<string, string> }>({ current: '', last: {} });

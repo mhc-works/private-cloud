@@ -4,6 +4,7 @@ import { MatButton } from '@angular/material/button';
 import { MatFormField, MatLabel } from '@angular/material/form-field';
 import { MatInput } from '@angular/material/input';
 
+import type { TextResult } from '../logic/checklists.ts';
 import { texts } from '../texts/texts.ts';
 import { Items } from './items.ts';
 import { isPlainEnter } from './text-dialog.ts';
@@ -13,8 +14,8 @@ import { isPlainEnter } from './text-dialog.ts';
   selector: 'app-new-entry',
   imports: [CdkTextareaAutosize, MatButton, MatFormField, MatInput, MatLabel],
   template: `
-    @if (isTooLarge()) {
-      <p class="failure" role="alert">{{ texts.textTooLarge }}</p>
+    @if (problem(); as problem) {
+      <p class="failure" role="alert">{{ problem === 'tooLarge' ? texts.textTooLarge : texts.notStored }}</p>
     }
     <div class="row">
       <mat-form-field appearance="outline" subscriptSizing="dynamic">
@@ -39,7 +40,7 @@ export class NewEntry implements OnInit {
   readonly added = output<number>();
   protected readonly texts = texts;
   protected readonly text = signal('');
-  protected readonly isTooLarge = signal(false);
+  protected readonly problem = signal<TextResult | undefined>(undefined);
   private readonly items = inject(Items);
   private readonly field = viewChild.required<ElementRef<HTMLTextAreaElement>>('field');
 
@@ -49,7 +50,7 @@ export class NewEntry implements OnInit {
 
   protected typed(text: string): void {
     this.text.set(text);
-    this.isTooLarge.set(false);
+    this.problem.set(undefined);
     this.items.drafts.set(this.checklistId(), { seen: '', text });
   }
 
@@ -78,7 +79,8 @@ export class NewEntry implements OnInit {
     if (result === 'saved') return this.added.emit(entries.length);
     // The User may already type the next one.
     this.show([...entries, this.text()].filter((text) => text !== '').join('\n'));
-    this.isTooLarge.set(result === 'tooLarge');
+    // After `changedMeanwhile` the whole Checklist is gone, and the page says so.
+    if (result !== 'changedMeanwhile') this.problem.set(result);
   }
 
   private show(text: string): void {

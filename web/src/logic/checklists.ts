@@ -1,6 +1,6 @@
 import type { Conflict } from '../api/generated/index.ts';
 import { ChecklistContent, type ChecklistEntry } from './checklist-content.ts';
-import type { LocalItem } from './item-store.ts';
+import { StorageError, type LocalItem } from './item-store.ts';
 import { MAXIMUM_CONTENT_BYTES, sizeInBytes, type ItemState, type LocalItems } from './local-items.ts';
 
 const MODULE = 'checklists';
@@ -26,7 +26,9 @@ export type TextResult =
   /** The Sync brought something else before the User was done. Nothing was saved. */
   | 'changedMeanwhile'
   /** The Checklist would be larger than the Core allows. Nothing was saved. */
-  | 'tooLarge';
+  | 'tooLarge'
+  /** The browser could not store it, for example because its storage is full. */
+  | 'notStored';
 
 /** All Checklists, the one edited last first. */
 export function checklistsIn(items: LocalItem[]): Checklist[] {
@@ -61,7 +63,10 @@ export class Checklists {
     this.onChange = onChange;
   }
 
-  /** Returns the ID; `undefined` if the title is larger than the Core allows, or if the User just signed out. */
+  /**
+   * Returns the ID; `undefined` if the title is larger than the Core allows, or if the User just signed out. Fails with a
+   * `StorageError`.
+   */
   async create(title: string): Promise<string | undefined> {
     const content = ChecklistContent.empty(cleaned(title)).toString();
     if (sizeInBytes(content) > MAXIMUM_CONTENT_BYTES) return undefined;
@@ -128,18 +133,23 @@ export class Checklists {
     decidedVersionIds: string[] = [],
   ): Promise<TextResult> {
     let result = 'changedMeanwhile' as TextResult;
-    await this.items.update(
-      id,
-      (item) => {
-        const state = item.deleted ? undefined : change(item);
-        if (state === undefined) return undefined;
-        const size = sizeInBytes(state.content);
-        const isTooLarge = size > MAXIMUM_CONTENT_BYTES && size > sizeInBytes(item.content);
-        result = isTooLarge ? 'tooLarge' : 'saved';
-        return isTooLarge ? undefined : state;
-      },
-      decidedVersionIds,
-    );
+    try {
+      await this.items.update(
+        id,
+        (item) => {
+          const state = item.deleted ? undefined : change(item);
+          if (state === undefined) return undefined;
+          const size = sizeInBytes(state.content);
+          const isTooLarge = size > MAXIMUM_CONTENT_BYTES && size > sizeInBytes(item.content);
+          result = isTooLarge ? 'tooLarge' : 'saved';
+          return isTooLarge ? undefined : state;
+        },
+        decidedVersionIds,
+      );
+    } catch (error) {
+      if (error instanceof StorageError) return 'notStored';
+      throw error;
+    }
     if (result === 'saved') this.onChange();
     return result;
   }

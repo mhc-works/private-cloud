@@ -3,7 +3,7 @@ import { deviceName } from './device-name.ts';
 import type { Failure } from './failure.ts';
 
 /** Signs in with an existing passkey and returns the token of the new Session. */
-export async function signIn(): Promise<CoreAnswer<string>> {
+export async function signIn(isRemembered: boolean): Promise<CoreAnswer<string>> {
   const begun = await askCore((api) => api.beginSignIn());
   if (!begun.ok) return begun;
   const passkey = await askForPasskey(() => {
@@ -13,15 +13,15 @@ export async function signIn(): Promise<CoreAnswer<string>> {
   if (!passkey.ok) return passkey;
   const session = await askCore((api) =>
     api.completeSignIn({
-      completeSignInRequest: { ceremony: begun.value.ceremony, answer: passkey.value, ...sessionOfThisTab() },
+      completeSignInRequest: { ceremony: begun.value.ceremony, answer: passkey.value, ...newSession(isRemembered) },
     }),
   );
   return session.ok ? { ok: true, value: session.value.token } : session;
 }
 
 /** Device name and kind of the new Session. */
-export function sessionOfThisTab() {
-  return { device_name: deviceName(navigator.userAgent), is_persistent: false }; // the token lives only in this tab
+export function newSession(isRemembered: boolean) {
+  return { device_name: deviceName(navigator.userAgent), is_persistent: isRemembered };
 }
 
 /** The browser checks that the options in `ask` belong to the domain of this page. */

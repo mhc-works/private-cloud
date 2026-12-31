@@ -256,8 +256,7 @@ test('another User never gets the Items of the previous one', async () => {
   assert.deepEqual(await items.claim({ id: 'u-2', name: 'Robin' }, 'other', 'd-1'), { count: 1, successor: undefined });
   assert.equal((await items.read()).owner?.token, TOKEN);
   assert.equal(await items.owner('other'), undefined);
-  await items.deleteAllOf('other');
-  assert.equal((await all()).length, 1, 'the sign-out of the other User keeps them');
+  assert.equal((await all()).length, 1);
 
   await items.deleteAll(); // the User agreed
   assert.equal(await items.claim({ id: 'u-2', name: 'Robin' }, 'other', undefined), undefined);

@@ -34,18 +34,19 @@ export const de: Texts = {
       ? '1 Checkliste hat Änderungen, die der Core noch nicht hat. Beim Abmelden werden sie endgültig gelöscht.'
       : `${count} Checklisten haben Änderungen, die der Core noch nicht hat. Beim Abmelden werden sie endgültig gelöscht.`,
   signOutAnyway: 'Löschen und abmelden',
-  unsentChangesKept:
+  unsentInMemory:
     'Dieser Tab hat noch Änderungen, die der Core nicht hat. Melde dich an, um sie zu senden, und schließe den Tab nicht vorher.',
+  unsentInDatabase: 'Dieser Browser hat noch Änderungen, die der Core nicht hat. Melde dich an, um sie zu senden.',
 
   otherUser: 'Wem gehören die Daten?',
   otherUserQuestion: (count) =>
     count === 1
-      ? 'Vorher hat jemand anderes diesen Tab genutzt. 1 Checkliste dieser Person fehlt vielleicht im Core. Wenn du fortfährst, wird sie endgültig gelöscht. Wenn du dich abmeldest, bleibt sie für diese Person erhalten.'
-      : `Vorher hat jemand anderes diesen Tab genutzt. ${count} Checklisten dieser Person fehlen vielleicht im Core. Wenn du fortfährst, werden sie endgültig gelöscht. Wenn du dich abmeldest, bleiben sie für diese Person erhalten.`,
+      ? 'Vorher hat jemand anderes diesen Browser genutzt. 1 Checkliste dieser Person fehlt vielleicht im Core. Wenn du fortfährst, wird sie endgültig gelöscht. Wenn du dich abmeldest, bleibt sie für diese Person erhalten.'
+      : `Vorher hat jemand anderes diesen Browser genutzt. ${count} Checklisten dieser Person fehlen vielleicht im Core. Wenn du fortfährst, werden sie endgültig gelöscht. Wenn du dich abmeldest, bleiben sie für diese Person erhalten.`,
   sameNameQuestion: (count) =>
     count === 1
-      ? 'Dein Konto wurde neu eingerichtet. In diesem Tab ist noch 1 Checkliste von vorher, die dem Core vielleicht fehlt. In dein Konto übernehmen oder endgültig löschen?'
-      : `Dein Konto wurde neu eingerichtet. In diesem Tab sind noch ${count} Checklisten von vorher, die dem Core vielleicht fehlen. In dein Konto übernehmen oder endgültig löschen?`,
+      ? 'Dein Konto wurde neu eingerichtet. In diesem Browser ist noch 1 Checkliste von vorher, die dem Core vielleicht fehlt. In dein Konto übernehmen oder endgültig löschen?'
+      : `Dein Konto wurde neu eingerichtet. In diesem Browser sind noch ${count} Checklisten von vorher, die dem Core vielleicht fehlen. In dein Konto übernehmen oder endgültig löschen?`,
   takeOver: 'Übernehmen',
   deleteAndContinue: 'Löschen und fortfahren',
 
@@ -86,12 +87,16 @@ export const de: Texts = {
   textChangedMeanwhile: (current) =>
     `Ein anderes Gerät hat das inzwischen in „${current}“ geändert. Speichere noch einmal, um es zu ersetzen.`,
   textTooLarge: 'Die Checkliste würde zu groß.',
+  notStored:
+    'Der Browser konnte diese Änderung nicht speichern. Vielleicht ist sein Speicher voll oder gesperrt, oder eine neuere Version der Web App ist in einem anderen Tab offen. Bitte erneut versuchen.',
 
   signIn: 'Anmelden',
   signInText: 'Melde dich mit dem Passkey an, den du auch in der App nutzt.',
   signInForeignComputer:
     'An einem fremden Computer wählst du im Dialog des Browsers dein Handy und scannst den QR-Code. Der Passkey bleibt auf dem Handy.',
-  signInTabOnly: 'Du bleibst nur angemeldet, solange dieser Tab offen ist. Auch Neuladen meldet dich ab.',
+  rememberMe: 'An mich erinnern',
+  rememberMeText:
+    'Dieser Browser speichert dann deine Session und alle deine Checklisten, bis du dich abmeldest, damit sie auch ohne Netz da sind; der Browser kann sie von selbst löschen. Wähle das nur an deinem eigenen Computer: Ohne Häkchen meldet dich Schließen oder Neuladen dieses Tabs ab.',
   signInStart: 'Mit Passkey anmelden',
   signInRunning: 'Anmeldung läuft …',
 
@@ -168,9 +173,17 @@ export const de: Texts = {
   recoveryUnanswered:
     'Die Antwort des Core ging verloren. Der neue Passkey kann trotzdem schon gelten: Bitte mit ihm anmelden. Geht das nicht, auf dem Pi einen neuen Recovery Code ausgeben.',
   changeRejected:
-    'Der Core hat eine Änderung nicht angenommen. Sie bleibt in diesem Tab, und die Web App sendet sie beim nächsten Abgleich erneut.',
+    'Der Core hat eine Änderung nicht angenommen. Sie bleibt in diesem Browser, und die Web App sendet sie beim nächsten Abgleich erneut.',
   sessionEnded:
-    'Deine Session gilt nicht mehr: auf einem anderen Gerät abgemeldet oder 24 Stunden nicht genutzt. Bitte erneut anmelden.',
+    'Deine Session gilt nicht mehr: auf einem anderen Gerät abgemeldet oder zu lange nicht genutzt. Bitte erneut anmelden.',
   signOutNotConfirmed:
-    'Dieser Browser hat dich vergessen, aber der Core hat die Abmeldung nicht bestätigt. Seine Session endet spätestens nach 24 Stunden ohne Nutzung. Sofort beenden kannst du sie in der Geräteliste auf einem anderen Gerät.',
+    'Dieser Browser hat dich vergessen, aber der Core hat die Abmeldung nicht bestätigt. Seine Session endet von selbst nach 24 Stunden ohne Nutzung, mit „An mich erinnern“ nach 90 Tagen. Sofort beenden kannst du sie in der Geräteliste auf einem anderen Gerät.',
+  storageFailed:
+    'Der Browser konnte seinen Speicher nicht nutzen. Vielleicht ist er voll oder gesperrt, oder eine neuere Version der Web App ist in einem anderen Tab offen: Dann die Seite neu laden. Ohne „An mich erinnern“ geht die Anmeldung auch ohne den Speicher.',
+  storageDeleted:
+    'Die Daten der Web App sind nicht mehr im Speicher dieses Browsers: Du hast dich in einem anderen Tab abgemeldet, oder der Browser hat sie gelöscht. Bitte erneut anmelden.',
+  unsentInTab:
+    'Dieser Tab hat Änderungen, die der Core noch nicht hat, und der Speicher dieses Browsers auch. Bitte zuerst ohne „An mich erinnern“ anmelden, damit die aus diesem Tab hinausgehen.',
+  dataNotDeleted:
+    'Du bist abgemeldet, aber dieser Browser konnte deine Daten nicht löschen. Bitte lösche die Daten dieser Website in den Einstellungen des Browsers.',
 };

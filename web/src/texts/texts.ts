@@ -46,6 +46,10 @@ export function failureText(failure: Failure): string {
     case 'sessionEnded':
     case 'signOutNotConfirmed':
     case 'changeRejected':
+    case 'storageFailed':
+    case 'storageDeleted':
+    case 'unsentInTab':
+    case 'dataNotDeleted':
       return texts[failure.kind];
   }
 }

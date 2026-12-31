@@ -1,5 +1,5 @@
 import { NgTemplateOutlet } from '@angular/common';
-import { Component, ElementRef, Injector, afterNextRender, computed, inject, input, signal } from '@angular/core';
+import { Component, ElementRef, Injector, afterNextRender, computed, effect, inject, input, signal } from '@angular/core';
 import { MatButton, MatIconButton } from '@angular/material/button';
 import { MatMenu, MatMenuItem, MatMenuTrigger } from '@angular/material/menu';
 import { Router, RouterLink } from '@angular/router';
@@ -51,9 +51,17 @@ export class ChecklistDetail {
   });
   /** What just happened, for a screen reader. */
   protected readonly announcement = signal('');
+  /** The last change without a text, for example a check mark. */
+  protected readonly isNotStored = signal(false);
   private readonly router = inject(Router);
   private readonly injector = inject(Injector);
   private readonly page = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
+
+  constructor() {
+    effect(() => {
+      if (this.checklist()) this.isNotStored.set(false); // a later change is stored
+    });
+  }
 
   protected hasConflict(entry: ChecklistEntry): boolean {
     return this.checklist()!.conflicts.some(({ entry_id }) => entry_id === entry.id);
@@ -84,10 +92,14 @@ export class ChecklistDetail {
   }
 
   /** The entry moves to the other part. The focus stays at the place, so that the User can check the next one. */
-  protected async setChecked(entry: ChecklistEntry, isChecked: boolean): Promise<void> {
+  protected async setChecked(entry: ChecklistEntry, box: HTMLInputElement): Promise<void> {
+    const isChecked = box.checked;
     const neighbor = this.isReordering() ? entry : this.neighborOf(entry) ?? entry;
     const hadFocus = this.page.querySelector(entrySelector(entry.id))?.contains(document.activeElement);
-    await this.items.checklists.setChecked(this.id(), entry.id, isChecked);
+    if (!(await this.isStored(this.items.checklists.setChecked(this.id(), entry.id, isChecked)))) {
+      box.checked = !isChecked; // the binding did not change
+      return;
+    }
     this.announcement.set((isChecked ? texts.entryChecked : texts.entryUnchecked)(entry.text));
     if (hadFocus) this.afterRender(() => this.focusOn(`${entrySelector(neighbor.id)} input`));
   }
@@ -95,7 +107,7 @@ export class ChecklistDetail {
   protected async move(entry: ChecklistEntry, steps: 1 | -1): Promise<void> {
     const place = this.entries().findIndex(({ id }) => id === entry.id) + steps;
     if (place < 0 || place >= this.entries().length) return;
-    await this.items.checklists.move(this.id(), entry.id, steps);
+    if (!(await this.isStored(this.items.checklists.move(this.id(), entry.id, steps)))) return;
     this.announcement.set(texts.entryMoved(entry.text, place + 1, this.entries().length));
     // The browser drops the focus when the row moves.
     this.afterRender(() => this.focusOn(`${entrySelector(entry.id)} ${steps < 0 ? '.up' : '.down'}`));
@@ -105,18 +117,18 @@ export class ChecklistDetail {
     const entry = this.entries().find(({ id }) => id === this.editedEntryId());
     if (entry === undefined) return;
     const neighbor = this.neighborOf(entry);
-    await this.items.checklists.deleteEntry(this.id(), entry.id);
+    if (!(await this.isStored(this.items.checklists.deleteEntry(this.id(), entry.id)))) return;
     this.announcement.set(texts.entryDeleted(entry.text));
     this.afterRender(() => this.focusOn(neighbor ? `${entrySelector(neighbor.id)} button` : 'h1', 'h1'));
   }
 
   protected async resetChecks(): Promise<void> {
-    await this.items.checklists.resetChecks(this.id());
+    if (!(await this.isStored(this.items.checklists.resetChecks(this.id())))) return;
     this.announcement.set(texts.checklistResetDone);
   }
 
   protected async delete(): Promise<void> {
-    await this.items.checklists.delete(this.id(), this.checklist()?.conflicts ?? []);
+    if (!(await this.isStored(this.items.checklists.delete(this.id(), this.checklist()?.conflicts ?? [])))) return;
     this.items.drafts.delete(this.id());
     // The way back never leads to the page.
     await this.router.navigate(['/checklists'], { replaceUrl: true });
@@ -125,6 +137,11 @@ export class ChecklistDetail {
   protected added(count: number): void {
     this.announcement.set(texts.entriesAdded(count));
     this.afterRender(() => this.page.querySelector('.open li:last-child')?.scrollIntoView({ block: 'nearest' }));
+  }
+
+  private async isStored(change: Promise<TextResult>): Promise<boolean> {
+    this.isNotStored.set((await change) === 'notStored');
+    return !this.isNotStored();
   }
 
   /** In the same part of the page. */

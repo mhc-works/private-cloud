@@ -32,7 +32,7 @@ export function isPlainEnter(event: Event): boolean {
       </mat-form-field>
       @if (problem(); as problem) {
         <p class="failure" role="alert">
-          {{ problem === 'tooLarge' ? texts.textTooLarge : texts.textChangedMeanwhile(current()) }}
+          {{ problem === 'changedMeanwhile' ? texts.textChangedMeanwhile(current()) : problem === 'tooLarge' ? texts.textTooLarge : texts.notStored }}
         </p>
       }
       @if (canDelete()) {

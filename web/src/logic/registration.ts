@@ -1,17 +1,17 @@
 import type { CompleteRegistrationRequest, DefaultApi, PasskeyRegistration, SessionToken } from '../api/generated/index.ts';
 import { askCore, failed, type CoreAnswer } from './core-connection.ts';
 import type { Failure } from './failure.ts';
-import { askForPasskey, sessionOfThisTab } from './sign-in.ts';
+import { askForPasskey, newSession } from './sign-in.ts';
 
 /** Same limit as in the Core, which counts characters like the spread operator, not UTF-16 units like `length`. */
 const MAXIMUM_NAME_LENGTH = 64;
 const HTTP_NOT_FOUND = 404;
 
 /** Creates the first User of a fresh Core with a Setup Code and returns the token of the Session. */
-export async function setUp(name: string, code: string): Promise<CoreAnswer<string>> {
+export async function setUp(name: string, code: string, isRemembered: boolean): Promise<CoreAnswer<string>> {
   const userName = name.trim();
   if (userName === '' || [...userName].length > MAXIMUM_NAME_LENGTH) return failed({ kind: 'nameInvalid' });
-  return register(code, {
+  return register(code, isRemembered, {
     begin: (api, code) => api.beginSetup({ beginSetupRequest: { name: userName, code } }),
     complete: (api, completeRegistrationRequest) => api.completeSetup({ completeRegistrationRequest }),
     unanswered: { kind: 'setupUnanswered' },
@@ -19,8 +19,8 @@ export async function setUp(name: string, code: string): Promise<CoreAnswer<stri
 }
 
 /** Replaces a lost passkey with a Recovery Code. All previous passkeys and Sessions of the User end. */
-export async function recover(code: string): Promise<CoreAnswer<string>> {
-  return register(code, {
+export async function recover(code: string, isRemembered: boolean): Promise<CoreAnswer<string>> {
+  return register(code, isRemembered, {
     begin: (api, code) => api.beginRecovery({ beginRecoveryRequest: { code } }),
     complete: (api, completeRegistrationRequest) => api.completeRecovery({ completeRegistrationRequest }),
     unanswered: { kind: 'recoveryUnanswered' },
@@ -34,7 +34,11 @@ interface Registration {
   unanswered: Failure;
 }
 
-async function register(typedCode: string, { begin, complete, unanswered }: Registration): Promise<CoreAnswer<string>> {
+async function register(
+  typedCode: string,
+  isRemembered: boolean,
+  { begin, complete, unanswered }: Registration,
+): Promise<CoreAnswer<string>> {
   const code = typedCode.trim();
   if (code === '') return failed({ kind: 'codeMissing' });
   const begun = await askCore((api) => begin(api, code));
@@ -45,7 +49,7 @@ async function register(typedCode: string, { begin, complete, unanswered }: Regi
   });
   if (!passkey.ok) return passkey.failure.kind === 'noPasskeyUsed' ? failed({ kind: 'noPasskeyCreated' }) : passkey;
   const session = await askCore((api) =>
-    complete(api, { ceremony: begun.value.ceremony, answer: passkey.value, ...sessionOfThisTab() }),
+    complete(api, { ceremony: begun.value.ceremony, answer: passkey.value, ...newSession(isRemembered) }),
   );
   if (session.ok) return { ok: true, value: session.value.token };
   const failure = explained(session.failure);

@@ -1,6 +1,7 @@
 import type { DefaultApi } from '../api/generated/index.ts';
 import type { CoreAnswer } from './core-connection.ts';
 import type { Failure } from './failure.ts';
+import { StorageError } from './item-store.ts';
 import type { LocalItems, OtherUser } from './local-items.ts';
 
 /** Collects quick changes into one Sync: nginx in front of the Core takes only 10 requests per second. */
@@ -66,6 +67,8 @@ export function isWorthRepeating(result: SyncResult | undefined): boolean {
 export interface SyncSession {
   token(): string | undefined;
   request<T>(call: (api: DefaultApi) => Promise<T>, token: string): Promise<CoreAnswer<T>>;
+  /** Runs `sync` while no other tab with the same Items runs one. */
+  exclusively(sync: () => Promise<SyncResult>): Promise<SyncResult>;
 }
 
 /** Ends a Sync at once, from any depth. */
@@ -98,6 +101,11 @@ export class Sync {
     this.setStatus({ hasNetwork });
   }
 
+  /** For example of another tab with the same Items. */
+  showResult(result: SyncResult): void {
+    if (!this.status.isRunning) this.setStatus({ result });
+  }
+
   /** Asks for a Sync. Several requests shortly after each other start one. */
   async request(): Promise<void> {
     this.isRequested = true;
@@ -115,7 +123,7 @@ export class Sync {
   run(): Promise<SyncResult> {
     const run = this.lastRun.then(async () => {
       this.setStatus({ isRunning: true });
-      const result = await this.exchange();
+      const result = await this.exchangeAlone();
       // After a success there is a network, also if the browser says something else.
       this.setStatus({ isRunning: false, result, hasNetwork: this.status.hasNetwork || result.kind === 'done' });
       return result;
@@ -129,15 +137,20 @@ export class Sync {
     this.onStatus(this.status);
   }
 
+  private async exchangeAlone(): Promise<SyncResult> {
+    try {
+      return await this.session.exclusively(() => this.exchange());
+    } catch (error) {
+      if (error instanceof SyncStop) return error.result;
+      // The client does not check the answers. One with another form fails somewhere in the step that reads it.
+      return { kind: 'failed', failure: { kind: error instanceof StorageError ? 'storageFailed' : 'unexpectedAnswer' } };
+    }
+  }
+
   private async exchange(): Promise<SyncResult> {
     const token = this.session.token();
     if (token === undefined) return { kind: 'noSession' };
-    try {
-      return (await this.claim(token)) ?? (await this.pushAndFetch(token));
-    } catch (error) {
-      // The client does not check the answers. One with another form fails somewhere in the step that reads it.
-      return error instanceof SyncStop ? error.result : { kind: 'failed', failure: { kind: 'unexpectedAnswer' } };
-    }
+    return (await this.claim(token)) ?? (await this.pushAndFetch(token));
   }
 
   private async claim(token: string): Promise<SyncResult | undefined> {
@@ -145,6 +158,7 @@ export class Sync {
     const user = await this.ask(token, (api) => api.getMe());
     const hasOwner = (await this.items.read()).owner !== undefined;
     const dataState = hasOwner ? (await this.ask(token, (api) => api.listChanges({ since: 0 }))).data_state : undefined;
+    if (this.session.token() !== token) return { kind: 'noSession' };
     const otherUser = await this.items.claim(user, token, dataState);
     return otherUser && { kind: 'otherUser', ...otherUser };
   }

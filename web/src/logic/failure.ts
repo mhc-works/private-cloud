@@ -35,4 +35,12 @@ export type Failure =
   /** The browser forgot the Session, but the Core may still have it. */
   | { kind: 'signOutNotConfirmed' }
   /** The Core did not accept a change. It stays in the queue. */
-  | { kind: 'changeRejected' };
+  | { kind: 'changeRejected' }
+  /** The browser could not read or write its storage: full, blocked, or already used by a newer version of the Web App. */
+  | { kind: 'storageFailed' }
+  /** The Session is gone from the storage: the browser deleted it. */
+  | { kind: 'storageDeleted' }
+  /** Tab and storage both have changes that the Core lacks, so the tab cannot start to use the storage. */
+  | { kind: 'unsentInTab' }
+  /** The User signed out, but the browser could not delete the data. */
+  | { kind: 'dataNotDeleted' };

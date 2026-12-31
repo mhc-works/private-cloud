@@ -49,6 +49,14 @@ export interface LocalOwner {
   isComplete: boolean;
 }
 
+export interface StoredItems {
+  owner: LocalOwner | undefined;
+  items: LocalItem[];
+}
+
+/** The browser could not read or write its storage. The step changed nothing. */
+export class StorageError extends Error {}
+
 /** The rows inside one step of an `ItemStore`. Nothing that a step got from them may change: it puts a new object. */
 export interface ItemRows {
   owner(): Promise<LocalOwner | undefined>;
@@ -69,11 +77,20 @@ export interface ItemStore {
   transaction<T>(step: (rows: ItemRows) => Promise<T>): Promise<T>;
 }
 
+export async function readAll(rows: ItemRows): Promise<StoredItems> {
+  return { owner: await rows.owner(), items: await rows.items() };
+}
+
 /** Only in memory, so everything is gone with the tab. */
 export class MemoryItemStore implements ItemStore {
-  private items = new Map<string, LocalItem>();
+  private items: Map<string, LocalItem>;
   private owner: LocalOwner | undefined;
   private lastStep: Promise<unknown> = Promise.resolve();
+
+  constructor({ owner, items }: StoredItems = { owner: undefined, items: [] }) {
+    this.items = new Map(items.map((item) => [item.id, item]));
+    this.owner = owner;
+  }
 
   transaction<T>(step: (rows: ItemRows) => Promise<T>): Promise<T> {
     const result = this.lastStep.then(async () => {

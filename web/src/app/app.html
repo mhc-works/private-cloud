@@ -22,10 +22,10 @@
       <router-outlet />
     }
   </main>
-} @else {
+} @else if (!session.isLoading()) {
   <main>
     @if (items.waitingCount() > 0) {
-      <p>{{ texts.unsentChangesKept }}</p>
+      <p>{{ data.hasUnsentInMemory() ? texts.unsentInMemory : texts.unsentInDatabase }}</p>
     }
     <app-entry />
   </main>

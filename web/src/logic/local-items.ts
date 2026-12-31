@@ -1,5 +1,5 @@
 import type { ChangedItem, Changes, PushResult, PushedRevision, Rejection } from '../api/generated/index.ts';
-import type { ItemRows, ItemStore, LocalItem, LocalOwner, QueuedRevision } from './item-store.ts';
+import { readAll, type ItemRows, type ItemStore, type LocalItem, type LocalOwner, type QueuedRevision, type StoredItems } from './item-store.ts';
 
 /** Of one Item, the same limit as in the Core. */
 export const MAXIMUM_CONTENT_BYTES = 256 * 1024;
@@ -40,8 +40,8 @@ export class LocalItems {
     this.onChange = onChange;
   }
 
-  read(): Promise<{ owner: LocalOwner | undefined; items: LocalItem[] }> {
-    return this.store.transaction(async (rows) => ({ owner: await rows.owner(), items: await rows.items() }));
+  read(): Promise<StoredItems> {
+    return this.store.transaction(readAll);
   }
 
   // --- Changes of the User ---
@@ -114,11 +114,6 @@ export class LocalItems {
   /** Deletes everything, also what waits for the Sync. */
   deleteAll(): Promise<void> {
     return this.change((rows) => rows.deleteAll());
-  }
-
-  /** After a sign-out. The Items of a previous User stay if this Session never owned them. */
-  async deleteAllOf(token: string): Promise<void> {
-    await this.changeOwned(token, (rows) => rows.deleteAll());
   }
 
   // --- Sending ---

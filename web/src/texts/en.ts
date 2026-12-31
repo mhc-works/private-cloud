@@ -52,17 +52,18 @@ export const en = {
       ? '1 checklist has changes that the Core does not have yet. Signing out deletes them for good.'
       : `${count} checklists have changes that the Core does not have yet. Signing out deletes them for good.`,
   signOutAnyway: 'Delete and sign out',
-  unsentChangesKept: 'This tab still has changes that the Core does not have yet. Sign in to send them, and do not close the tab before.',
+  unsentInMemory: 'This tab still has changes that the Core does not have yet. Sign in to send them, and do not close the tab before.',
+  unsentInDatabase: 'This browser still has changes that the Core does not have yet. Sign in to send them.',
 
   otherUser: 'Whose data is this?',
   otherUserQuestion: (count: number) =>
     count === 1
-      ? 'Somebody else used this tab before. The Core may lack 1 checklist of theirs. If you continue, it is deleted for good. If you sign out, it stays for that User.'
-      : `Somebody else used this tab before. The Core may lack ${count} checklists of theirs. If you continue, they are deleted for good. If you sign out, they stay for that User.`,
+      ? 'Somebody else used this browser before. The Core may lack 1 checklist of theirs. If you continue, it is deleted for good. If you sign out, it stays for that User.'
+      : `Somebody else used this browser before. The Core may lack ${count} checklists of theirs. If you continue, they are deleted for good. If you sign out, they stay for that User.`,
   sameNameQuestion: (count: number) =>
     count === 1
-      ? 'Your account was set up again. 1 checklist from before is still in this tab, and the Core may lack it. Take it over into your account, or delete it for good?'
-      : `Your account was set up again. ${count} checklists from before are still in this tab, and the Core may lack them. Take them over into your account, or delete them for good?`,
+      ? 'Your account was set up again. 1 checklist from before is still in this browser, and the Core may lack it. Take it over into your account, or delete it for good?'
+      : `Your account was set up again. ${count} checklists from before are still in this browser, and the Core may lack them. Take them over into your account, or delete them for good?`,
   takeOver: 'Take over',
   deleteAndContinue: 'Delete and continue',
 
@@ -103,12 +104,16 @@ export const en = {
   textChangedMeanwhile: (current: string) =>
     `Another device changed this to “${current}” in the meantime. Save again to replace it.`,
   textTooLarge: 'The checklist would become too large.',
+  notStored:
+    'The browser could not store this change. Its storage may be full or blocked, or a newer version of the Web App is open in another tab. Please try again.',
 
   signIn: 'Sign in',
   signInText: 'Sign in with the passkey that you also use in the App.',
   signInForeignComputer:
     'On a computer that is not yours, choose your phone in the dialog of the browser and scan the QR code. The passkey stays on the phone.',
-  signInTabOnly: 'You stay signed in only as long as this tab is open. Reloading the page signs you out too.',
+  rememberMe: 'Remember me',
+  rememberMeText:
+    'This browser then stores your Session and all your checklists until you sign out, so that they also work without a network; the browser can delete them by itself. Choose this only on your own computer: without it, closing or reloading this tab signs you out.',
   signInStart: 'Sign in with passkey',
   signInRunning: 'Signing in …',
 
@@ -168,11 +173,19 @@ export const en = {
     'The answer of the Core got lost. The Setup may be complete nevertheless: then this page shows the sign-in, and you sign in with the passkey you just created. Otherwise please try again.',
   recoveryUnanswered:
     'The answer of the Core got lost. The new passkey may be valid nevertheless: please sign in with it. If that does not work, get a new Recovery Code on the Pi.',
-  changeRejected: 'The Core did not accept a change. It stays in this tab, and the Web App sends it again with the next sync.',
+  changeRejected: 'The Core did not accept a change. It stays in this browser, and the Web App sends it again with the next sync.',
   sessionEnded:
-    'Your Session is no longer valid: signed out on another device, or not used for 24 hours. Please sign in again.',
+    'Your Session is no longer valid: signed out on another device, or not used for too long. Please sign in again.',
   signOutNotConfirmed:
-    'This browser has forgotten you, but the Core did not confirm the sign-out. Its Session ends at the latest after 24 hours without use. You can end it at once in the device list on another device.',
+    'This browser has forgotten you, but the Core did not confirm the sign-out. Its Session ends by itself after 24 hours without use, or after 90 days if you chose “Remember me”. You can end it at once in the device list on another device.',
+  storageFailed:
+    'The browser could not use its storage. It may be full or blocked, or a newer version of the Web App is open in another tab: then reload the page. Without “Remember me” the sign-in works without the storage.',
+  storageDeleted:
+    'The data of the Web App is gone from the storage of this browser: you signed out in another tab, or the browser deleted it. Please sign in again.',
+  unsentInTab:
+    'This tab has changes that the Core does not have yet, and so has the storage of this browser. Please sign in without “Remember me” first, so that those of this tab go out.',
+  dataNotDeleted:
+    'You are signed out, but this browser could not delete your data. Please delete the data of this website in the settings of the browser.',
 };
 
 export type Texts = typeof en;

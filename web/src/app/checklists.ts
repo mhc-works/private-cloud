@@ -4,6 +4,7 @@ import { MatButton } from '@angular/material/button';
 import { ActivatedRoute, Router } from '@angular/router';
 
 import type { TextResult } from '../logic/checklists.ts';
+import { StorageError } from '../logic/item-store.ts';
 import { compareTexts, texts } from '../texts/texts.ts';
 import { ChecklistDetail } from './checklist-detail.ts';
 import { ChecklistList, ItemsLoading } from './checklist-list.ts';
@@ -82,7 +83,13 @@ export class Checklists {
   protected readonly isCreating = signal(false);
 
   protected readonly create = async (_: string, title: string): Promise<TextResult> => {
-    const id = await this.items.checklists.create(title);
+    let id: string | undefined;
+    try {
+      id = await this.items.checklists.create(title);
+    } catch (error) {
+      if (error instanceof StorageError) return 'notStored';
+      throw error;
+    }
     if (id === undefined) return 'tooLarge';
     void this.router.navigate(['/checklists', id]);
     return 'saved';

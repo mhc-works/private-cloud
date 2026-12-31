@@ -5,8 +5,8 @@ import { ErrorCode, type DeviceSession, type User } from '../api/generated/index
 import type { Failure } from '../logic/failure.ts';
 import { failureText, texts, timeText } from '../texts/texts.ts';
 import { Confirmation } from './dialog.ts';
-import { Items } from './items.ts';
 import { PageTitle } from './page-title.ts';
+import { SessionData } from './session-data.ts';
 import { Session } from './session.ts';
 
 /** Who is signed in, on which devices, and the sign-out. */
@@ -41,11 +41,11 @@ import { Session } from './session.ts';
         }
       </ul>
     }
-    <!-- Signing out deletes the Items from this tab. -->
-    <button matButton (click)="items.waitingCount() > 0 ? isAsking.set(true) : items.signOut()">{{ texts.signOut }}</button>
-    @if (isAsking()) {
-      <app-confirmation [heading]="texts.signOut" [question]="texts.signOutQuestion(items.waitingCount())"
-        [confirmation]="texts.signOutAnyway" (closed)="isAsking.set(false)" (confirmed)="items.signOut()" />
+    <!-- Signing out deletes the Items from this browser. -->
+    <button matButton (click)="askOrSignOut()">{{ texts.signOut }}</button>
+    @if (unsentCount(); as count) {
+      <app-confirmation [heading]="texts.signOut" [question]="texts.signOutQuestion(count)"
+        [confirmation]="texts.signOutAnyway" (closed)="unsentCount.set(0)" (confirmed)="signOut()" />
     }
   `,
   styles: `
@@ -60,8 +60,9 @@ export class Account {
   protected readonly failureText = failureText;
   protected readonly timeText = timeText;
   private readonly session = inject(Session);
-  protected readonly items = inject(Items);
-  protected readonly isAsking = signal(false);
+  private readonly data = inject(SessionData);
+  /** While the page asks whether to sign out in spite of them. */
+  protected readonly unsentCount = signal(0);
   protected readonly user = signal<User | undefined>(undefined);
   protected readonly devices = signal<DeviceSession[] | undefined>(undefined);
   protected readonly failure = signal<Failure | undefined>(undefined);
@@ -69,6 +70,15 @@ export class Account {
 
   constructor() {
     void this.load();
+  }
+
+  protected async askOrSignOut(): Promise<void> {
+    this.unsentCount.set(await this.data.unsentCount());
+    if (this.unsentCount() === 0) this.signOut();
+  }
+
+  protected signOut(): void {
+    void this.session.signOut({ keepsItems: false });
   }
 
   protected async load(): Promise<void> {

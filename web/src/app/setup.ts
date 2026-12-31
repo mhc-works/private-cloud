@@ -6,12 +6,13 @@ import { MatInput } from '@angular/material/input';
 import { failureText, texts } from '../texts/texts.ts';
 import { CodeField } from './code-field.ts';
 import { PageTitle } from './page-title.ts';
+import { RememberMe } from './remember-me.ts';
 import { Session } from './session.ts';
 
 /** Creates the first User of a fresh Core, who becomes Admin. */
 @Component({
   selector: 'app-setup',
-  imports: [CodeField, MatButton, MatFormField, MatHint, MatInput, MatLabel, PageTitle],
+  imports: [CodeField, MatButton, MatFormField, MatHint, MatInput, MatLabel, PageTitle, RememberMe],
   template: `
     <h1 [appPageTitle]="texts.setup">{{ texts.setup }}</h1>
     <p>{{ texts.setupText }}</p>
@@ -23,6 +24,7 @@ import { Session } from './session.ts';
       </mat-form-field>
       <app-code-field #codeField [label]="texts.setupCode" command="setup-code" />
       <p>{{ texts.passkeyStorage }}</p>
+      <app-remember-me />
       @if (session.failure(); as failure) {
         <p class="failure" role="alert">{{ failureText(failure) }}</p>
       }
