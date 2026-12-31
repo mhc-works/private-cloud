@@ -48,5 +48,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
       # The runner has Node 24, the version of core/Dockerfile, in its tool cache.
       - run: ls -d "$RUNNER_TOOL_CACHE"/node/24.*/x64/bin | sort -V | tail -1 >> "$GITHUB_PATH"
+      - run: npm ci --no-audit --no-fund && npx playwright install --with-deps chromium
+        working-directory: web
       # The script starts Postgres itself; Docker is on the runner.
       - run: android/scripts/two-devices-test.sh

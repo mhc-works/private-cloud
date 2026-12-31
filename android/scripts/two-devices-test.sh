@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Two devices against the real Core: starts Postgres in Docker, builds and starts the Core, creates a User and runs the
 # scenarios of vertrag/two-devices.json with two Web Apps (web/two-devices-test), two Android Apps, and one of each
-# (TwoDevicesTest). Everything is removed at the end. Needs Docker, the Rust toolchain, JDK 17 and Node.
+# (TwoDevicesTest). The Web Apps run in Node and in Chromium, with its database. Everything is removed at the end. Needs
+# Docker, the Rust toolchain, JDK 17, Node, and in web/: npm ci, npx playwright install chromium.
 # The last line is "OK" or "ERROR: ...".
 set -euo pipefail
 cd "$(dirname "$0")/../.."

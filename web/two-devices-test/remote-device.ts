@@ -2,9 +2,9 @@
 // standard output its answer.
 import { createInterface } from 'node:readline';
 
-import { WebDevice } from './device.ts';
+import { createNodeDevice } from './node-device.ts';
 
-const device = new WebDevice();
+const device = await createNodeDevice();
 for await (const line of createInterface({ input: process.stdin })) {
   const answer = await device.perform(JSON.parse(line)).then(
     (value) => ({ value: value ?? null }),

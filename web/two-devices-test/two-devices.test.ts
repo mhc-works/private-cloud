@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { test } from 'node:test';
+import { after, test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 
-import { WebDevice, coreState, type Step } from './device.ts';
+import { closeBrowser, createBrowserDevice } from './browser-device.ts';
+import type { Step } from './device.ts';
+import { coreState, createNodeDevice } from './node-device.ts';
 
 // android/scripts/two-devices-test.sh starts the Core. The scenarios share the User, so each looks only at its Checklists.
 interface Scenario {
@@ -26,9 +28,20 @@ const sorted = (state: any) =>
     })),
   };
 
+/** One without and one with "Remember me": Items in the memory and in the database of the browser. */
+const KINDS = [
+  { store: 'memory', createDevice: createNodeDevice },
+  { store: 'database', createDevice: createBrowserDevice },
+];
+after(closeBrowser);
+
 /** Returns whether a request was interrupted. */
-async function run(scenario: Scenario, interruption: Pick<Step, 'request' | 'phase'>): Promise<boolean> {
-  const devices = { phone: new WebDevice(), tablet: new WebDevice() };
+async function run(
+  scenario: Scenario,
+  createDevice: (typeof KINDS)[number]['createDevice'],
+  interruption: Pick<Step, 'request' | 'phase'>,
+): Promise<boolean> {
+  const devices = { phone: await createDevice(), tablet: await createDevice() };
   const { phone, tablet } = devices;
   const ids: Record<string, string> = {};
   let wasInterrupted = false;
@@ -71,19 +84,21 @@ async function run(scenario: Scenario, interruption: Pick<Step, 'request' | 'pha
   return wasInterrupted;
 }
 
-for (const scenario of scenarios) {
-  test(scenario.name, async () => {
-    for (const phase of ['before_the_core', 'after_the_core'] as const) {
-      let request = 0;
-      while (await run(scenario, { request, phase })) request++;
-      if (!scenario.steps.some(({ action }) => action === 'interrupted_sync')) return;
-      assert.ok(request > 1, 'push and fetch were both interrupted');
-    }
-  });
+for (const { store, createDevice } of KINDS) {
+  for (const scenario of scenarios) {
+    test(`${scenario.name} (${store})`, async () => {
+      for (const phase of ['before_the_core', 'after_the_core'] as const) {
+        let request = 0;
+        while (await run(scenario, createDevice, { request, phase })) request++;
+        if (!scenario.steps.some(({ action }) => action === 'interrupted_sync')) return;
+        assert.ok(request > 1, 'push and fetch were both interrupted');
+      }
+    });
+  }
 }
 
 test('many and large Checklists go out in several requests and come in pages', async () => {
-  const phone = new WebDevice();
+  const phone = await createNodeDevice();
   await phone.perform({ action: 'sync' });
   for (let count = 0; count < 3; count++) {
     const id = (await phone.checklists.create('large'))!;
@@ -92,13 +107,13 @@ test('many and large Checklists go out in several requests and come in pages', a
   for (let count = 0; count < 150; count++) await phone.checklists.create('small');
   await phone.perform({ action: 'sync' });
 
-  const tablet = new WebDevice();
+  const tablet = await createNodeDevice();
   await tablet.perform({ action: 'sync' });
   assert.deepEqual(await tablet.perform({ action: 'counts' }), await phone.perform({ action: 'counts' }));
 });
 
 test('a rejected change stays and takes up later ones, and the others go out', async () => {
-  const phone = new WebDevice();
+  const phone = await createNodeDevice();
   await phone.perform({ action: 'sync' });
   const rejectedId = (await phone.items.create('Not a Module', 'checklist', 'json', '1'))!;
   const id = (await phone.checklists.create('Trip'))!;
@@ -111,7 +126,7 @@ test('a rejected change stays and takes up later ones, and the others go out', a
 });
 
 test('a change during the Sync is neither lost nor overwritten', async () => {
-  const [phone, tablet] = [new WebDevice(), new WebDevice()];
+  const [phone, tablet] = [await createNodeDevice(), await createNodeDevice()];
   await phone.perform({ action: 'sync' });
   const id = (await phone.checklists.create('Trip'))!;
   const running = phone.run();
@@ -127,7 +142,7 @@ test('a change during the Sync is neither lost nor overwritten', async () => {
 });
 
 test('two Syncs at the same time send a change once', async () => {
-  const phone = new WebDevice();
+  const phone = await createNodeDevice();
   await phone.perform({ action: 'sync' });
   const id = (await phone.checklists.create('Trip'))!;
   const results = await Promise.all([phone.run(), phone.run()]);

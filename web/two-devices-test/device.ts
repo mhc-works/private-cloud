@@ -1,16 +1,11 @@
-import { execFileSync } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
-
 import { ChecklistContent } from '../src/logic/checklist-content.ts';
 import { Checklists, checklistsIn, type Checklist } from '../src/logic/checklists.ts';
 import { askCore } from '../src/logic/core-connection.ts';
-import { MemoryItemStore } from '../src/logic/item-store.ts';
+import type { ItemStore } from '../src/logic/item-store.ts';
 import { LocalItems } from '../src/logic/local-items.ts';
 import { Sync, type SyncResult } from '../src/logic/sync.ts';
 
-const { TEST_CORE_URL, TEST_CORE_STATE_SCRIPT } = process.env;
-if (!TEST_CORE_URL || !TEST_CORE_STATE_SCRIPT) throw new Error('run android/scripts/two-devices-test.sh');
-
+// This file runs in Node (node-device.ts) and in the browser (browser-device.ts).
 /** One step of vertrag/two-devices.json, with the ID instead of the name of the Checklist, or a question of the test. */
 export interface Step {
   action: string;
@@ -22,48 +17,69 @@ export interface Step {
   phase?: 'before_the_core' | 'after_the_core';
 }
 
-export function coreState(...command: string[]): void {
-  execFileSync(TEST_CORE_STATE_SCRIPT!, command, { stdio: ['ignore', 'ignore', 'inherit'] });
+/** What differs between Node and the browser. */
+export interface Host {
+  /** The browser adds it itself. */
+  coreAddress: string;
+  /** Creates a Session with this token in the Core. */
+  signIn(token: string): Promise<void>;
+  /** The Items of the device, from now on in the Session with this token. */
+  storeOf(token: string): Promise<ItemStore>;
+  sessionEnded(token: string): Promise<void>;
 }
 
 const devices = new Map<string, WebDevice>();
 const networkFetch = globalThis.fetch;
-// The browser adds the address of the Core itself. The network of each device can fail at one request.
+// The network of each device can fail at one request.
 globalThis.fetch = (address, options) => {
   const token = new Headers(options?.headers).get('Authorization')?.replace('Bearer ', '');
-  return devices.get(token!)!.throughNetwork(() => networkFetch(TEST_CORE_URL + address, options));
+  return devices.get(token!)!.throughNetwork(address as string, options);
 };
 
 /** The logic of the Web App in one tab. */
 export class WebDevice {
-  readonly items = new LocalItems(new MemoryItemStore());
+  readonly items = new LocalItems({ transaction: (step) => this.store.transaction(step) });
   readonly checklists = new Checklists(this.items, () => {});
   private readonly sync = new Sync(this.items, {
     token: () => this.token,
     request: async (call, token) => {
       const answer = await askCore(call, token);
-      if (!answer.ok && answer.failure.kind === 'sessionEnded') this.token = undefined;
+      if (!answer.ok && answer.failure.kind === 'sessionEnded') {
+        this.token = undefined;
+        await this.host.sessionEnded(token);
+      }
       return answer;
     },
+    exclusively: (sync) => sync(),
   });
+  private readonly host: Host;
+  private store!: ItemStore;
   private token: string | undefined;
   private requestCount = 0;
   private failing: { request: number; phase: string } | undefined;
 
-  constructor() {
-    this.signIn();
+  private constructor(host: Host) {
+    this.host = host;
   }
 
-  private signIn(): void {
-    this.token = randomUUID();
-    devices.set(this.token, this);
-    coreState('sign-in', this.token);
+  static async create(host: Host): Promise<WebDevice> {
+    const device = new WebDevice(host);
+    await device.signIn();
+    return device;
   }
 
-  async throughNetwork(request: () => Promise<Response>): Promise<Response> {
+  private async signIn(): Promise<void> {
+    const token = crypto.randomUUID();
+    devices.set(token, this);
+    await this.host.signIn(token);
+    this.store = await this.host.storeOf(token);
+    this.token = token;
+  }
+
+  async throughNetwork(address: string, options?: RequestInit): Promise<Response> {
     const phase = this.failing?.request === this.requestCount++ ? this.failing.phase : undefined;
     if (phase === 'before_the_core') throw new TypeError('no network');
-    const response = await request();
+    const response = await networkFetch(this.host.coreAddress + address, options);
     if (phase === 'after_the_core') {
       await response.arrayBuffer();
       throw new TypeError('the answer is lost');
