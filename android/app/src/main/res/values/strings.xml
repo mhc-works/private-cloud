@@ -239,6 +239,7 @@
     <string name="backup_secret_key_again">One is set. Every change needs it again</string>
     <string name="backup_error_dump_failed">The Pi could not read the database completely. Is its system disk full?</string>
     <string name="backup_error_disk_missing">The USB disk or its folder is not there. Is the disk connected?</string>
+    <string name="backup_error_disk_full" formatted="false">Too little space on the USB disk: 10 % of it stays free. Free some space on the disk, keep fewer old Backups, or use a larger disk.</string>
     <string name="backup_error_target_failed">The target does not answer, is full or refuses to write. Older Backups stay.</string>
     <string name="backup_error_provider_not_checked">The connection to the provider does not work, so nothing went there. Check it.</string>
     <string name="backup_error_wrong_password">The target already has Backups with another password. Choose an empty folder.</string>

@@ -221,6 +221,7 @@
     <string name="backup_secret_key_again">Einer ist gesetzt. Jede Änderung braucht ihn neu</string>
     <string name="backup_error_dump_failed">Der Pi konnte die Datenbank nicht ganz lesen. Ist seine Systemplatte voll?</string>
     <string name="backup_error_disk_missing">Die USB-Platte oder ihr Ordner fehlt. Ist die Platte angeschlossen?</string>
+    <string name="backup_error_disk_full" formatted="false">Zu wenig Platz auf der USB-Platte: 10 % bleiben frei. Schaffe Platz auf der Platte, behalte weniger alte Backups oder nimm eine größere Platte.</string>
     <string name="backup_error_target_failed">Das Ziel antwortet nicht, ist voll oder lässt sich nicht beschreiben. Ältere Backups bleiben.</string>
     <string name="backup_error_provider_not_checked">Die Verbindung zum Anbieter klappt nicht, deshalb ging nichts dorthin. Prüfe sie.</string>
     <string name="backup_error_wrong_password">Am Ziel liegen schon Backups mit einem anderen Passwort. Wähle einen leeren Ordner.</string>

@@ -20,6 +20,10 @@ const DISK: &str = "/mounts/disk";
 const FOLDER: &str = "/mounts/disk/private-cloud";
 /// The user `postgres` in the image.
 const USER_ID: &str = "70";
+const DISK_SIZE: &str = "64m";
+/// What else lies on the disk, outside the folder of the Backup: so much that less than 10 % stays free.
+const FOREIGN_FILE: &str = "/mounts/disk/foreign";
+const FILL_DISK: &str = "head -c 60m /dev/zero >";
 
 fn image() -> String {
     std::env::var("BACKUP_IMAGE").expect("BACKUP_IMAGE names the image of the Backup")
@@ -87,7 +91,7 @@ impl Disk {
             "--opt",
             "device=tmpfs",
             "--opt",
-            &format!("o=uid={USER_ID},mode=700"),
+            &format!("o=size={DISK_SIZE},uid={USER_ID},mode=700"),
             &volume,
         ]);
         let container = Container::start(&[
@@ -562,6 +566,51 @@ async fn service_backs_up_to_the_disk_and_removes_old_backups() {
             .sh(&format!("grep -rl _sqlx_migrations {FOLDER} || true")),
         ""
     );
+}
+
+#[tokio::test]
+#[ignore = "needs the image of the Backup: deploy/backup-test.sh"]
+async fn full_disk_gets_no_backup_but_old_ones_are_removed() {
+    let ada = SignedInAda::new(Value::Null).await;
+    let password = ada.set_backup_password().await;
+    let disk = Disk::new();
+    let provider = Provider::start().await;
+    let _service = start_service(
+        &ada.test_database,
+        &[&disk.mount()[..], &provider.trust()].concat(),
+    );
+    ada.wait_for_disk().await;
+    ada.checked_provider(&provider.settings(json!({})), SECRET_ACCESS_KEY)
+        .await;
+    let fill = format!("{FILL_DISK} {FOREIGN_FILE}");
+    let checksum = format!("sha256sum {FOREIGN_FILE}");
+    disk.container.sh(&fill);
+    let foreign = disk.container.sh(&checksum);
+    let earlier = ada.backup().await;
+    let on = json!({"enabled": true, "disk_enabled": true, "s3_enabled": true});
+    assert_eq!(ada.change_settings(on).await, done());
+    let backup = ada.finished_run(&earlier).await;
+    assert_eq!(backup["disk"]["error"], "disk_full");
+    assert_success(&backup["s3"]);
+    assert_eq!(disk.container.sh(&format!("ls -A {FOLDER}")), "");
+    assert_eq!(disk.container.sh(&checksum), foreign);
+
+    // With room again the next run works.
+    disk.container.sh(&format!("rm {FOREIGN_FILE}"));
+    assert_success(&ada.back_up_now().await["disk"]);
+    disk.make_older(&password);
+    assert_success(&ada.back_up_now().await["disk"]);
+    assert_eq!(disk.snapshot_count(&password), 2);
+
+    // Without room the old Backup goes, and the one of the last seven days stays.
+    disk.container.sh(&fill);
+    let keep_little = json!({
+        "enabled": true, "disk_enabled": true, "keep_days": 1, "keep_weeks": 0, "keep_months": 0,
+    });
+    assert_eq!(ada.change_settings(keep_little).await, done());
+    assert_eq!(ada.back_up_now().await["disk"]["error"], "disk_full");
+    assert_eq!(disk.snapshot_count(&password), 1);
+    assert_eq!(disk.container.sh(&checksum), foreign);
 }
 
 #[tokio::test]

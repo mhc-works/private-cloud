@@ -24,6 +24,8 @@ const MINUTES_LENGTH: usize = 16;
 const ALWAYS_KEPT: &str = "7d";
 const NO_REPOSITORY_EXIT_CODE: i32 = 10;
 const WRONG_PASSWORD_EXIT_CODE: i32 = 12;
+/// Of the file system of the USB disk, this share stays free for what else is on it.
+const MINIMUM_FREE_PERCENT: u64 = 10;
 
 /// The folder on the USB disk, and the directory in which the Pi mounts disks.
 #[derive(Clone)]
@@ -41,6 +43,28 @@ impl DiskFolder {
             (Ok(folder), Ok(mounts)) if folder != mounts => Ok(()),
             _ => Err(BackupError::DiskMissing),
         }
+    }
+
+    /// Whether the disk keeps its free share after a Backup of `bytes`. Asks the file system that holds the folder, so it
+    /// also works if only the folder is visible. Free is what the service may use, without the reserve of root.
+    pub async fn check_free_space(&self, bytes: u64) -> Result<(), BackupError> {
+        let mut stat = program::command("stat");
+        // Blocks, available blocks and the size of a block
+        stat.args(["-f", "-c", "%b %a %S"]).arg(&self.folder);
+        let output = program::run(&mut stat, "", OPEN_TIMEOUT).await;
+        let numbers: Vec<u64> = output
+            .text
+            .split_whitespace()
+            .filter_map(|number| number.parse().ok())
+            .collect();
+        let &[blocks, available_blocks, block_size] = numbers.as_slice() else {
+            return Err(BackupError::TargetFailed);
+        };
+        let free_afterwards = (available_blocks * block_size).saturating_sub(bytes);
+        if free_afterwards < blocks * block_size / 100 * MINIMUM_FREE_PERCENT {
+            return Err(BackupError::DiskFull);
+        }
+        Ok(())
     }
 }
 
@@ -192,10 +216,27 @@ impl Repository {
 
     /// Removes the Backups that the settings do not keep.
     pub async fn remove_old(&self, settings: &BackupSettings) -> Result<(), BackupError> {
+        self.forget(settings, &[]).await
+    }
+
+    /// For a disk without room for a new Backup: removes old ones, but creates no repository and rewrites no data.
+    // shortcut: space in a file that a kept Backup shares stays used until a later run has room again.
+    pub async fn remove_old_without_room(
+        &self,
+        settings: &BackupSettings,
+    ) -> Result<(), BackupError> {
+        if !self.open().await? {
+            return Ok(());
+        }
+        self.run_successfully(&["unlock", "--remove-all"]).await?;
+        self.forget(settings, &["--max-repack-size", "0"]).await
+    }
+
+    async fn forget(&self, settings: &BackupSettings, pruning: &[&str]) -> Result<(), BackupError> {
         let days = settings.keep_days.to_string();
         let weeks = settings.keep_weeks.to_string();
         let months = settings.keep_months.to_string();
-        self.run_successfully(&[
+        let mut arguments = vec![
             "forget",
             "--prune",
             "--group-by=",
@@ -207,9 +248,11 @@ impl Repository {
             &weeks,
             "--keep-monthly",
             &months,
-        ])
-        .await
-        .map(|_| ())
-        .map_err(|_| BackupError::CleanupFailed)
+        ];
+        arguments.extend(pruning);
+        self.run_successfully(&arguments)
+            .await
+            .map(|_| ())
+            .map_err(|_| BackupError::CleanupFailed)
     }
 }

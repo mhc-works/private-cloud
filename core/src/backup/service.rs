@@ -163,6 +163,13 @@ impl Service {
             Some(disk) => dumped.and_then(|()| disk.check()).map(|()| disk),
             None => Err(BackupError::DiskMissing),
         };
+        let room = match &disk {
+            Ok(disk) if settings.disk_enabled => match dump::size() {
+                Ok(bytes) => disk.check_free_space(bytes).await,
+                Err(_) => Err(BackupError::DumpFailed),
+            },
+            _ => Ok(()),
+        };
         let provider = if settings.s3_enabled {
             self.check_provider_again(pool).await?;
             checked_provider(pool).await?
@@ -173,8 +180,8 @@ impl Service {
 
         // Only a run that can write uses the password. From then on it stays: `core.confirm_backup_password` waits for this
         // row and then finds it in use.
-        let is_password_needed =
-            (settings.disk_enabled && disk.is_ok()) || (settings.s3_enabled && provider.is_ok());
+        let is_password_needed = (settings.disk_enabled && disk.is_ok() && room.is_ok())
+            || (settings.s3_enabled && provider.is_ok());
         let password: String = sqlx::query_scalar(
             "UPDATE core.backup_secrets SET password_in_use = password_in_use OR $1 RETURNING password",
         )
@@ -184,7 +191,21 @@ impl Service {
 
         if settings.disk_enabled {
             let repository = disk.and_then(|disk| Repository::on_disk(disk, &password));
-            back_up_to(pool, "disk", repository, &settings).await?;
+            match (room, repository) {
+                (Err(BackupError::DiskFull), Ok(repository)) => {
+                    if let Err(error) = repository.remove_old_without_room(&settings).await {
+                        tracing::warn!(
+                            backup_target = "disk",
+                            error_kind = error.kind(),
+                            "{error}"
+                        );
+                    }
+                    record(pool, "disk", None, Err(BackupError::DiskFull)).await?;
+                }
+                (room, repository) => {
+                    back_up_to(pool, "disk", room.and(repository), &settings).await?;
+                }
+            }
         }
         if settings.s3_enabled {
             let repository = provider.map(|access| Repository::at_provider(&access, &password));

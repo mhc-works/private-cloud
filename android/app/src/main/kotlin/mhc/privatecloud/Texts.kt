@@ -93,6 +93,7 @@ private fun errorCodeText(code: ErrorCode): Int = when (code) {
 fun backupErrorText(error: BackupError): Int = when (error) {
     BackupError.DUMP_FAILED -> R.string.backup_error_dump_failed
     BackupError.DISK_MISSING -> R.string.backup_error_disk_missing
+    BackupError.DISK_FULL -> R.string.backup_error_disk_full
     BackupError.TARGET_FAILED -> R.string.backup_error_target_failed
     BackupError.PROVIDER_NOT_CHECKED -> R.string.backup_error_provider_not_checked
     BackupError.WRONG_PASSWORD -> R.string.backup_error_wrong_password

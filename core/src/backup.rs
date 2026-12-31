@@ -114,6 +114,9 @@ pub enum BackupError {
     /// The folder on the USB disk is not there: the disk is not connected, not mounted or not prepared.
     #[error("the Backup folder on the USB disk is missing")]
     DiskMissing,
+    /// A Backup would leave less than 10 % of the USB disk free, so none was written.
+    #[error("the USB disk has too little free space")]
+    DiskFull,
     /// The target cannot be reached, read or written, or it is full.
     #[error("the Backup target failed")]
     TargetFailed,
@@ -140,6 +143,7 @@ impl BackupError {
         match self {
             Self::DumpFailed => "dump_failed",
             Self::DiskMissing => "disk_missing",
+            Self::DiskFull => "disk_full",
             Self::TargetFailed => "target_failed",
             Self::ProviderNotChecked => "provider_not_checked",
             Self::WrongPassword => "wrong_password",

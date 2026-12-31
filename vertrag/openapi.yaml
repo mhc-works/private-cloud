@@ -801,6 +801,7 @@ components:
       enum:
       - dump_failed
       - disk_missing
+      - disk_full
       - target_failed
       - provider_not_checked
       - wrong_password

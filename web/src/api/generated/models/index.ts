@@ -109,6 +109,7 @@ export interface Backup {
 export enum BackupError {
     DumpFailed = 'dump_failed',
     DiskMissing = 'disk_missing',
+    DiskFull = 'disk_full',
     TargetFailed = 'target_failed',
     ProviderNotChecked = 'provider_not_checked',
     WrongPassword = 'wrong_password',

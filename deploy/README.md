@@ -308,6 +308,8 @@ The Pi mounts the disk only while the Backup uses it. The folder must be directl
 
 If the disk is missing, the run fails with `disk_missing`. The service never creates the folder, so it never writes to the system disk instead.
 
+10 % of the disk always stay free. Before each run the service counts the full size of the dump; if it would not fit above that limit, the run fails with `disk_full` and writes no Backup to the disk. The provider still gets its Backup.
+
 ### S3 provider
 
 Any provider with an S3 interface and https works. It gets only encrypted data. Two rules protect the Backups if somebody takes over the Pi:
@@ -400,6 +402,7 @@ nginx writes `/opt/private-cloud/data/nginx-log/access.log` without the query, a
 | `unknown_user` | `recovery-code`: no User has exactly this name | Check the name |
 | `dump_failed` | Backup: `pg_dump` failed, or its file is not readable. No target got a Backup | Check the free space of the system disk and `sudo docker logs private-cloud-db` |
 | `disk_missing` | Backup: the folder is not on a mounted disk | Connect the disk, check `ls <mount point>`, then run `deploy.sh` |
+| `disk_full` | Backup: the new Backup would leave less than 10 % of the USB disk free. Nothing new was written; old Backups were still removed as the settings say | Free space on the disk, keep fewer old Backups in the Superapp, or use a larger disk. The next run works without any other step |
 | `target_failed` | Backup: the target does not answer, is full or refuses to write. The older Backups stay | Check the free space and the connection; check the provider in the Superapp |
 | `provider_not_checked` | Backup: the last check of the provider did not succeed, so nothing went there | The service repeats the check before each run. If it fails again, correct the access in the Superapp |
 | `wrong_password` | Backup or `restore`: the target belongs to another password | Restore: check the password. Backup: another Core uses the folder; choose an empty one |
