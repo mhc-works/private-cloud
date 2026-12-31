@@ -223,6 +223,7 @@ install_disk_units() {
   sudo systemctl start private-cloud-disk.service || note "WARNING: cannot list the USB disks (sudo journalctl -u private-cloud-disk)"
 }
 
+folder_is_released() { sudo test /mnt/private_cloud/folder-ready -nt "$DISK_STATE_DIRECTORY/chosen"; }
 # Uses the folder as the Backup does, so the Pi mounts the disk. The folder belongs to the user of the Backup.
 disk_is_ready() { [ "$(sudo stat -c %u "$BACKUP_MOUNT_POINT/." 2>/dev/null)" = "$BACKUP_USER_ID" ]; }
 
@@ -230,7 +231,7 @@ disk_is_ready() { [ "$(sudo stat -c %u "$BACKUP_MOUNT_POINT/." 2>/dev/null)" = "
 wait_for_folder() {
   local _
   for _ in $(seq "$FOLDER_TIMEOUT_SECONDS"); do
-    if sudo test /mnt/private_cloud/folder-ready -nt "$DISK_STATE_DIRECTORY/chosen"; then return 0; fi
+    if folder_is_released; then return 0; fi
     sleep 1
   done
   return 1
@@ -288,7 +289,8 @@ fi
 util_linux=$(mount --version | grep -Eo '[0-9]+\.[0-9]+' | head -n 1)
 if printf '%s\n' "$OLDEST_UTIL_LINUX" "$util_linux" | sort -V -C; then
   install_disk_units
-  if sudo test -L "$DISK_MOUNT_DIRECTORY/device" && disk_is_ready; then
+  # Without the second check a choice that the Pi never finished checking would look ready here, but not to the Backup.
+  if sudo test -L "$DISK_MOUNT_DIRECTORY/device" && folder_is_released && disk_is_ready; then
     note "the disk for the Backup is ready"
   else
     if sudo test -L "$DISK_MOUNT_DIRECTORY/device"; then
