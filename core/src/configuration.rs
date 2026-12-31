@@ -2,7 +2,7 @@
 
 use std::env::{self, VarError};
 use std::net::{Ipv4Addr, SocketAddr};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
 use sqlx::postgres::PgConnectOptions;
@@ -10,6 +10,7 @@ use sqlx::postgres::PgConnectOptions;
 use crate::backup::dump::PostgresServer;
 use crate::backup::repository::DiskFolder;
 use crate::passkey::Passkeys;
+use crate::web_app::WebApp;
 
 const DEFAULT_LISTEN_ADDRESS: SocketAddr =
     SocketAddr::new(std::net::IpAddr::V4(Ipv4Addr::UNSPECIFIED), 8080);
@@ -77,20 +78,30 @@ pub fn listen_address() -> Result<SocketAddr, ConfigurationError> {
 }
 
 /// `CORE_RELYING_PARTY_ID` is the domain of the passkeys. `CORE_ANDROID_CERTIFICATE_FINGERPRINTS` lists the SHA-256
-/// of the certificates that sign the Android App, separated by commas; without one there are no passkeys.
-pub fn passkeys() -> Result<Option<Passkeys>, ConfigurationError> {
+/// of the certificates that sign the Android App, separated by commas; without one only the Web App has passkeys.
+pub fn passkeys() -> Result<Passkeys, ConfigurationError> {
     let relying_party_id = required("CORE_RELYING_PARTY_ID")?;
     let variable = "CORE_ANDROID_CERTIFICATE_FINGERPRINTS";
     let fingerprints = optional(variable)?.unwrap_or_default();
-    if fingerprints.trim().is_empty() {
-        return Ok(None);
-    }
-    fingerprints
-        .split(',')
-        .map(|fingerprint| fingerprint.trim().parse())
-        .collect::<Result<_, _>>()
+    let certificates = if fingerprints.trim().is_empty() {
+        Ok(Vec::new())
+    } else {
+        fingerprints
+            .split(',')
+            .map(|fingerprint| fingerprint.trim().parse())
+            .collect()
+    };
+    certificates
         .and_then(|certificates| Passkeys::new(&relying_party_id, certificates))
-        .map(Some)
+        .map_err(|_| ConfigurationError { variable })
+}
+
+/// `CORE_WEB_APP_FOLDER` holds the built Web App; the image of the Core sets it. Without it there is only the API.
+pub fn web_app() -> Result<Option<WebApp>, ConfigurationError> {
+    let variable = "CORE_WEB_APP_FOLDER";
+    optional(variable)?
+        .map(|folder| WebApp::load(Path::new(&folder)))
+        .transpose()
         .map_err(|_| ConfigurationError { variable })
 }
 

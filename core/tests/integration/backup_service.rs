@@ -1030,7 +1030,7 @@ async fn damaged_backup_fails_the_trial_and_restores_nothing() {
     assert!(ada.test_database.database_names().await.len() <= names_before);
 }
 
-/// The schema before the Backup existed stands for an older version, and an unknown migration for a newer one.
+/// The schema before the migrations 3 and 4 stands for an older version, and an unknown migration for a newer one.
 #[tokio::test]
 #[ignore = "needs the image of the Backup: deploy/backup-test.sh"]
 async fn older_schema_is_migrated_and_a_newer_one_refused() {
@@ -1039,9 +1039,15 @@ async fn older_schema_is_migrated_and_a_newer_one_refused() {
     let expected = data(&old.test_database).await;
     old.test_database
         .execute_as_admin(
-            "DROP TABLE core.backup_settings, core.backup_secrets, core.backup_state, core.backup_targets, core.data_state;
+            "CREATE FUNCTION core.is_session_expired(last_used_at timestamptz) RETURNS boolean LANGUAGE sql STABLE
+               AS $$ SELECT false $$;
+             ALTER POLICY sessions_own ON core.sessions
+               USING (user_id = core.current_user_id() AND NOT core.is_session_expired(last_used_at));
+             DROP FUNCTION core.is_session_expired(timestamptz, boolean);
+             ALTER TABLE core.sessions DROP COLUMN is_persistent;
+             DROP TABLE core.backup_settings, core.backup_secrets, core.backup_state, core.backup_targets, core.data_state;
              DROP FUNCTION core.confirm_backup_password, core.last_planned_backup, core.is_admin;
-             DELETE FROM _sqlx_migrations WHERE version = 3;",
+             DELETE FROM _sqlx_migrations WHERE version >= 3;",
         )
         .await;
     let mut row_counts: Value = old

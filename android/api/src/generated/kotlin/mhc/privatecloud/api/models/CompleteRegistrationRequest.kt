@@ -26,6 +26,7 @@ import kotlinx.serialization.Contextual
  * @param answer JSON text of the `RegistrationResponseJSON`, unchanged from the device.
  * @param ceremony The value from the first step.
  * @param deviceName Name for the device list, at most 64 characters. Control characters and outer spaces are removed.
+ * @param isPersistent `false` for a browser that forgets the User with its tab: the Session then ends after 24 hours without use instead of 90 days.
  */
 @Serializable
 
@@ -41,7 +42,11 @@ data class CompleteRegistrationRequest (
 
     /* Name for the device list, at most 64 characters. Control characters and outer spaces are removed. */
     @SerialName(value = "device_name")
-    val deviceName: kotlin.String? = null
+    val deviceName: kotlin.String? = null,
+
+    /* `false` for a browser that forgets the User with its tab: the Session then ends after 24 hours without use instead of 90 days. */
+    @SerialName(value = "is_persistent")
+    val isPersistent: kotlin.Boolean? = true
 
 ) {
 

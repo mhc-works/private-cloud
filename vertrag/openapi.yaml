@@ -316,7 +316,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         '503':
-          description: '`unavailable`: no database or no certificate of the Android App'
+          description: '`unavailable`: no database'
           content:
             application/json:
               schema:
@@ -375,7 +375,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         '503':
-          description: '`unavailable`: no database or no certificate of the Android App'
+          description: '`unavailable`: no database'
           content:
             application/json:
               schema:
@@ -415,7 +415,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         '503':
-          description: '`unavailable`: no database or no certificate of the Android App'
+          description: '`unavailable`: no database'
           content:
             application/json:
               schema:
@@ -517,7 +517,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         '503':
-          description: '`unavailable`: no database or no certificate of the Android App'
+          description: '`unavailable`: no database'
           content:
             application/json:
               schema:
@@ -561,7 +561,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         '503':
-          description: '`unavailable`: no database or no certificate of the Android App'
+          description: '`unavailable`: no database'
           content:
             application/json:
               schema:
@@ -580,12 +580,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/PasskeySignIn'
-        '503':
-          description: '`unavailable`: no certificate of the Android App'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
       security:
       - {}
   /sign-in/complete:
@@ -619,7 +613,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         '503':
-          description: '`unavailable`: no database or no certificate of the Android App'
+          description: '`unavailable`: no database'
           content:
             application/json:
               schema:
@@ -1058,6 +1052,12 @@ components:
           - string
           - 'null'
           description: Name for the device list, at most 64 characters. Control characters and outer spaces are removed.
+        is_persistent:
+          type: boolean
+          description: |-
+            `false` for a browser that forgets the User with its tab: the Session then ends after 24 hours without use instead
+            of 90 days.
+          default: true
     CompleteSignInRequest:
       type: object
       required:
@@ -1075,6 +1075,12 @@ components:
           - string
           - 'null'
           description: Name for the device list, at most 64 characters. Control characters and outer spaces are removed.
+        is_persistent:
+          type: boolean
+          description: |-
+            `false` for a browser that forgets the User with its tab: the Session then ends after 24 hours without use instead
+            of 90 days.
+          default: true
     ConfirmBackupPasswordRequest:
       type: object
       required:

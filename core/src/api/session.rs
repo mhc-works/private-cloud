@@ -17,6 +17,11 @@ pub struct SessionToken {
     pub token: String,
 }
 
+/// The published Android App does not send the choice.
+pub fn default_is_persistent() -> bool {
+    true
+}
+
 /// Handlers take the Session that `check_access` verified. A public operation has none.
 impl<S: Sync> FromRequestParts<S> for VerifiedSession {
     type Rejection = ErrorCode;

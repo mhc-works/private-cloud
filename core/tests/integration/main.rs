@@ -17,3 +17,4 @@ mod sessions;
 mod setup;
 mod sign_in;
 mod sync;
+mod web_app;

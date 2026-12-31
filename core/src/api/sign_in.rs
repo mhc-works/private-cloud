@@ -4,9 +4,9 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use webauthn_rs_core::proto::AuthenticationState;
 
-use super::session::SessionToken;
+use super::session::{SessionToken, default_is_persistent};
 use super::{AppState, ErrorCode, ErrorResponse, JsonBody};
-use crate::session::DeviceName;
+use crate::session::{DeviceName, NewSession};
 use crate::sign_in::{self, SignInError};
 
 #[derive(Serialize, ToSchema)]
@@ -20,7 +20,7 @@ pub struct PasskeySignIn {
 impl PasskeySignIn {
     pub fn options(state: &AppState) -> Result<(String, AuthenticationState), ErrorCode> {
         let (options, authentication) = state
-            .passkeys()?
+            .passkeys
             .begin_authentication()
             .map_err(|_| ErrorCode::Internal)?;
         let options = serde_json::to_string(&options).map_err(|_| ErrorCode::Internal)?;
@@ -38,6 +38,11 @@ pub struct CompleteSignInRequest {
     #[serde(default)]
     #[schema(value_type = Option<String>)]
     device_name: DeviceName,
+    /// `false` for a browser that forgets the User with its tab: the Session then ends after 24 hours without use instead
+    /// of 90 days.
+    #[serde(default = "default_is_persistent")]
+    #[schema(default = true)]
+    is_persistent: bool,
 }
 
 impl From<SignInError> for ErrorCode {
@@ -58,7 +63,6 @@ impl From<SignInError> for ErrorCode {
     security(()),
     responses(
         (status = 200, description = "Options for the passkey", body = PasskeySignIn),
-        (status = 503, description = "`unavailable`: no certificate of the Android App", body = ErrorResponse),
     )
 )]
 pub async fn begin_sign_in(
@@ -81,24 +85,27 @@ pub async fn begin_sign_in(
         (status = 200, description = "The User is signed in", body = SessionToken),
         (status = 400, description = "`invalid_input` or `unknown_ceremony`", body = ErrorResponse),
         (status = 401, description = "`sign_in_rejected`", body = ErrorResponse),
-        (status = 503, description = "`unavailable`: no database or no certificate of the Android App", body = ErrorResponse),
+        (status = 503, description = "`unavailable`: no database", body = ErrorResponse),
     )
 )]
 pub async fn complete_sign_in(
     State(state): State<AppState>,
     JsonBody(request): JsonBody<CompleteSignInRequest>,
 ) -> Result<Json<SessionToken>, ErrorCode> {
-    let passkeys = state.passkeys()?;
     let authentication = state
         .sign_in_ceremonies
         .take(&request.ceremony)
         .ok_or(ErrorCode::UnknownCeremony)?;
+    let new_session = NewSession {
+        device_name: request.device_name,
+        is_persistent: request.is_persistent,
+    };
     let token = sign_in::complete(
         &state.database,
-        passkeys,
+        &state.passkeys,
         &authentication,
         &request.answer,
-        &request.device_name,
+        &new_session,
     )
     .await?;
     Ok(Json(SessionToken { token }))

@@ -39,20 +39,29 @@ impl TryFrom<Option<String>> for DeviceName {
     }
 }
 
+/// What a client says about the Session that it wants.
+pub struct NewSession {
+    pub device_name: DeviceName,
+    pub is_persistent: bool,
+}
+
 /// Creates a Session and returns its token. The database keeps only the hash, so the token cannot be read again.
 /// The transaction must belong to the User.
 pub async fn create(
     transaction: &mut Transaction<'static, Postgres>,
     user_id: UserId,
-    device_name: &DeviceName,
+    new_session: &NewSession,
 ) -> Result<String, DatabaseError> {
     let token = secret::random_token();
-    sqlx::query("INSERT INTO core.sessions (user_id, token_hash, device_name) VALUES ($1, $2, $3)")
-        .bind(user_id.0)
-        .bind(secret::hash(&token))
-        .bind(&device_name.0)
-        .execute(&mut **transaction)
-        .await?;
+    sqlx::query(
+        "INSERT INTO core.sessions (user_id, token_hash, device_name, is_persistent) VALUES ($1, $2, $3, $4)",
+    )
+    .bind(user_id.0)
+    .bind(secret::hash(&token))
+    .bind(&new_session.device_name.0)
+    .bind(new_session.is_persistent)
+    .execute(&mut **transaction)
+    .await?;
     Ok(token)
 }
 

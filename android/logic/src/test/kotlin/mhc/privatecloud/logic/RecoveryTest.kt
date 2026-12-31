@@ -38,7 +38,10 @@ class RecoveryTest {
         assertEquals(listOf(coreOptions), device.createOptions)
         val completion = server.takeRequest()
         assertEquals("POST /recovery/complete", completion.line())
-        assertEquals(mapOf("ceremony" to "c-1", "answer" to deviceAnswer, "device_name" to "Pixel 9"), completion.jsonFields())
+        assertEquals(
+            mapOf("ceremony" to "c-1", "answer" to deviceAnswer, "device_name" to "Pixel 9", "is_persistent" to "true"),
+            completion.jsonFields(),
+        )
     }
 
     @Test

@@ -262,7 +262,7 @@
     <string name="error_setup_completed">Dieser Core ist schon eingerichtet. Das Setup gibt es nur einmal.</string>
     <string name="error_backup_not_ready">Das Backup ist dafür nicht bereit. Vielleicht hat ein anderes Gerät etwas geändert: Es braucht ein bestätigtes Passwort und ein Ziel, das funktioniert.</string>
     <string name="error_internal">Der Core hat einen internen Fehler. Bitte später erneut versuchen.</string>
-    <string name="error_unavailable">Der Core ist nicht bereit: Seine Datenbank antwortet nicht, oder ihm fehlt der Fingerabdruck dieser App.</string>
+    <string name="error_unavailable">Der Core ist nicht bereit: Seine Datenbank antwortet nicht.</string>
 
     <string name="failure_unknown_error_code">Der Core meldet einen Fehler, den diese Version der App nicht kennt (HTTP %1$d). Bitte die App aktualisieren oder es später erneut versuchen.</string>
     <string name="failure_http_client_error">Der Core unter %1$s lehnt die Anfrage ab (HTTP %2$d). Stimmt die Adresse?</string>

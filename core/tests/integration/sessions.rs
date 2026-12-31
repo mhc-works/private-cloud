@@ -2,7 +2,7 @@ use axum::http::StatusCode;
 use serde_json::{Value, json};
 
 use crate::http::{
-    core, error, send_to, send_with_authorization, send_with_token, unreachable_database,
+    core, error, post, send_to, send_with_authorization, send_with_token, unreachable_database,
 };
 use crate::sign_in::{SignedInAda, token};
 
@@ -36,7 +36,7 @@ pub async fn me(ada: &SignedInAda, token: &str) -> (StatusCode, Value) {
 }
 
 /// Lets every Session look unused since `interval`.
-async fn set_last_use(ada: &SignedInAda, interval: &str) {
+pub async fn set_last_use(ada: &SignedInAda, interval: &str) {
     ada.test_database
         .execute_as_admin(&format!(
             "UPDATE core.sessions SET last_used_at = now() - interval '{interval}'"
@@ -209,6 +209,23 @@ async fn session_expires_after_90_days_without_use() {
     let list = sessions(&ada, &tablet).await;
     assert_eq!(list.len(), 1);
     assert_eq!(list[0]["device_name"], "Tablet");
+}
+
+#[tokio::test]
+async fn session_that_is_not_persistent_expires_after_24_hours_without_use() {
+    let ada = SignedInAda::new("Phone".into()).await;
+    let mut body = ada.sign_in_body("Browser".into()).await;
+    body["is_persistent"] = false.into();
+    let (_, answer) = post(&ada.core, "/sign-in/complete", &body).await;
+    let browser = token(&answer);
+
+    set_last_use(&ada, "23 hours 59 minutes").await;
+    assert_eq!(me(&ada, &browser).await.0, StatusCode::OK);
+    set_last_use(&ada, "24 hours").await;
+    assert_eq!(me(&ada, &browser).await, error(401, "not_signed_in"));
+    let list = sessions(&ada, &ada.token).await;
+    assert_eq!(list.len(), 1);
+    assert_eq!(list[0]["device_name"], "Phone");
 }
 
 #[tokio::test]
