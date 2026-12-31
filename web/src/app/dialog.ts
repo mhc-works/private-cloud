@@ -9,7 +9,7 @@ let count = 0;
 @Component({
   selector: 'app-dialog',
   template: `
-    <dialog #dialog [attr.aria-labelledby]="headingId" (close)="closedByBrowser()">
+    <dialog #dialog [attr.aria-labelledby]="headingId" (cancel)="cancelled($event)" (close)="closedByBrowser()">
       <h2 [id]="headingId">{{ heading() }}</h2>
       <ng-content />
       <div class="actions"><ng-content select="[dialogAction]" /></div>
@@ -59,6 +59,16 @@ export class Dialog {
     });
   }
 
+  /**
+   * The browser would close the dialog at once, but tell so only later. If the User opens it again in between, that message
+   * would close it.
+   */
+  protected cancelled(event: Event): void {
+    event.preventDefault();
+    this.closed.emit();
+  }
+
+  /** Only if the browser does not ask with `cancel` first. */
   protected closedByBrowser(): void {
     if (!this.isDestroyed) this.closed.emit();
   }

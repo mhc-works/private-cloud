@@ -51,6 +51,16 @@ export function testConflicts(support: Support): void {
       await expect(synced(page)).toBeVisible();
       expect(await onPhone(page, base)).toMatchObject({ texts: ['✓ Red apples', 'Pears', 'Plums'], conflicts: 1 });
 
+      // On a slow computer the browser tells late that it closed a dialog. That must not close the next one.
+      await page.evaluate((delayMilliseconds) => {
+        const tellLate = (event: Event) => {
+          if (!event.isTrusted) return;
+          event.stopImmediatePropagation();
+          const { target } = event;
+          setTimeout(() => target?.dispatchEvent(new Event('close')), delayMilliseconds);
+        };
+        document.addEventListener('close', tellLate, true);
+      }, 300);
       await marker.focus();
       await page.keyboard.press('Enter');
       await expect(dialog(page)).toHaveAccessibleName('Which text is right?');
