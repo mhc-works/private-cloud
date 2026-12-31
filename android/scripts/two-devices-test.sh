@@ -46,9 +46,6 @@ docker exec -i -e CORE_DB_PASSWORD="$password" -e CORE_DB_BACKUP_PASSWORD="$pass
 docker exec "$container" psql -q -v ON_ERROR_STOP=1 -U postgres >/dev/null \
   -c "INSERT INTO core.users (id, name, role) VALUES (gen_random_uuid(), 'Ada', 'admin')" || fail "the User cannot be created"
 export TEST_DATABASE_CONTAINER="$container" TEST_CORE_STATE_SCRIPT="$PWD/android/scripts/core-state.sh"
-for token in phone tablet; do # of TwoDevicesTest
-  "$TEST_CORE_STATE_SCRIPT" sign-in "$token" || fail "the Sessions cannot be created"
-done
 
 port=$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
 CORE_DATABASE_URL="postgres://core:$password@$database_address/postgres" CORE_LISTEN_ADDRESS="127.0.0.1:$port" \
@@ -56,7 +53,7 @@ CORE_DATABASE_URL="postgres://core:$password@$database_address/postgres" CORE_LI
 core_pid=$!
 wait_for "the Core" curl -sf --max-time 5 "http://127.0.0.1:$port/status"
 
-export TEST_CORE_URL="http://127.0.0.1:$port"
+export TEST_SCENARIOS="$PWD/vertrag/two-devices.json" TEST_CORE_URL="http://127.0.0.1:$port"
 # Node must also translate the enums of the generated client.
 node_command=(node --experimental-transform-types --no-warnings)
 export TEST_WEB_DEVICE="${node_command[*]} $PWD/web/two-devices-test/remote-device.ts" # must have no spaces in its path

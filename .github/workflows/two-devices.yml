@@ -1,10 +1,11 @@
 name: Two devices
-# Two devices of one User against the real Core. Runs when one side of the sync changes: Core, contract or Android App.
+# Two devices of one User against the real Core. Runs when one side of the sync changes: Core, contract, Android App
+# or Web App.
 on:
   pull_request: # without `paths:`, see tools/pull_request_changes.sh
   push:
     branches: [main]
-    paths: ['core/**', 'vertrag/**', 'android/**', 'deploy/db/**', '!**/*.md', '.github/workflows/two-devices.yml']
+    paths: ['core/**', 'vertrag/**', 'android/**', 'web/**', 'deploy/db/**', '!**/*.md', '.github/workflows/two-devices.yml']
 # A new push to a pull request stops the run of the previous push.
 concurrency:
   group: ${{ github.workflow }}-${{ github.head_ref || github.run_id }}
@@ -22,7 +23,7 @@ jobs:
         with:
           fetch-depth: 2
       - id: changes
-        run: tools/pull_request_changes.sh core vertrag android deploy/db .github/workflows/two-devices.yml
+        run: tools/pull_request_changes.sh core vertrag android web deploy/db .github/workflows/two-devices.yml
   two-devices:
     needs: changes
     # Also runs if the comparison failed: a skipped job counts as passed.
@@ -45,5 +46,7 @@ jobs:
           distribution: temurin
           java-version: '17'
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+      # The runner has Node 24, the version of core/Dockerfile, in its tool cache.
+      - run: ls -d "$RUNNER_TOOL_CACHE"/node/24.*/x64/bin | sort -V | tail -1 >> "$GITHUB_PATH"
       # The script starts Postgres itself; Docker is on the runner.
       - run: android/scripts/two-devices-test.sh
