@@ -29,7 +29,8 @@ DELETE FROM core.setup_code;
 DELETE FROM core.recovery_codes;
 UPDATE core.data_state SET id = gen_random_uuid();
 UPDATE core.backup_secrets SET password_in_use = password IS NOT NULL;
-UPDATE core.backup_state SET run_requested_at = NULL, run_finished_at = now()";
+UPDATE core.backup_state SET run_requested_at = NULL, run_finished_at = now(),
+  disk_requested_at = NULL, disk_answered_request = NULL";
 
 #[derive(Debug, thiserror::Error)]
 pub enum RestoreError {

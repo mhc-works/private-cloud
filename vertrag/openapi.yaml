@@ -55,6 +55,72 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+  /backup/disk:
+    put:
+      summary: Choose the USB disk of the Backup
+      description: |-
+        The Pi prepares its folder on the disk within a minute, or after the run that is going on, and changes nothing else
+        there. `get_backup` shows the result in `disk_choice`. The Backups on the former disk stay there.
+      operationId: choose_backup_disk
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChooseBackupDiskRequest'
+        required: true
+      responses:
+        '204':
+          description: The choice is requested
+        '400':
+          description: '`invalid_input`: the last list has no disk with this ID that can be chosen, or `unknown_ceremony`'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: '`not_signed_in`'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: '`admin_only` or `confirmation_rejected`'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: '`unavailable`: no database or no certificate of the Android App'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /backup/disks/reload:
+    post:
+      summary: List the USB disks of the Pi again
+      description: '`get_backup` shows the new list in `disk_choice`. It does not touch the disks.'
+      operationId: reload_backup_disks
+      responses:
+        '204':
+          description: The list is requested
+        '401':
+          description: '`not_signed_in`'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: '`admin_only`'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: '`unavailable`: no database'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   /backup/password:
     post:
       summary: Create the password of the Backup
@@ -287,7 +353,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         '409':
-          description: '`backup_not_ready`: it would be on without a confirmed password or without a target, the Pi has no folder on a USB disk, or the provider has not passed its check'
+          description: '`backup_not_ready`: it would be on without a confirmed password or without a target, no USB disk is chosen and prepared, or the provider has not passed its check'
           content:
             application/json:
               schema:
@@ -773,9 +839,14 @@ components:
       properties:
         disk:
           $ref: '#/components/schemas/BackupTargetStatus'
+        disk_choice:
+          oneOf:
+          - $ref: '#/components/schemas/BackupDiskChoice'
+            description: Missing in an older Core, where `deploy.sh` alone chooses the disk.
+          - type: 'null'
         disk_configured:
           type: boolean
-          description: Whether the Pi has a folder on a USB disk for the Backup. Without it that target cannot be switched on.
+          description: Whether a USB disk is chosen and the Pi has prepared the folder on it. Without it that target cannot be switched on.
         is_running:
           type: boolean
           description: A run is going on or about to start.
@@ -795,6 +866,73 @@ components:
           $ref: '#/components/schemas/BackupTargetStatus'
         settings:
           $ref: '#/components/schemas/BackupSettings'
+    BackupDisk:
+      type: object
+      description: A USB disk that is connected to the Pi, mounted or not.
+      required:
+      - id
+      - name
+      - bytes
+      - file_system
+      - problem
+      properties:
+        bytes:
+          type: integer
+          format: int64
+        file_system:
+          type: string
+          example: ext4
+        id:
+          type: string
+          description: Unique only without a `problem`.
+        name:
+          type: string
+          description: The label of the file system, or the model.
+          example: Backup
+        problem:
+          oneOf:
+          - $ref: '#/components/schemas/BackupDiskProblem'
+            description: '`null` if the disk can be chosen.'
+          - type: 'null'
+    BackupDiskChoice:
+      type: object
+      description: The disks for the Backup, as the Pi listed them last.
+      required:
+      - disks
+      - chosen
+      - is_pending
+      - error
+      properties:
+        chosen:
+          oneOf:
+          - $ref: '#/components/schemas/ChosenBackupDisk'
+            description: '`null` until the Admin chooses one.'
+          - type: 'null'
+        disks:
+          type: array
+          items:
+            $ref: '#/components/schemas/BackupDisk'
+        error:
+          oneOf:
+          - $ref: '#/components/schemas/BackupDiskError'
+            description: '`null` if the last request succeeded or is pending.'
+          - type: 'null'
+        is_pending:
+          type: boolean
+          description: The Pi has not answered the last `choose_backup_disk` or `reload_backup_disks` yet. During a run it waits for the end.
+    BackupDiskError:
+      type: string
+      description: Why the last request about the disk failed.
+      enum:
+      - no_answer
+      - not_listed
+      - not_usable
+    BackupDiskProblem:
+      type: string
+      description: Why nobody can choose a disk.
+      enum:
+      - not_ext4
+      - id_not_unique
     BackupError:
       type: string
       description: Why the last run for a target failed.
@@ -1040,6 +1178,43 @@ components:
           description: |-
             `since` is higher than every number in the Core, for example after a restore. The device must fetch everything
             again from 0 and then send what the Core lacks.
+    ChooseBackupDiskRequest:
+      type: object
+      required:
+      - id
+      properties:
+        confirmation:
+          oneOf:
+          - $ref: '#/components/schemas/PasskeyConfirmation'
+            description: Without it the Core checks only the Admin.
+          - type: 'null'
+        id:
+          type: string
+          description: From `disk_choice.disks` of `get_backup`.
+    ChosenBackupDisk:
+      type: object
+      required:
+      - id
+      - name
+      - is_connected
+      - free_bytes
+      properties:
+        free_bytes:
+          type:
+          - integer
+          - 'null'
+          format: int64
+          description: After the choice or the last Backup. `null` if nobody could read it yet.
+        id:
+          type: string
+        is_connected:
+          type: boolean
+          description: Whether it is in `disks`. If not, the Backup goes on by itself once the disk is back.
+        name:
+          type:
+          - string
+          - 'null'
+          description: '`null` if the disk was never connected since the choice.'
     CompleteRegistrationRequest:
       type: object
       required:

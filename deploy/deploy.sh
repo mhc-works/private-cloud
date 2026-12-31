@@ -193,22 +193,29 @@ install_file() { # source, target, permissions (default: 644) -> status 0 if the
 DISK_PROGRAM_DIRECTORY=/usr/local/lib/private-cloud
 DISK_STATE_DIRECTORY=/var/lib/private-cloud-disk
 DISK_REQUEST=/var/lib/private-cloud-disk-request/choice
+# The container of the Backup owns this directory. Root never reads or writes in it: a file there can be a planted link.
+BACKUP_REQUEST_DIRECTORY=/var/lib/private-cloud-disk-backup-request
 BACKUP_MOUNT_POINT=/mnt/private_cloud/backup # also in docker-compose.yml and disk/
 OLDEST_UTIL_LINUX=2.39 # an older `mount` ignores X-mount.subdir and would show the Backup the whole disk
 OLD_BACKUP_FOLDER=/mnt/private-cloud-backup/disk/private-cloud # the example of the former setup by hand
 
 install_disk_units() {
   local file units_changed=no
-  sudo install -d -m 755 "$DISK_PROGRAM_DIRECTORY" "$(dirname "$DISK_REQUEST")" "$(dirname "$BACKUP_MOUNT_POINT")" \
+  sudo install -d -m 755 "$DISK_PROGRAM_DIRECTORY" "$(dirname "$DISK_REQUEST")" "$(dirname "$BACKUP_MOUNT_POINT")" "$BACKUP_REQUEST_DIRECTORY" \
+    && sudo chown "$BACKUP_USER_ID:$BACKUP_USER_ID" "$BACKUP_REQUEST_DIRECTORY" \
     || fail "cannot create the directories for the disk of the Backup"
   install_file "$deploy_directory/disk/disk-helper" "$DISK_PROGRAM_DIRECTORY/disk-helper" 755 || true
   install_file "$deploy_directory/disk/disk-folder.conf" "$DISK_PROGRAM_DIRECTORY/disk-folder.conf" || true
-  for file in "$deploy_directory"/disk/*.{service,mount,automount}; do
+  for file in "$deploy_directory"/disk/*.{service,mount,automount,path}; do
     if install_file "$file" "/etc/systemd/system/${file##*/}"; then units_changed=yes; fi
   done
   # A changed automatic mount works only after a restart of the Pi: to stop it now could disturb a Backup.
   if [ "$units_changed" = yes ]; then sudo systemctl daemon-reload || fail "systemd cannot read its units again"; fi
-  sudo systemctl enable --quiet mnt-private_cloud-backup.automount || fail "systemd does not take the automatic mount of the disk"
+  sudo systemctl enable --quiet mnt-private_cloud-backup.automount private-cloud-disk.path private-cloud-disk-folder.path \
+    && sudo systemctl restart private-cloud-disk.path private-cloud-disk-folder.path \
+    || fail "systemd does not take the units for the disk"
+  # The first list for the App. It also creates the directory that the container of the Backup reads.
+  sudo systemctl start private-cloud-disk.service || note "WARNING: cannot list the USB disks (sudo journalctl -u private-cloud-disk)"
 }
 
 # Uses the folder as the Backup does, so the Pi mounts the disk. The folder belongs to the user of the Backup.
@@ -228,7 +235,7 @@ choose_disk() {
     esac
   done < <(sudo cat "$DISK_STATE_DIRECTORY/disks")
   if [ "${#ids[@]}" = 0 ]; then
-    note "no USB disk for the Backup found: connect one with ext4 and run this script again (deploy/README.md, Backup)"
+    note "no USB disk for the Backup found: connect one with ext4 and choose it in the App, or run this script again (deploy/README.md, Backup)"
     return 0
   fi
   while true; do

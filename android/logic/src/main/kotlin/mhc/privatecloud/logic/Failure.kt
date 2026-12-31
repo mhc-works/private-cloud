@@ -72,6 +72,9 @@ sealed interface Failure {
     /** The Admin confirmed the password of the Backup too late, another one replaced it, or an answer of the Core was lost. */
     data object BackupPasswordExpired : Failure
 
+    /** The disk that the Admin chose is not in the list of the Core any more. */
+    data object BackupDiskGone : Failure
+
     /** The Core cannot plan the Backup in the time zone of this device. */
     data class UnknownTimeZone(val timeZone: String) : Failure
 

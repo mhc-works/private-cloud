@@ -52,7 +52,7 @@ Run it as a normal user. The script does everything on the Pi:
 2. It creates `deploy/.env` and generates the passwords. It keeps values that exist; only `CORE_VERSION` changes on every run.
 3. It asks for the domain, the fingerprint of the App and, only if it does not find NPM, the address of NPM in the Docker network. Without the fingerprint it starts too, and only the Web App can use passkeys; run it again when you have it.
 4. It pulls the newest published images. For about 15 minutes after a merge that is still the one before. If an image is private, it asks for a GitHub login with a token that has `read:packages`.
-5. It installs the units for the [USB disk](#usb-disk) of the Backup, shows the connected disks and asks for one; Enter skips that. Then it starts the database, runs the migrations and starts the Core, the Backup and nginx.
+5. It installs the units for the [USB disk](#usb-disk) of the Backup, shows the connected disks and asks for one; Enter skips that, because the App can choose it later. Then it starts the database, runs the migrations and starts the Core, the Backup and nginx.
 6. It checks the status and sets up logrotate and fail2ban.
 7. If there is no User yet, it offers a Setup Code. At the first installation answer `n` and do step 3 first. Then do the [Setup](#setup).
 
@@ -275,23 +275,19 @@ The service `core_backup` backs up the whole database, encrypted with restic (AD
 
 **Keep the password of the Backup and the access to the provider in the password manager.** The Superapp shows the password only once. Without it nobody can read the Backups, and there is no way to reset it.
 
-The page "Backup" in the Android App turns it on: Today › Account › Backup, only for the Admin. It creates the password, takes the targets and shows the state of each one. It opens only with biometrics or the screen lock of the device, so the device needs a screen lock. Prepare the targets first:
+The page "Backup" in the Android App turns it on: Today › Account › Backup, only for the Admin. It creates the password, takes the targets and shows the state of each one. It opens only with biometrics or the screen lock of the device, so the device needs a screen lock. The targets need some preparation:
 
 ### USB disk
 
-Connect the disk and run `deploy/deploy.sh`. It lists the USB disks with name, size and file system, whether they are mounted or not, and asks for one. The files on the disk stay as they are: the Backup uses only its own folder `private-cloud` there. Another service may use the same disk and mount and unmount it at any time.
+Connect the disk and choose it on the page "Backup" in the Android App. The page lists the USB disks with name, size and file system, whether they are mounted or not. "Reload list" shows a disk that was just connected. `deploy/deploy.sh` shows the same list and asks for a disk as long as none is ready, for example on a new Pi without the App. The files on the disk stay as they are: the Backup uses only its own folder `private-cloud` there. Another service may use the same disk and mount and unmount it at any time.
 
 - **The disk needs ext4.** Others appear with the reason. The disk that the Pi runs from and disks that are encrypted, unformatted or part of a RAID or LVM do not appear. Nothing here formats a disk.
 - **The Pi mounts the folder on demand** at `/mnt/private_cloud/backup` and unmounts it after 10 minutes without use, also after a restart and when the disk comes back under another device name. `/etc/fstab` stays as it is. Never put anything else into `/mnt/private_cloud`: the container of the Backup sees all of it.
-- **Another disk:** Wait until no Backup runs. Then forget the choice and run the script again. The old Backups stay on the old disk.
-
-  ```bash
-  sudo rm /var/lib/private-cloud-disk/device && /opt/private-cloud/repo/deploy/deploy.sh
-  ```
+- **Another disk:** Choose it in the App ("Use another disk"). If a Backup runs, the change waits for its end. The old Backups stay on the old disk.
 
 - **A setup by hand** with a line in `/etc/fstab`, as this guide described it before, no longer has an effect. `deploy.sh` changes nothing there and names the lines to remove. The folder has the same name, so after the choice the Backups go on in it.
 
-If the disk is missing, the run fails with `disk_missing`. The service never creates the folder, so it never writes to the system disk instead. If somebody pulls the disk out during a Backup, the Pi can use it again only after 10 minutes without a Backup.
+If the disk is missing, the run fails with `disk_missing`, and the page says so. Once it is connected again, the Backup goes on without a new choice. The service never creates the folder, so it never writes to the system disk instead. If somebody pulls the disk out during a Backup, the Pi can use it again only after 10 minutes without a Backup.
 
 While the folder is mounted, another service can mount the disk only for reading and writing, not with `ro`: the kernel allows one of the two per disk.
 
@@ -299,7 +295,8 @@ While the folder is mounted, another service can mount the disk only for reading
 | --- | --- |
 | The disk is not in the list | `lsblk -o NAME,SIZE,FSTYPE,TRAN`: it needs `usb` and a partition with a file system |
 | "its ID is missing or another disk has the same" | One disk is a copy of the other. Disconnect one of them |
-| "the Backup cannot use this disk" | `sudo journalctl -u 'private-cloud-disk*' -u 'mnt-private_cloud*'`. Either a Backup still uses the former disk, or `private-cloud` on the disk is a link, a file or a folder that does not belong to the user 70 |
+| "the Backup cannot use this disk", or in the App "The Pi cannot use the chosen disk" | `sudo journalctl -u 'private-cloud-disk*' -u 'mnt-private_cloud*'`. Either a Backup still uses the former disk, or `private-cloud` on the disk is a link, a file or a folder that does not belong to the user 70 |
+| The App says that the Pi does not answer with its USB disks | Run `deploy/deploy.sh` and read its warnings. Then `systemctl status private-cloud-disk.path` and `sudo journalctl -u private-cloud-disk` |
 | "util-linux ... is older than 2.39" | Update to Raspberry Pi OS 13 (trixie) or newer |
 
 10 % of the disk always stay free. Before each run the service counts the full size of the dump; if it would not fit above that limit, the run fails with `disk_full` and writes no Backup to the disk. The provider still gets its Backup.
@@ -395,7 +392,10 @@ nginx writes `/opt/private-cloud/data/nginx-log/access.log` without the query, a
 | `setup_completed` | `setup-code`: a User exists, so there is no Setup Code | Sign in, or issue a Recovery Code |
 | `unknown_user` | `recovery-code`: no User has exactly this name | Check the name |
 | `dump_failed` | Backup: `pg_dump` failed, or its file is not readable. No target got a Backup | Check the free space of the system disk and `sudo docker logs private-cloud-db` |
-| `disk_missing` | Backup: the folder is not on a mounted disk | Connect the disk and run `deploy.sh`, see [USB disk](#usb-disk) |
+| `disk_missing` | Backup: the folder is not on a mounted disk | Connect the disk. If none is chosen yet, choose one in the App, see [USB disk](#usb-disk) |
+| `disk_no_answer` | Backup: the disk helper on the Pi did not answer a request of the App | Run `deploy.sh` and read its warnings, see [USB disk](#usb-disk) |
+| `disk_not_listed` | Backup: the disk that the Admin chose was disconnected meanwhile | Connect it, reload the list in the App and choose it again |
+| `disk_not_usable` | Backup: the Pi cannot mount the chosen disk or prepare the folder on it | See the table in [USB disk](#usb-disk) |
 | `disk_full` | Backup: the new Backup would leave less than 10 % of the USB disk free. Nothing new was written; old Backups were still removed as the settings say | Free space on the disk, keep fewer old Backups in the Superapp, or use a larger disk. The next run works without any other step |
 | `target_failed` | Backup: the target does not answer, is full or refuses to write. The older Backups stay | Check the free space and the connection; check the provider in the Superapp |
 | `provider_not_checked` | Backup: the last check of the provider did not succeed, so nothing went there | The service repeats the check before each run. If it fails again, correct the access in the Superapp |
@@ -426,6 +426,6 @@ It starts `docker-compose.yml` as a separate Compose project without published p
 
 `deploy/backup-test.sh [backup image:tag]` tests the Backup itself with throw-away data and an S3 server in a container: backup, both targets alone and together, missing disk, broken connection, wrong password, damaged Backup, Trial Restore and restore. It needs Cargo.
 
-`deploy/disk-test.sh <core image:tag> <backup image:tag>` tests the [USB disk](#usb-disk) with the real systemd: which requests the disk helper refuses, that neither it nor the container of the Backup reaches the disk or the files of others, Backup, Trial Restore and restore while a second service mounts and unmounts the same disk, a missing disk, another device name and a change of the disk. Every disk is a file that the test creates itself; before it writes to one, it checks that and stops otherwise. It installs units, so it refuses to run outside the CI (`CI=true`), on a Raspberry Pi and beside an installed Private Cloud.
+`deploy/disk-test.sh <core image:tag> <backup image:tag>` tests the [USB disk](#usb-disk) with the real systemd: which requests the disk helper refuses, that neither it nor the container of the Backup reaches the disk or the files of others, Backup, Trial Restore and restore while a second service mounts and unmounts the same disk, a missing disk, another device name, and the way from the wish of the Admin in the database to the mounted folder, also for a change of the disk. It also plays a container of the Backup that somebody took over, with wrong requests and planted links. Every disk is a file that the test creates itself; before it writes to one, it checks that and stops otherwise. It installs units, so it refuses to run outside the CI (`CI=true`), on a Raspberry Pi and beside an installed Private Cloud.
 
 The CI runs all three tests.

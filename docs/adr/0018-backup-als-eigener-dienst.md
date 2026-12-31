@@ -1,6 +1,6 @@
 # The Backup is a service of its own
 
-The Private Cloud backs itself up: every night, encrypted, to a USB disk and to an S3 provider (#27). It covers only the Private Cloud and does not depend on other backups on the same Pi. The Admin sets everything in the Superapp. The disk is chosen from a list, for now in `deploy.sh`.
+The Private Cloud backs itself up: every night, encrypted, to a USB disk and to an S3 provider (#27). It covers only the Private Cloud and does not depend on other backups on the same Pi. The Admin sets everything in the Superapp. The disk is chosen from a list, in the Android App or in `deploy.sh`; the Web App follows with #48.
 
 ## Decision
 
@@ -12,6 +12,8 @@ The Private Cloud backs itself up: every night, encrypted, to a USB disk and to 
   4. At least 10 % of the disk stay free.
   5. No test touches a real disk. The test disks are files that the test creates and checks before it writes.
 - **A disk helper that can only note a choice.** `deploy/disk/disk-helper` runs on the Pi outside of the containers. It lists the USB disks from what the kernel and udev say, and accepts only an ID that it just listed. Its whole result is a symbolic link to the disk. It has no device files, no network, no capability and no way to talk to systemd: a program that may ask systemd for anything can do anything.
+- **The choice goes through the database and a directory.** The Core never talks to the disk helper. It leaves the wish of the Admin in the database and refuses an ID that is not in the last list. Between two Backups the service writes the ID into a directory that belongs to its container alone, and systemd then starts the helper, which checks the ID against a new list. The service reads the answer from the state of the helper, read-only, and removes its request, so that a refused one has no effect later. Root never reads or writes in that directory, and systemd watches the directory instead of the file: a link planted there leads nowhere. `deploy.sh` has a directory of its own.
+- **The list never touches a disk.** The free space is read only right after a choice or a Backup, when the disk is mounted anyway. Asking regularly would keep it mounted.
 - **Fixed units do the rest.** An automatic mount shows only the folder (`X-mount.subdir`) and ends after 10 minutes without use. `nosymfollow` makes the kernel refuse a link in place of the folder; without it such a link would show the container any directory of the Pi. `systemd-tmpfiles` creates the folder with a fixed configuration, and may neither delete nor rename. Only for that moment is the whole disk mounted, where no container sees it. No unit checks or repairs a file system, and every option belongs to our mount point alone.
 - **ext4 only.** It knows owners, and the kernel can mount it at two places at once without one disturbing the other.
 - **restic as a Building Block.** It encrypts, stores only what changed, removes old Backups by their age and speaks S3. The image pins its version by digest. Without the Private Cloud, restic alone can still read a Backup with the password.
@@ -40,6 +42,8 @@ The Private Cloud backs itself up: every night, encrypted, to a USB disk and to 
 - Whoever controls the service on the Pi can read the database and the Backups, and can prepare a Backup that runs commands in the database container when the Admin restores it. The protection against deletion at the provider still holds.
 - Whoever controls the Core can switch the Backup off, choose another provider, shorten the periods after the first seven days, and falsify the results it shows. Another provider gets only encrypted data.
 - Whoever controls the disk helper can point the link to another disk. The fixed options still allow only an ext4 file system, and show only a folder `private-cloud` in it. An empty folder of that name could appear there.
+- Whoever controls the Core or the service can choose another disk of the list. An empty folder `private-cloud` appears there, and new Backups go into it. The files of others on that disk and the Backups on the former disk stay out of reach.
+- After a change of the disk its results start again: the page shows no Backup until the first one on the new disk.
 - The disk needs util-linux 2.39 or newer. An older `mount` ignores `X-mount.subdir` and would show the whole disk, so `deploy.sh` refuses it.
 - In the Android App the device checks who is there, not the Core. For the Core the Session of the Admin is enough to change the Backup. The lock protects against an unlocked phone in other hands, not against somebody who has the token of the Session. Before the first Backup, such a person could set a password and a provider of their own, and read what the service sends there. After it the password is fixed. If a client sends a confirmation with the passkey, the Core still checks it.
 - A device without a screen lock cannot open the page.

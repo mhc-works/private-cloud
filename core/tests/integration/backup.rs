@@ -23,6 +23,8 @@ pub fn settings(changes: Value) -> Value {
     settings
 }
 
+const DISK_ID: &str = "01234567-89ab-cdef-0123-456789abcdef";
+
 pub const SECRET_ACCESS_KEY: &str = "only-for-tests-of-the-backup";
 
 pub fn provider(changes: Value) -> Value {
@@ -127,7 +129,8 @@ async fn backup_is_off_with_the_defaults() {
     assert_eq!(
         ada.backup().await,
         json!({
-            "settings": settings(json!({})), "password": "missing", "disk_configured": false, "is_running": false,
+            "settings": settings(json!({})), "password": "missing", "disk_configured": false,
+            "disk_choice": {"disks": [], "chosen": null, "is_pending": false, "error": null}, "is_running": false,
             "disk": never, "provider": null, "provider_check": null, "s3": never,
         })
     );
@@ -163,6 +166,8 @@ async fn backup_is_only_for_the_admin() {
             json!({"provider": provider(json!({})), "secret_access_key": "x"}),
         ),
         ("POST", "/backup/provider/check", json!({})),
+        ("PUT", "/backup/disk", json!({"id": DISK_ID})),
+        ("POST", "/backup/disks/reload", json!({})),
         ("POST", "/backup/run", json!({})),
     ] {
         let mut confirmed = body.clone();
@@ -217,6 +222,7 @@ async fn confirmation_must_be_fresh_and_of_the_same_session() {
             "/backup/provider",
             json!({"provider": provider(json!({})), "secret_access_key": "x"}),
         ),
+        ("PUT", "/backup/disk", json!({"id": DISK_ID})),
     ] {
         body["confirmation"] = unknown.clone();
         assert_eq!(
@@ -333,6 +339,97 @@ async fn backup_starts_only_with_a_confirmed_password_and_a_target() {
     assert_eq!(ada.change_settings(on).await, done());
     assert_eq!(ada.run().await, done());
     assert_eq!(ada.backup().await["is_running"], true);
+}
+
+/// What the service reports after a request about the disk.
+async fn answer_disk_request(test_database: &TestDatabase, changes: &str) {
+    test_database
+        .execute_as_admin(&format!(
+            "UPDATE core.backup_state SET disk_answered_request = disk_requested_at, {changes}"
+        ))
+        .await;
+}
+
+#[tokio::test]
+async fn admin_chooses_only_a_disk_of_the_list() {
+    let ada = SignedInAda::new(Value::Null).await;
+    let choose = async |id: &str| ada.change("PUT", "/backup/disk", json!({"id": id})).await;
+    let reload =
+        async || send_with_token(&ada.core, "POST", "/backup/disks/reload", &ada.token).await;
+    let requested_disk = async || -> Option<String> {
+        ada.test_database
+            .fetch_as_admin("SELECT requested_disk_id FROM core.backup_state")
+            .await
+    };
+    assert_eq!(choose(DISK_ID).await, error(400, "invalid_input"));
+
+    assert_eq!(reload().await, done());
+    assert_eq!(ada.backup().await["disk_choice"]["is_pending"], true);
+    let disks = json!([
+        {"id": DISK_ID, "name": "Backup", "bytes": 4_000_000_000_000_i64, "file_system": "ext4", "problem": null},
+        {"id": "1234-ABCD", "name": "Stick", "bytes": 8_000_000_000_i64, "file_system": "exfat", "problem": "not_ext4"},
+    ]);
+    answer_disk_request(&ada.test_database, &format!("disks = '{disks}'")).await;
+    let listed = json!({"disks": disks, "chosen": null, "is_pending": false, "error": null});
+    assert_eq!(ada.backup().await["disk_choice"], listed);
+
+    for refused in [
+        "1234-ABCD",
+        "",
+        "/dev/sda",
+        "11234567-89ab-cdef-0123-456789abcdef",
+    ] {
+        assert_eq!(choose(refused).await, error(400, "invalid_input"));
+    }
+    assert_eq!(ada.backup().await["disk_choice"], listed);
+
+    assert_eq!(choose(DISK_ID).await, done());
+    // The answer to the choice brings a new list too, so this must not replace it.
+    assert_eq!(reload().await, done());
+    assert_eq!(requested_disk().await.as_deref(), Some(DISK_ID));
+    answer_disk_request(&ada.test_database, "disk_request_error = 'not_usable'").await;
+    assert_eq!(ada.backup().await["disk_choice"]["error"], "not_usable");
+
+    assert_eq!(choose(DISK_ID).await, done());
+    let pending = &ada.backup().await["disk_choice"];
+    assert_eq!(
+        (&pending["is_pending"], &pending["error"]),
+        (&json!(true), &Value::Null)
+    );
+    let chosen = format!(
+        "disk_request_error = NULL, chosen_disk_id = '{DISK_ID}', chosen_disk_name = 'Backup', chosen_disk_free_bytes = 5"
+    );
+    answer_disk_request(&ada.test_database, &chosen).await;
+    let connected = json!({"id": DISK_ID, "name": "Backup", "is_connected": true, "free_bytes": 5});
+    assert_eq!(ada.backup().await["disk_choice"]["chosen"], connected);
+    answer_disk_request(&ada.test_database, "disks = '[]'").await;
+    let missing = json!({"id": DISK_ID, "name": "Backup", "is_connected": false, "free_bytes": 5});
+    assert_eq!(ada.backup().await["disk_choice"]["chosen"], missing);
+}
+
+/// Only the service says which disks there are.
+#[tokio::test]
+async fn database_refuses_that_the_core_writes_the_list_of_disks() {
+    let ada = SignedInAda::new(Value::Null).await;
+    let admin_id: String = ada
+        .test_database
+        .fetch_as_admin("SELECT id::text FROM core.users")
+        .await;
+    for change in [
+        "disks = '[]'",
+        "chosen_disk_id = 'x'",
+        "disk_answered_request = now()",
+        "disk_configured = true",
+    ] {
+        let mut transaction = begin_as(&ada.test_database, &admin_id).await;
+        let refusal = sqlx::query(sqlx::AssertSqlSafe(format!(
+            "UPDATE core.backup_state SET {change}"
+        )))
+        .execute(&mut *transaction)
+        .await;
+        let code = refusal.unwrap_err().into_database_error().unwrap();
+        assert_eq!(code.code().unwrap(), "42501", "{change}"); // insufficient_privilege
+    }
 }
 
 #[tokio::test]

@@ -47,7 +47,7 @@ case "\$*" in
   *" pull "*) echo "manifest unknown"; exit 1 ;;
   "docker ps "*) printf '%s\n' "database example/nginx-proxy-manager-db:1" "npm example/nginx-proxy-manager:2" ;;
   "docker inspect "*" npm") echo 192.0.2.7 ;;
-  "awk "* | "install "* | "systemctl "*) ;;
+  "awk "* | "install "* | "chown "* | "systemctl "*) ;;
   *) exit 1 ;;
 esac
 STAND_IN

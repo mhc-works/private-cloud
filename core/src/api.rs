@@ -116,6 +116,8 @@ fn operations() -> OpenApiRouter<AppState> {
         .routes(routes!(backup::change_backup_settings))
         .routes(routes!(backup::create_backup_password))
         .routes(routes!(backup::confirm_backup_password))
+        .routes(routes!(backup::choose_backup_disk))
+        .routes(routes!(backup::reload_backup_disks))
         .routes(routes!(backup::change_backup_provider))
         .routes(routes!(backup::check_backup_provider))
         .routes(routes!(backup::run_backup))

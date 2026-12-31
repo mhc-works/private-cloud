@@ -5,7 +5,8 @@ It never touches a disk: it reads what the kernel and udev say about it, and its
 what the link names, with fixed options. So nothing here can format, change or delete anything on a disk.
 
 It writes the list, one disk per line, separated by tabs: ID, name, size in bytes, file system, and "ok" or the reason why
-nobody can choose the disk. No field is empty. If there is a request, it takes the ID in it only if the list that it just read has it.
+nobody can choose the disk. No field is empty. If there is a request, of deploy.sh or of the Backup service, it takes the ID in
+it only if the list that it just read has it.
 """
 
 import os
@@ -15,7 +16,8 @@ import sys
 from collections import Counter
 from pathlib import Path
 
-REQUEST = Path("/var/lib/private-cloud-disk-request/choice")
+REQUEST = Path("/var/lib/private-cloud-disk-request/choice")  # of root, through deploy.sh
+BACKUP_REQUEST = Path("/var/lib/private-cloud-disk-backup-request/choice")  # of the container, for the Admin in the App
 STATE_DIRECTORY = Path("/var/lib/private-cloud-disk")
 SYSTEM_PATHS = ("/", "/boot", "/boot/firmware", "/usr", "/var")
 FILE_SYSTEM = "ext4"
@@ -122,6 +124,8 @@ def choose(requested_id, disks, state_directory):
     new_link.unlink(missing_ok=True)
     new_link.symlink_to(f"/dev/disk/by-uuid/{requested_id}")
     new_link.replace(state_directory / "device")
+    # private-cloud-disk-folder.path waits for this file: systemd does not notice a changed link.
+    (state_directory / "chosen").write_text(requested_id + "\n")
 
 
 def main():
@@ -132,6 +136,14 @@ def main():
     requested_id = read_request(REQUEST)
     if requested_id is not None:
         choose(requested_id, disks, STATE_DIRECTORY)
+        return
+    # Whatever the container leaves here, deploy.sh still gets its list.
+    try:
+        requested_id = read_request(BACKUP_REQUEST)
+        if requested_id is not None:
+            choose(requested_id, disks, STATE_DIRECTORY)
+    except Refused as refusal:
+        print(f"refused for the Backup: {refusal}")
 
 
 if __name__ == "__main__":

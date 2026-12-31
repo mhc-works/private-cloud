@@ -174,7 +174,26 @@
     <string name="backup_targets_text">One target is enough. With two, a copy survives a fire or a theft.</string>
     <string name="backup_disk">USB disk</string>
     <string name="backup_provider">S3 provider</string>
-    <string name="backup_disk_missing">The Pi has no folder on a USB disk for it yet. The guide deploy/README.md shows how to set it up.</string>
+    <string name="backup_disk_old_core">The Core on the Pi is older than this App. Update it on the Pi, then you can choose the USB disk here.</string>
+    <!-- %1$s is the name of a disk. -->
+    <string name="backup_disk_chosen">Chosen disk: %1$s</string>
+    <!-- %1$s is a size such as 1.2 TB. -->
+    <string name="backup_disk_free">Free after the last use: %1$s</string>
+    <string name="backup_disk_not_connected">The chosen disk is not connected. Connect it to the Pi again. The Backup then goes on by itself.</string>
+    <string name="backup_disk_pending">The Pi is looking at its USB disks …</string>
+    <string name="backup_disk_waiting">The Pi looks at its USB disks as soon as the Backup has ended …</string>
+    <string name="backup_disk_none">No USB disk found. Connect one with the file system ext4 to the Pi, then reload the list.</string>
+    <!-- Name, size and file system of a disk. -->
+    <string name="backup_disk_entry">%1$s, %2$s, %3$s</string>
+    <string name="backup_disk_not_ext4">Not possible: the Backup needs the file system ext4.</string>
+    <string name="backup_disk_id_not_unique">Not possible: another disk has the same ID, or this one has none. Disconnect the copy.</string>
+    <string name="backup_disk_reload">Reload list</string>
+    <string name="backup_disk_change">Use another disk</string>
+    <!-- %1$s is the name of the disk so far. -->
+    <string name="backup_disk_change_text">The old Backups stay on “%1$s”, nobody deletes them. New ones go to the disk that you choose here. Its files stay too.</string>
+    <string name="backup_disk_no_answer">The Pi does not answer with its USB disks. Start deploy.sh on the Pi again: it says what is missing.</string>
+    <string name="backup_disk_not_listed">This disk is not connected any more. Connect it, reload the list, and choose it again.</string>
+    <string name="backup_disk_not_usable">The Pi cannot use the chosen disk. Try again. If that does not help, something else on it is called “private-cloud”: use another disk.</string>
     <string name="backup_state_done">Backup in order</string>
     <string name="backup_state_none">No Backup yet</string>
     <string name="backup_state_problem">There is a problem</string>

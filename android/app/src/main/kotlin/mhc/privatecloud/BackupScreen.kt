@@ -141,7 +141,7 @@ private fun FailureDialog(failure: Failure, onDismiss: () -> Unit) {
 private fun SetupSteps(backup: Backup, actions: BackupActions) {
     var chosenDisk by rememberSaveable { mutableStateOf<Boolean?>(null) }
     var chosenProvider by rememberSaveable { mutableStateOf<Boolean?>(null) }
-    val usesDisk = chosenDisk ?: backup.suggestsDisk
+    val usesDisk = (chosenDisk ?: backup.suggestsDisk) && backup.canUseDisk
     val usesProvider = (chosenProvider ?: backup.suggestsProvider) && backup.canUseProvider
     val hasPassword = backup.password != BackupPasswordState.MISSING
 
@@ -220,7 +220,7 @@ private fun RunSection(backup: Backup, actions: BackupActions) {
 private fun DiskTarget(backup: Backup, isOn: Boolean, actions: BackupActions, onSwitch: (Boolean) -> Unit) {
     val canSwitch = actions.canChange && backup.canUseDisk
     Target(stringResource(R.string.backup_disk), R.string.backup_last_success, backup.disk, isOn, canSwitch, onSwitch) {
-        if (!backup.diskConfigured) Text(stringResource(R.string.backup_disk_missing), style = MaterialTheme.typography.bodyMedium)
+        DiskDetails(backup, actions)
     }
 }
 
@@ -329,13 +329,13 @@ private fun ProviderCheckResult(check: ProviderCheck) {
 }
 
 @Composable
-private fun Warning(text: String) = IconText(
+fun Warning(text: String) = IconText(
     icon = { Icon(painterResource(R.drawable.ic_warning), contentDescription = null, tint = PrivateCloudColors.warning) },
     text = text,
 )
 
 @Composable
-private fun InProgress(text: String, modifier: Modifier) = IconText(modifier, { CircularProgressIndicator(Modifier.size(24.dp)) }, text)
+fun InProgress(text: String, modifier: Modifier) = IconText(modifier, { CircularProgressIndicator(Modifier.size(24.dp)) }, text)
 
 @Composable
 private fun IconText(modifier: Modifier = Modifier, icon: @Composable () -> Unit, text: String) {

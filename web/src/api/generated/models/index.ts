@@ -57,7 +57,13 @@ export interface Backup {
      */
     disk: BackupTargetStatus;
     /**
-     * Whether the Pi has a folder on a USB disk for the Backup. Without it that target cannot be switched on.
+     * Missing in an older Core, where `deploy.sh` alone chooses the disk.
+     * @type {BackupDiskChoice}
+     * @memberof Backup
+     */
+    disk_choice?: BackupDiskChoice | null;
+    /**
+     * Whether a USB disk is chosen and the Pi has prepared the folder on it. Without it that target cannot be switched on.
      * @type {boolean}
      * @memberof Backup
      */
@@ -100,6 +106,99 @@ export interface Backup {
     settings: BackupSettings;
 }
 
+
+/**
+ * A USB disk that is connected to the Pi, mounted or not.
+ * @export
+ * @interface BackupDisk
+ */
+export interface BackupDisk {
+    /**
+     * 
+     * @type {number}
+     * @memberof BackupDisk
+     */
+    bytes: number;
+    /**
+     * 
+     * @type {string}
+     * @memberof BackupDisk
+     */
+    file_system: string;
+    /**
+     * Unique only without a `problem`.
+     * @type {string}
+     * @memberof BackupDisk
+     */
+    id: string;
+    /**
+     * The label of the file system, or the model.
+     * @type {string}
+     * @memberof BackupDisk
+     */
+    name: string;
+    /**
+     * `null` if the disk can be chosen.
+     * @type {BackupDiskProblem}
+     * @memberof BackupDisk
+     */
+    problem: BackupDiskProblem | null;
+}
+
+
+/**
+ * The disks for the Backup, as the Pi listed them last.
+ * @export
+ * @interface BackupDiskChoice
+ */
+export interface BackupDiskChoice {
+    /**
+     * `null` until the Admin chooses one.
+     * @type {ChosenBackupDisk}
+     * @memberof BackupDiskChoice
+     */
+    chosen: ChosenBackupDisk | null;
+    /**
+     * 
+     * @type {Array<BackupDisk>}
+     * @memberof BackupDiskChoice
+     */
+    disks: Array<BackupDisk>;
+    /**
+     * `null` if the last request succeeded or is pending.
+     * @type {BackupDiskError}
+     * @memberof BackupDiskChoice
+     */
+    error: BackupDiskError | null;
+    /**
+     * The Pi has not answered the last `choose_backup_disk` or `reload_backup_disks` yet. During a run it waits for the end.
+     * @type {boolean}
+     * @memberof BackupDiskChoice
+     */
+    is_pending: boolean;
+}
+
+
+/**
+ * Why the last request about the disk failed.
+ * @export
+ * @enum {string}
+ */
+export enum BackupDiskError {
+    NoAnswer = 'no_answer',
+    NotListed = 'not_listed',
+    NotUsable = 'not_usable'
+}
+
+/**
+ * Why nobody can choose a disk.
+ * @export
+ * @enum {string}
+ */
+export enum BackupDiskProblem {
+    NotExt4 = 'not_ext4',
+    IdNotUnique = 'id_not_unique'
+}
 
 /**
  * Why the last run for a target failed.
@@ -438,6 +537,56 @@ export interface Changes {
      * @memberof Changes
      */
     reload_required: boolean;
+}
+/**
+ * 
+ * @export
+ * @interface ChooseBackupDiskRequest
+ */
+export interface ChooseBackupDiskRequest {
+    /**
+     * Without it the Core checks only the Admin.
+     * @type {PasskeyConfirmation}
+     * @memberof ChooseBackupDiskRequest
+     */
+    confirmation?: PasskeyConfirmation | null;
+    /**
+     * From `disk_choice.disks` of `get_backup`.
+     * @type {string}
+     * @memberof ChooseBackupDiskRequest
+     */
+    id: string;
+}
+/**
+ * 
+ * @export
+ * @interface ChosenBackupDisk
+ */
+export interface ChosenBackupDisk {
+    /**
+     * After the choice or the last Backup. `null` if nobody could read it yet.
+     * @type {number}
+     * @memberof ChosenBackupDisk
+     */
+    free_bytes: number | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof ChosenBackupDisk
+     */
+    id: string;
+    /**
+     * Whether it is in `disks`. If not, the Backup goes on by itself once the disk is back.
+     * @type {boolean}
+     * @memberof ChosenBackupDisk
+     */
+    is_connected: boolean;
+    /**
+     * `null` if the disk was never connected since the choice.
+     * @type {string}
+     * @memberof ChosenBackupDisk
+     */
+    name: string | null;
 }
 /**
  * 

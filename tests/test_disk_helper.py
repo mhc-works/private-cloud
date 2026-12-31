@@ -1,11 +1,14 @@
 """Which disks deploy/disk/disk-helper offers, and which requests it takes. The facts of sysfs and udev are invented."""
+import io
 import os
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from importlib.machinery import SourceFileLoader
 from importlib.util import module_from_spec, spec_from_loader
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.dont_write_bytecode = True  # deploy/disk/ holds only what deploy.sh installs
@@ -139,6 +142,31 @@ class DiskHelperTest(unittest.TestCase):
         for _ in range(2):
             helper.choose(ID, disks, self.state)
             self.assertEqual(os.readlink(self.state / "device"), f"/dev/disk/by-uuid/{ID}")
+            self.assertEqual((self.state / "chosen").read_text(), ID + "\n")
+
+    def test_a_request_of_deploy_comes_first_and_one_of_the_container_cannot_stop_the_list(self):
+        self.add("sda", USB, properties=self.ext4())
+        self.add("sdb", USB, properties=self.ext4(OTHER_ID))
+        root_request, backup_request = self.root / "root-choice", self.root / "backup-choice"
+        disks = self.disks()
+        with mock.patch.multiple(helper, REQUEST=root_request, BACKUP_REQUEST=backup_request, STATE_DIRECTORY=self.state,
+                                 list_disks=lambda *_: disks), redirect_stdout(io.StringIO()):
+            backup_request.symlink_to("/etc/hostname")
+            helper.main()
+            self.assertEqual(len((self.state / "disks").read_text().splitlines()), 2)
+            self.assertFalse((self.state / "device").is_symlink())
+
+            backup_request.unlink()
+            backup_request.write_text(ID)
+            helper.main()
+            self.assertEqual(os.readlink(self.state / "device"), f"/dev/disk/by-uuid/{ID}")
+
+            root_request.write_text(OTHER_ID)
+            helper.main()
+            self.assertEqual(os.readlink(self.state / "device"), f"/dev/disk/by-uuid/{OTHER_ID}")
+            root_request.write_text("/dev/sda")
+            with self.assertRaises(helper.Refused):
+                helper.main()
 
     def test_reads_only_a_small_file_as_request(self):
         request = self.root / "choice"

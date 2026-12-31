@@ -15,6 +15,7 @@
 
 package mhc.privatecloud.api.models
 
+import mhc.privatecloud.api.models.BackupDiskChoice
 import mhc.privatecloud.api.models.BackupPasswordState
 import mhc.privatecloud.api.models.BackupProvider
 import mhc.privatecloud.api.models.BackupSettings
@@ -29,13 +30,14 @@ import kotlinx.serialization.Contextual
  * 
  *
  * @param disk 
- * @param diskConfigured Whether the Pi has a folder on a USB disk for the Backup. Without it that target cannot be switched on.
+ * @param diskConfigured Whether a USB disk is chosen and the Pi has prepared the folder on it. Without it that target cannot be switched on.
  * @param isRunning A run is going on or about to start.
  * @param password 
  * @param provider `null` until the Admin enters one.
  * @param providerCheck `null` without a provider.
  * @param s3 
  * @param settings 
+ * @param diskChoice Missing in an older Core, where `deploy.sh` alone chooses the disk.
  */
 @Serializable
 
@@ -44,7 +46,7 @@ data class Backup (
     @SerialName(value = "disk")
     val disk: BackupTargetStatus,
 
-    /* Whether the Pi has a folder on a USB disk for the Backup. Without it that target cannot be switched on. */
+    /* Whether a USB disk is chosen and the Pi has prepared the folder on it. Without it that target cannot be switched on. */
     @SerialName(value = "disk_configured")
     val diskConfigured: kotlin.Boolean,
 
@@ -67,7 +69,11 @@ data class Backup (
     val s3: BackupTargetStatus,
 
     @SerialName(value = "settings")
-    val settings: BackupSettings
+    val settings: BackupSettings,
+
+    /* Missing in an older Core, where `deploy.sh` alone chooses the disk. */
+    @SerialName(value = "disk_choice")
+    val diskChoice: BackupDiskChoice? = null
 
 ) {
 

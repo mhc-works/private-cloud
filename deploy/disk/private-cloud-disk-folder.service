@@ -8,19 +8,26 @@ Requires=run-private_cloud-whole_disk.mount
 # After a change of the disk the old one must go first. If a Backup still uses it, this service fails.
 Conflicts=mnt-private_cloud-backup.mount
 After=run-private_cloud-whole_disk.mount mnt-private_cloud-backup.mount
+# After the first choice. Later it is active already.
+OnSuccess=mnt-private_cloud-backup.automount
 
 [Service]
 Type=oneshot
 ExecStart=/usr/bin/systemd-tmpfiles --create /usr/local/lib/private-cloud/disk-folder.conf
 # systemd-tmpfiles only warns if something else has the name of the folder. A link fails here too (nosymfollow).
 ExecStart=/usr/bin/test -d /run/private_cloud/whole_disk/private-cloud
+# An existing folder of somebody else. Not with `stat`: that of some systems looks at every mount point, which would mount
+# the folder below and so stop this service.
+ExecStart=/usr/bin/sh -c 'test -n "$$(find /run/private_cloud/whole_disk/private-cloud -maxdepth 0 -uid 70)"'
+# The container of the Backup sees by the time of this file that the folder on the chosen disk is ready.
+ExecStart=/usr/bin/touch /mnt/private_cloud/folder-ready
 
 PrivateDevices=yes
 DevicePolicy=closed
 CapabilityBoundingSet=CAP_CHOWN CAP_DAC_OVERRIDE CAP_FOWNER
 NoNewPrivileges=yes
 ProtectSystem=strict
-ReadWritePaths=/run/private_cloud/whole_disk
+ReadWritePaths=/run/private_cloud/whole_disk /mnt/private_cloud
 ProtectHome=yes
 PrivateTmp=yes
 PrivateNetwork=yes

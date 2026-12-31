@@ -111,14 +111,18 @@ services:
       # Where the Pi mounts the folder `private-cloud` of the chosen disk on demand (disk/, README.md, Backup)
       CORE_BACKUP_FOLDER: &backup_folder /mnt/private_cloud/backup
       CORE_BACKUP_MOUNTS: &backup_mounts /mnt/private_cloud
-    volumes: &backup_volumes
-      - core_backup_work:/var/lib/private-cloud-backup
+    volumes:
+      - &backup_work core_backup_work:/var/lib/private-cloud-backup
       # The directory above the mount point: so the container also sees a disk that the Pi mounts later. rslave: what the
       # container does never reaches the Pi.
-      - type: bind
+      - &backup_mounts_volume
+        type: bind
         source: *backup_mounts
         target: *backup_mounts
         bind: {propagation: rslave, create_host_path: true}
+      # What the disk helper lists, and the only way to ask it for something. Both directories belong to disk/.
+      - /var/lib/private-cloud-disk:/var/lib/private-cloud-disk:ro
+      - /var/lib/private-cloud-disk-backup-request:/var/lib/private-cloud-disk-backup-request
     tmpfs:
       - /tmp
     networks:
@@ -143,7 +147,7 @@ services:
       CORE_MIGRATION_DATABASE_URL: *owner_database_url
       CORE_BACKUP_FOLDER: *backup_folder
       CORE_BACKUP_MOUNTS: *backup_mounts
-    volumes: *backup_volumes
+    volumes: [*backup_work, *backup_mounts_volume]
     tmpfs:
       - /tmp
     networks:

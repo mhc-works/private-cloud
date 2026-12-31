@@ -25,33 +25,35 @@ source deploy/test-stack.sh "$@"
 # The containers of the Backup keep the mounts of docker-compose.yml here.
 sed -i 's|volumes: !override \[core_backup_work:.*\]|labels: {test: disk}|' "$work_directory/override.yml"
 
-MOUNT_POINT=/mnt/private_cloud/backup
-REQUEST=/var/lib/private-cloud-disk-request/choice
-STATE_DIRECTORY=/var/lib/private-cloud-disk
 USER_ID=70
 IDLE_SECONDS=5 # instead of 10 minutes
 password="onlyForTheTestDisk"
 invented_system=/run/private-cloud-disk-test # what the disk helper sees as sysfs
 exposed=/mnt/private-cloud-disk-test         # a second place where the whole disk is mounted for the attempts
 other_service="$work_directory/other"        # where the other Backup mounts the disk
+# The part of deploy.sh that installs the units, so this tests it too.
+deploy_directory="$PWD/deploy"
+note() { :; }
+eval "$(grep '^BACKUP_USER_ID=' deploy/deploy.sh)"
+eval "$(sed -n '/^install_file() {/,/^choose_disk() {/p' deploy/deploy.sh | sed '$d')"
 fstab_before=$(sha256sum /etc/fstab)
 declare -A device_of=() # name of the disk -> its loop device
 
 stop_everything() {
   "${compose[@]}" down --volumes --timeout 1 >/dev/null 2>&1 || true
-  systemctl stop mnt-private_cloud-backup.automount mnt-private_cloud-backup.mount run-private_cloud-whole_disk.mount >/dev/null 2>&1 || true
+  systemctl stop private-cloud-disk.path private-cloud-disk-folder.path mnt-private_cloud-backup.automount mnt-private_cloud-backup.mount run-private_cloud-whole_disk.mount >/dev/null 2>&1 || true
   local mount_point device
   for mount_point in "$exposed" "$other_service"; do
     if mountpoint -q "$mount_point"; then umount "$mount_point" || true; fi
   done
   for device in "${device_of[@]}"; do losetup --detach "$device" 2>/dev/null || true; done
-  systemctl disable --quiet mnt-private_cloud-backup.automount 2>/dev/null || true
+  systemctl disable --quiet mnt-private_cloud-backup.automount private-cloud-disk.path private-cloud-disk-folder.path 2>/dev/null || true
   rm -rf /etc/systemd/system/private-cloud-disk.service.d /etc/systemd/system/mnt-private_cloud-backup.automount.d \
     /usr/local/lib/private-cloud /var/lib/private-cloud-disk /var/lib/private/private-cloud-disk \
-    /var/lib/private-cloud-disk-request /run/private-cloud-disk-test
+    /var/lib/private-cloud-disk-request "$BACKUP_REQUEST_DIRECTORY" /run/private-cloud-disk-test /mnt/private_cloud/folder-ready
   local unit
-  for unit in deploy/disk/*.{service,mount,automount}; do rm -f "/etc/systemd/system/${unit##*/}"; done
-  rmdir "$exposed" "$MOUNT_POINT" /mnt/private_cloud /run/private_cloud/whole_disk /run/private_cloud 2>/dev/null || true
+  for unit in deploy/disk/*.{service,mount,automount,path}; do rm -f "/etc/systemd/system/${unit##*/}"; done
+  rmdir "$exposed" "$BACKUP_MOUNT_POINT" /mnt/private_cloud /run/private_cloud/whole_disk /run/private_cloud 2>/dev/null || true
   systemctl daemon-reload
 }
 trap 'stop_everything; if ! mountpoint -q "$other_service"; then clean_up; fi' EXIT
@@ -115,29 +117,25 @@ new_disk second
 new_disk linked
 
 # --- Units ----------------------------------------------------------------------------------------------------------
-install -d /usr/local/lib/private-cloud /mnt/private_cloud "${REQUEST%/*}"
-install -m 755 deploy/disk/disk-helper /usr/local/lib/private-cloud/
-install -m 644 deploy/disk/disk-folder.conf /usr/local/lib/private-cloud/
-install -m 644 deploy/disk/*.{service,mount,automount} /etc/systemd/system/
 helper_changes=/etc/systemd/system/private-cloud-disk.service.d
 mkdir -p "$helper_changes" /etc/systemd/system/mnt-private_cloud-backup.automount.d
 printf '[Service]\nBindReadOnlyPaths=%s:/sys/class/block\n' "$invented_system/class" > "$helper_changes/invented.conf"
 printf '[Automount]\nTimeoutIdleSec=%s\n' "$IDLE_SECONDS" > /etc/systemd/system/mnt-private_cloud-backup.automount.d/idle.conf
-systemctl daemon-reload
-systemctl enable --quiet mnt-private_cloud-backup.automount
+install_disk_units
 
 mounted_source() { # -> "<device> <directory on it>", or nothing. findmnt would use the folder and so keep it mounted.
-  awk -v mount_point="$MOUNT_POINT" '$5 == mount_point && / - ext4 / { directory = $4; sub(/.* - ext4 /, ""); print $1 " " directory }' /proc/self/mountinfo
+  awk -v mount_point="$BACKUP_MOUNT_POINT" '$5 == mount_point && / - ext4 / { directory = $4; sub(/.* - ext4 /, ""); print $1 " " directory }' /proc/self/mountinfo
 }
-use_folder() { stat -c %u "$MOUNT_POINT/." 2>&1 || true; } # mounts the disk like the Backup
-id_of() { awk -F'\t' -v name="$1" '$2 == name { print $1 }' "$STATE_DIRECTORY/disks"; }
-request() { printf '%s\n' "$1" > "$REQUEST"; systemctl start private-cloud-disk.service 2>/dev/null; }
+use_folder() { stat -c %u "$BACKUP_MOUNT_POINT/." 2>&1 || true; } # mounts the disk like the Backup
+id_of() { awk -F'\t' -v name="$1" '$2 == name { print $1 }' "$DISK_STATE_DIRECTORY/disks"; }
+request() { printf '%s\n' "$1" > "$DISK_REQUEST"; systemctl start private-cloud-disk.service 2>/dev/null; }
 choose() { # name -> status 0 if the folder is ready
   request "$(id_of "$1")" || fail "the helper refuses the disk $1"
-  rm "$REQUEST"
+  rm "$DISK_REQUEST"
   systemctl start private-cloud-disk-folder.service 2>/dev/null || return 1
   systemctl start mnt-private_cloud-backup.automount
 }
+chosen_id() { basename "$(readlink "$DISK_STATE_DIRECTORY/device")"; }
 expect_unmounted() { # after the last use
   for _ in $(seq 60); do
     if [ -z "$(mounted_source)" ]; then return; fi
@@ -167,31 +165,50 @@ wait_until_configured() { # t or f, what the service reports
   done
   fail "the service does not report disk_configured = $1"
 }
+ask_for_disk() { # ID, or nothing for a new list: what the Core writes for the Admin -> the error, empty after a success
+  sql "UPDATE core.backup_state SET disk_requested_at = now(), requested_disk_id = nullif('${1:-}', '')"
+  for _ in $(seq 180); do
+    if [ "$(sql "SELECT disk_answered_request = disk_requested_at FROM core.backup_state")" = t ]; then
+      sql "SELECT disk_request_error FROM core.backup_state"
+      return
+    fi
+    sleep 1
+  done
+  fail "the service does not answer: $("${compose[@]}" logs --tail 20 core_backup 2>&1)"
+}
+reported() { sql "SELECT $1 FROM core.backup_state"; }
 "${compose[@]}" up -d core_backup || fail "the Backup service does not start"
 systemctl start mnt-private_cloud-backup.automount
 expect "automatic mount without a chosen disk" "$(systemctl is-active mnt-private_cloud-backup.automount || true)" inactive
 wait_until_configured f
 
 # --- Choice ---------------------------------------------------------------------------------------------------------
-systemctl start private-cloud-disk.service || fail "no list: $(journalctl -u private-cloud-disk -n 5 -o cat)"
-expect "list of the disks" "$(cut -f 2- "$STATE_DIRECTORY/disks" | sort)" \
+expect "request for a list" "$(ask_for_disk)" ""
+expect "disks that the service reports" "$(reported "jsonb_array_length(disks)")" 3
+expect "list of the disks" "$(cut -f 2- "$DISK_STATE_DIRECTORY/disks" | sort)" \
   $'first\t268435456\text4\tok\nlinked\t268435456\text4\tok\nsecond\t268435456\text4\tok'
 first_id=$(id_of first)
 for hostile in "$(own_device first)" "/dev/disk/by-uuid/$first_id" "../$first_id" 00000000-0000-0000-0000-000000000000 ""; do
   if request "$hostile"; then fail "the helper takes the request '$hostile'"; fi
 done
-rm "$REQUEST" && echo "$first_id" > "$work_directory/linked-request" && ln -s "$work_directory/linked-request" "$REQUEST"
+rm "$DISK_REQUEST" && echo "$first_id" > "$work_directory/linked-request" && ln -s "$work_directory/linked-request" "$DISK_REQUEST"
 if systemctl start private-cloud-disk.service 2>/dev/null; then fail "the helper follows a link"; fi
-rm "$REQUEST" && mkfifo "$REQUEST"
+rm "$DISK_REQUEST" && mkfifo "$DISK_REQUEST"
 if systemctl start private-cloud-disk.service 2>/dev/null; then fail "the helper reads a pipe"; fi
-rm "$REQUEST"
-[ ! -L "$STATE_DIRECTORY/device" ] || fail "a refused request chose a disk"
+rm "$DISK_REQUEST"
+[ ! -L "$DISK_STATE_DIRECTORY/device" ] || fail "a refused request chose a disk"
 
 if choose linked; then fail "a link called private-cloud is taken for the folder"; fi
 systemctl start mnt-private_cloud-backup.automount
 expect "folder that is a link" "$(use_folder)" "*No such device*"
 
-choose first || fail "the folder is not ready: $(journalctl -u 'private-cloud-disk*' -u '*private_cloud*' -n 20 -o cat)"
+# From the wish of the Admin in the database to the mounted folder. Before the first choice nothing is mounted on demand.
+systemctl stop mnt-private_cloud-backup.automount
+expect "choice of the first disk" "$(ask_for_disk "$first_id")" ""
+expect "chosen disk" "$(chosen_id)" "$first_id"
+expect "automatic mount after the choice" "$(systemctl is-active mnt-private_cloud-backup.automount)" active
+expect "disk that the service reports" "$(reported "disk_configured AND chosen_disk_name = 'first' AND chosen_disk_free_bytes > 0")" t
+expect "requests that stay" "$(ls -A "$BACKUP_REQUEST_DIRECTORY")" ""
 for _ in $(seq 10); do
   if ! mountpoint -q /run/private_cloud/whole_disk; then break; fi
   sleep 1
@@ -200,7 +217,7 @@ if mountpoint -q /run/private_cloud/whole_disk; then fail "the whole disk stays 
 expect "owner of the folder" "$(use_folder)" "$USER_ID"
 expect "what is mounted" "$(mounted_source)" "$(own_device first) /private-cloud"
 for option in nosuid nodev noexec nosymfollow; do
-  expect "mount option $option" ",$(findmnt --noheadings --types ext4 --output VFS-OPTIONS "$MOUNT_POINT")," "*,$option,*"
+  expect "mount option $option" ",$(findmnt --noheadings --types ext4 --output VFS-OPTIONS "$BACKUP_MOUNT_POINT")," "*,$option,*"
 done
 
 # --- What the helper and the container cannot do ----------------------------------------------------------------------
@@ -222,7 +239,7 @@ can 'umount $exposed'
 can 'systemctl start private-cloud-disk-folder.service'
 can 'systemctl stop mnt-private_cloud-backup.automount'
 can 'touch /etc/systemd/system/invented.service'
-can 'touch $MOUNT_POINT/file'
+can 'touch $BACKUP_MOUNT_POINT/file'
 ATTEMPTS
 # The control: root can do the first three, so the attempts are right.
 expect "attempts of root" "$(head -n 4 "$invented_system/attempts" | bash | wc -l)" 3
@@ -237,17 +254,73 @@ systemctl daemon-reload
 
 expect "attempts from the container of the Backup" "$(in_backup "
   can() { if ( eval \"\$1\" ) >/dev/null 2>&1; then echo \"possible: \$1\"; fi; }
-  can 'cat $MOUNT_POINT/../other-backup/config'
-  can 'echo changed >> $MOUNT_POINT/../other-backup/config'
-  can 'rm $MOUNT_POINT/../other-backup/config'
+  can 'cat $BACKUP_MOUNT_POINT/../other-backup/config'
+  can 'echo changed >> $BACKUP_MOUNT_POINT/../other-backup/config'
+  can 'rm $BACKUP_MOUNT_POINT/../other-backup/config'
   can 'cat $exposed/other-backup/config'
   can 'find / -name other-backup 2>/dev/null | grep -q .'
   can 'cat $first_device'
   can 'mknod /tmp/disk b $device_numbers'
   can 'mount $first_device /tmp'
-  can 'umount $MOUNT_POINT'
-  can 'touch $MOUNT_POINT/../file'")" ""
-expect "folder in the container" "$(in_backup "touch $MOUNT_POINT/own && ls -A $MOUNT_POINT && rm $MOUNT_POINT/own")" own
+  can 'umount $BACKUP_MOUNT_POINT'
+  can 'touch $BACKUP_MOUNT_POINT/../file'")" ""
+# --- A Backup service that somebody took over -------------------------------------------------------------------------
+second_id=$(id_of second)
+echo "$second_id" > "$invented_system/planted" # a request that is right, but only behind a link
+until_helper_ran() { # command in the container that changes its directory for requests
+  local listed_before
+  listed_before=$(stat -c %y "$DISK_STATE_DIRECTORY/disks")
+  in_backup "cd $BACKUP_REQUEST_DIRECTORY && rm -rf choice && $1" || fail "the container cannot do: $1"
+  for _ in $(seq 40); do
+    if [ "$(stat -c %y "$DISK_STATE_DIRECTORY/disks")" != "$listed_before" ]; then
+      sleep 1 # for a second start of the helper
+      return
+    fi
+    sleep 0.25
+  done
+  fail "the helper does not start after: $1"
+}
+system_id=$(findmnt --noheadings --output UUID /)
+for hostile in "echo $first_device > choice" "echo ../$second_id > choice" "echo /dev/disk/by-uuid/$second_id > choice" \
+  "echo ${system_id:-unknown} > choice" "echo $second_id $second_id > choice" "echo > choice" "mkdir choice" "mkfifo choice" \
+  "ln -s $invented_system/planted choice" "ln -s /etc/shadow choice"; do
+  until_helper_ran "$hostile"
+  expect "chosen disk after '$hostile'" "$(chosen_id)" "$first_id"
+  systemctl start private-cloud-disk.service || fail "deploy.sh gets no list after '$hostile'"
+done
+# Root installs the units again, as deploy.sh does on each run, and follows no link in the directory of the container.
+victim="$invented_system/victim"
+echo untouched > "$victim"
+chmod 600 "$victim"
+in_backup "cd $BACKUP_REQUEST_DIRECTORY && rm -rf choice && ln -s $victim choice && ln -s $victim reload && ln -s ${victim%/*} directory && chmod 777 ."
+prepared_at=$(stat -c %y /mnt/private_cloud/folder-ready)
+install_disk_units
+sleep 3
+# Otherwise each run of deploy.sh would unmount the disk, also during a Backup.
+expect "folder after deploy.sh" "$(stat -c %y /mnt/private_cloud/folder-ready)" "$prepared_at"
+expect "file behind a planted link" "$(stat -c '%u %a' "$victim") $(cat "$victim")" "0 600 untouched"
+expect "directory behind a planted link" "$(stat -c '%u' "${victim%/*}")" 0
+expect "directory for requests" "$(stat -c '%u %a' "$BACKUP_REQUEST_DIRECTORY")" "$USER_ID 755"
+in_backup "rm $BACKUP_REQUEST_DIRECTORY/*"
+expect "attempts to change what the Pi reports" "$(in_backup "
+  can() { if ( eval \"\$1\" ) >/dev/null 2>&1; then echo \"possible: \$1\"; fi; }
+  can 'touch $DISK_STATE_DIRECTORY/disks'
+  can 'ln -sf $first_device $DISK_STATE_DIRECTORY/device'
+  can 'touch /mnt/private_cloud/folder-ready'
+  can 'mv $BACKUP_REQUEST_DIRECTORY /var/lib/other'")" ""
+
+# The most it can reach: a disk of the list, and there only the folder. Not even that if the folder is a link.
+until_helper_ran "echo $(id_of linked) > choice"
+expect "chosen disk of the container" "$(chosen_id)" "$(id_of linked)"
+expect "folder that is a link, in the container" "$(in_backup "ls -A $BACKUP_MOUNT_POINT/. || echo refused")" "*refused"
+for _ in $(seq 30); do # the service reports it without a request of its own
+  if [ "$(reported "disk_configured")" = f ]; then break; fi
+  sleep 1
+done
+expect "disk without a usable folder" "$(reported "disk_configured")" f
+expect "choice of the first disk again" "$(ask_for_disk "$first_id")" ""
+
+expect "folder in the container" "$(in_backup "touch $BACKUP_MOUNT_POINT/own && ls -A $BACKUP_MOUNT_POINT && rm $BACKUP_MOUNT_POINT/own")" own
 umount "$exposed"
 expect_untouched first
 
@@ -281,6 +354,9 @@ expect_unmounted
 
 # --- Missing disk, another device name, restart -------------------------------------------------------------------------
 pull_out first
+expect "list without the disk" "$(ask_for_disk)" ""
+expect "chosen disk that is missing" "$(reported "disks::text NOT LIKE '%' || chosen_disk_id || '%' AND chosen_disk_name = 'first'")" t
+expect "choice of a disk that is missing" "$(ask_for_disk "$first_id")" not_listed
 expect "Backup without the disk" "$(back_up)" "disk_missing*"
 for _ in $(seq 20); do use_folder >/dev/null; done
 expect "automatic mount after many attempts" "$(systemctl is-active mnt-private_cloud-backup.automount || true)" active
@@ -300,7 +376,10 @@ systemctl start mnt-private_cloud-backup.automount
 expect "Backup after a restart" "$(back_up)" ""
 
 # --- Change of the disk -------------------------------------------------------------------------------------------------
-choose second || fail "the folder on the second disk is not ready"
+expect_unmounted
+expect "list that touches no disk" "$(ask_for_disk)$(mounted_source)" ""
+expect "choice of the second disk" "$(ask_for_disk "$second_id")" ""
+expect "results of the second disk" "$(sql "SELECT last_run_at IS NULL FROM core.backup_targets WHERE target = 'disk'")" t
 expect "Backup to the second disk" "$(back_up)" ""
 expect "mounted after the change" "$(mounted_source)" "$(own_device second) /private-cloud"
 expect_unmounted
@@ -309,6 +388,11 @@ first_device=$(own_device first)
 mount "$first_device" "$other_service"
 [ -f "$other_service/private-cloud/config" ] || fail "the Backups on the first disk are gone"
 umount "$other_service"
+
+# The way of deploy.sh, back to the first disk
+choose first || fail "the folder is not ready: $(journalctl -u 'private-cloud-disk*' -u '*private_cloud*' -n 20 -o cat)"
+expect "owner of the folder after deploy.sh" "$(use_folder)" "$USER_ID"
+expect "what is mounted after deploy.sh" "$(mounted_source)" "$(own_device first) /private-cloud"
 
 [ "$(sha256sum /etc/fstab)" = "$fstab_before" ] || fail "/etc/fstab changed"
 if systemctl show --property Wants,Requires,After mnt-private_cloud-backup.mount run-private_cloud-whole_disk.mount | grep fsck; then

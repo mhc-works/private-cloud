@@ -26,6 +26,7 @@ import mhc.privatecloud.api.models.BeginSetupRequest
 import mhc.privatecloud.api.models.ChangeBackupProviderRequest
 import mhc.privatecloud.api.models.ChangeBackupSettingsRequest
 import mhc.privatecloud.api.models.Changes
+import mhc.privatecloud.api.models.ChooseBackupDiskRequest
 import mhc.privatecloud.api.models.CompleteRegistrationRequest
 import mhc.privatecloud.api.models.CompleteSignInRequest
 import mhc.privatecloud.api.models.ConfirmBackupPasswordRequest
@@ -559,6 +560,78 @@ class DefaultApi(basePath: kotlin.String = defaultBasePath, client: Call.Factory
         return RequestConfig(
             method = RequestMethod.POST,
             path = "/backup/provider/check",
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = true,
+            body = localVariableBody
+        )
+    }
+
+    /**
+     * PUT /backup/disk
+     * Choose the USB disk of the Backup
+     * The Pi prepares its folder on the disk within a minute, or after the run that is going on, and changes nothing else there. &#x60;get_backup&#x60; shows the result in &#x60;disk_choice&#x60;. The Backups on the former disk stay there.
+     * @param chooseBackupDiskRequest 
+     * @return void
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     * @throws UnsupportedOperationException If the API returns an informational or redirection response
+     * @throws ClientException If the API returns a client error response
+     * @throws ServerException If the API returns a server error response
+     */
+    @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
+    fun chooseBackupDisk(chooseBackupDiskRequest: ChooseBackupDiskRequest) : Unit {
+        val localVarResponse = chooseBackupDiskWithHttpInfo(chooseBackupDiskRequest = chooseBackupDiskRequest)
+
+        return when (localVarResponse.responseType) {
+            ResponseType.Success -> Unit
+            ResponseType.Informational -> throw UnsupportedOperationException("Client does not support Informational responses.")
+            ResponseType.Redirection -> throw UnsupportedOperationException("Client does not support Redirection responses.")
+            ResponseType.ClientError -> {
+                val localVarError = localVarResponse as ClientError<*>
+                throw ClientException("Client error : ${localVarError.statusCode} ${localVarError.message.orEmpty()}", localVarError.statusCode, localVarResponse)
+            }
+            ResponseType.ServerError -> {
+                val localVarError = localVarResponse as ServerError<*>
+                throw ServerException("Server error : ${localVarError.statusCode} ${localVarError.message.orEmpty()} ${localVarError.body}", localVarError.statusCode, localVarResponse)
+            }
+        }
+    }
+
+    /**
+     * PUT /backup/disk
+     * Choose the USB disk of the Backup
+     * The Pi prepares its folder on the disk within a minute, or after the run that is going on, and changes nothing else there. &#x60;get_backup&#x60; shows the result in &#x60;disk_choice&#x60;. The Backups on the former disk stay there.
+     * @param chooseBackupDiskRequest 
+     * @return ApiResponse<Unit?>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     */
+    @Throws(IllegalStateException::class, IOException::class)
+    fun chooseBackupDiskWithHttpInfo(chooseBackupDiskRequest: ChooseBackupDiskRequest) : ApiResponse<Unit?> {
+        val localVariableConfig = chooseBackupDiskRequestConfig(chooseBackupDiskRequest = chooseBackupDiskRequest)
+
+        return request<ChooseBackupDiskRequest, Unit>(
+            localVariableConfig
+        )
+    }
+
+    /**
+     * To obtain the request config of the operation chooseBackupDisk
+     *
+     * @param chooseBackupDiskRequest 
+     * @return RequestConfig
+     */
+    fun chooseBackupDiskRequestConfig(chooseBackupDiskRequest: ChooseBackupDiskRequest) : RequestConfig<ChooseBackupDiskRequest> {
+        val localVariableBody = chooseBackupDiskRequest
+        val localVariableQuery: MultiValueMap = mutableMapOf()
+        val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        localVariableHeaders["Content-Type"] = "application/json"
+        localVariableHeaders["Accept"] = "application/json"
+
+        return RequestConfig(
+            method = RequestMethod.PUT,
+            path = "/backup/disk",
             query = localVariableQuery,
             headers = localVariableHeaders,
             requiresAuthentication = true,
@@ -1500,6 +1573,74 @@ class DefaultApi(basePath: kotlin.String = defaultBasePath, client: Call.Factory
         return RequestConfig(
             method = RequestMethod.POST,
             path = "/sync/push",
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = true,
+            body = localVariableBody
+        )
+    }
+
+    /**
+     * POST /backup/disks/reload
+     * List the USB disks of the Pi again
+     * &#x60;get_backup&#x60; shows the new list in &#x60;disk_choice&#x60;. It does not touch the disks.
+     * @return void
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     * @throws UnsupportedOperationException If the API returns an informational or redirection response
+     * @throws ClientException If the API returns a client error response
+     * @throws ServerException If the API returns a server error response
+     */
+    @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
+    fun reloadBackupDisks() : Unit {
+        val localVarResponse = reloadBackupDisksWithHttpInfo()
+
+        return when (localVarResponse.responseType) {
+            ResponseType.Success -> Unit
+            ResponseType.Informational -> throw UnsupportedOperationException("Client does not support Informational responses.")
+            ResponseType.Redirection -> throw UnsupportedOperationException("Client does not support Redirection responses.")
+            ResponseType.ClientError -> {
+                val localVarError = localVarResponse as ClientError<*>
+                throw ClientException("Client error : ${localVarError.statusCode} ${localVarError.message.orEmpty()}", localVarError.statusCode, localVarResponse)
+            }
+            ResponseType.ServerError -> {
+                val localVarError = localVarResponse as ServerError<*>
+                throw ServerException("Server error : ${localVarError.statusCode} ${localVarError.message.orEmpty()} ${localVarError.body}", localVarError.statusCode, localVarResponse)
+            }
+        }
+    }
+
+    /**
+     * POST /backup/disks/reload
+     * List the USB disks of the Pi again
+     * &#x60;get_backup&#x60; shows the new list in &#x60;disk_choice&#x60;. It does not touch the disks.
+     * @return ApiResponse<Unit?>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     */
+    @Throws(IllegalStateException::class, IOException::class)
+    fun reloadBackupDisksWithHttpInfo() : ApiResponse<Unit?> {
+        val localVariableConfig = reloadBackupDisksRequestConfig()
+
+        return request<Unit, Unit>(
+            localVariableConfig
+        )
+    }
+
+    /**
+     * To obtain the request config of the operation reloadBackupDisks
+     *
+     * @return RequestConfig
+     */
+    fun reloadBackupDisksRequestConfig() : RequestConfig<Unit> {
+        val localVariableBody = null
+        val localVariableQuery: MultiValueMap = mutableMapOf()
+        val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        localVariableHeaders["Accept"] = "application/json"
+
+        return RequestConfig(
+            method = RequestMethod.POST,
+            path = "/backup/disks/reload",
             query = localVariableQuery,
             headers = localVariableHeaders,
             requiresAuthentication = true,

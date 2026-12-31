@@ -613,6 +613,180 @@ async fn full_disk_gets_no_backup_but_old_ones_are_removed() {
     assert_eq!(disk.container.sh(&checksum), foreign);
 }
 
+/// The exchange with the disk helper. This plays the helper and systemd; `deploy/disk-test.sh` tests the real ones.
+struct Helper(PathBuf);
+
+impl Helper {
+    fn new() -> Self {
+        let directory = std::env::temp_dir().join(format!(
+            "private-cloud-backup-test-{}-{}",
+            std::process::id(),
+            next_number()
+        ));
+        for name in ["state", "requests", "mounts"] {
+            std::fs::create_dir_all(directory.join(name)).unwrap();
+        }
+        std::fs::set_permissions(directory.join("requests"), Permissions::from_mode(0o777))
+            .unwrap();
+        Self(directory)
+    }
+
+    fn mount(&self) -> Vec<String> {
+        [
+            ("state", "/var/lib/private-cloud-disk:ro"),
+            ("requests", "/var/lib/private-cloud-disk-backup-request"),
+            ("mounts", MOUNTS),
+        ]
+        .iter()
+        .flat_map(|(name, target)| {
+            [
+                "--volume".to_owned(),
+                format!("{}:{target}", self.0.join(name).display()),
+            ]
+        })
+        .collect()
+    }
+
+    fn write_list(&self, list: &str) {
+        std::fs::write(self.0.join("state/disks"), list).unwrap();
+    }
+
+    async fn request(&self, name: &str) -> String {
+        retry("the service sends a request", async || {
+            std::fs::read_to_string(self.0.join("requests").join(name)).ok()
+        })
+        .await
+    }
+
+    fn take(&self, id: &str) {
+        let _ = std::fs::remove_file(self.0.join("state/device"));
+        std::os::unix::fs::symlink(
+            format!("/dev/disk/by-uuid/{id}"),
+            self.0.join("state/device"),
+        )
+        .unwrap();
+        std::fs::write(self.0.join("state/chosen"), id).unwrap();
+    }
+
+    fn prepare_folder(&self) {
+        std::fs::write(self.0.join("mounts/folder-ready"), "").unwrap();
+    }
+
+    fn assert_no_request(&self) {
+        let requests = std::fs::read_dir(self.0.join("requests")).unwrap();
+        assert_eq!(requests.count(), 0, "a request outlives its answer");
+    }
+}
+
+impl Drop for Helper {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+impl SignedInAda {
+    async fn choose_disk(&self, id: &str) {
+        let choice = self.change("PUT", "/backup/disk", json!({"id": id})).await;
+        assert_eq!(choice, done());
+    }
+
+    async fn answered_disk_request(&self) -> Value {
+        retry("the request about the disk is answered", async || {
+            let backup = self.backup().await;
+            (backup["disk_choice"]["is_pending"] == false).then_some(backup)
+        })
+        .await
+    }
+}
+
+#[tokio::test]
+#[ignore = "needs the image of the Backup: deploy/backup-test.sh"]
+async fn choice_of_the_admin_reaches_the_disk_helper() {
+    let (first, second) = (
+        "01234567-89ab-cdef-0123-456789abcdef",
+        "11234567-89ab-cdef-0123-456789abcdef",
+    );
+    let both =
+        format!("{first}\tFirst\t64000000\text4\tok\n{second}\tSecond\t64000000\text4\tok\n");
+    let ada = SignedInAda::new(Value::Null).await;
+    let helper = Helper::new();
+    let disk = Disk::new();
+    // Left over from a service that broke off
+    std::fs::write(helper.0.join("requests/choice"), second).unwrap();
+    let service = start_service(
+        &ada.test_database,
+        &[&helper.mount()[..], &disk.mount()].concat(),
+    );
+
+    let (status, _) =
+        crate::http::send_with_token(&ada.core, "POST", "/backup/disks/reload", &ada.token).await;
+    assert_eq!(status, axum::http::StatusCode::NO_CONTENT);
+    assert_eq!(helper.request("reload").await, "");
+    helper.write_list(&both);
+    let backup = ada.answered_disk_request().await;
+    assert_eq!(backup["disk_choice"]["error"], Value::Null);
+    assert_eq!(backup["disk_choice"]["disks"][1]["name"], "Second");
+    helper.assert_no_request();
+
+    // The helper has noted the choice, but only the folder makes the target usable.
+    ada.choose_disk(first).await;
+    assert_eq!(helper.request("choice").await, first);
+    helper.write_list(&both);
+    helper.take(first);
+    tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+    assert_eq!(ada.backup().await["disk_choice"]["is_pending"], true);
+    helper.prepare_folder();
+    let backup = ada.answered_disk_request().await;
+    assert_eq!(backup["disk_configured"], true);
+    assert_eq!(backup["disk_choice"]["error"], Value::Null);
+    let chosen = &backup["disk_choice"]["chosen"];
+    assert_eq!(
+        (&chosen["name"], &chosen["is_connected"]),
+        (&json!("First"), &json!(true))
+    );
+    let free_bytes = chosen["free_bytes"].as_i64().unwrap();
+    assert!(free_bytes > 0 && free_bytes <= 64 << 20, "{free_bytes}");
+    helper.assert_no_request();
+
+    ada.set_backup_password().await;
+    let earlier = ada.backup().await;
+    let on = json!({"enabled": true, "disk_enabled": true});
+    assert_eq!(ada.change_settings(on).await, done());
+    let backup = ada.finished_run(&earlier).await;
+    assert_success(&backup["disk"]);
+    let free_afterwards = retry("the free space after the Backup", async || {
+        let bytes = ada.backup().await["disk_choice"]["chosen"]["free_bytes"].as_i64()?;
+        (bytes < free_bytes).then_some(bytes)
+    })
+    .await;
+    assert!(free_afterwards > 0);
+
+    // The disk was disconnected after the last list: nothing changes.
+    ada.choose_disk(second).await;
+    helper.request("choice").await;
+    helper.write_list(&both.replace(second, "-"));
+    let backup = ada.answered_disk_request().await;
+    assert_eq!(backup["disk_choice"]["error"], "not_listed");
+    assert_eq!(backup["disk_choice"]["chosen"]["id"], first);
+    assert_success(&backup["disk"]);
+
+    // Another disk has no results yet.
+    helper.write_list(&both);
+    helper.take(second);
+    helper.prepare_folder();
+    let backup = retry("the service reports the other disk", async || {
+        let backup = ada.backup().await;
+        (backup["disk_choice"]["chosen"]["id"] == second).then_some(backup)
+    })
+    .await;
+    assert_eq!(backup["disk"]["last_success_at"], Value::Null);
+    assert_eq!(backup["disk_choice"]["chosen"]["free_bytes"], Value::Null);
+    let log = service.log();
+    for private in [first, second, "First", "Second"] {
+        assert!(!log.contains(private), "{log}");
+    }
+}
+
 #[tokio::test]
 #[ignore = "needs the image of the Backup: deploy/backup-test.sh"]
 async fn missing_disk_fails_and_nothing_is_written_instead() {

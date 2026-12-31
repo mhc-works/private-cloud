@@ -63,9 +63,9 @@ impl DiskFolder {
         }
     }
 
-    /// Whether the disk keeps its free share after a Backup of `bytes`. Asks the file system that holds the folder, so it
-    /// also works if only the folder is visible. Free is what the service may use, without the reserve of root.
-    pub async fn check_free_space(&self, bytes: u64) -> Result<(), BackupError> {
+    /// The size of the file system that holds the folder, and what is free on it, in bytes. So it also works if only the
+    /// folder is visible. Free is what the service may use, without the reserve of root. It mounts the disk.
+    pub async fn space(&self) -> Result<(u64, u64), BackupError> {
         let mut stat = program::command("stat");
         // Blocks, available blocks and the size of a block
         // `.` mounts the disk if needed. Without it `stat` could measure the empty mount point.
@@ -80,8 +80,13 @@ impl DiskFolder {
         let &[blocks, available_blocks, block_size] = numbers.as_slice() else {
             return Err(BackupError::TargetFailed);
         };
-        let free_afterwards = (available_blocks * block_size).saturating_sub(bytes);
-        if free_afterwards < blocks * block_size / 100 * MINIMUM_FREE_PERCENT {
+        Ok((blocks * block_size, available_blocks * block_size))
+    }
+
+    /// Whether the disk keeps its free share after a Backup of `bytes`.
+    pub async fn check_free_space(&self, bytes: u64) -> Result<(), BackupError> {
+        let (size, free) = self.space().await?;
+        if free.saturating_sub(bytes) < size / 100 * MINIMUM_FREE_PERCENT {
             return Err(BackupError::DiskFull);
         }
         Ok(())

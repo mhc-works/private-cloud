@@ -6,12 +6,13 @@ use std::time::Duration;
 
 use sqlx::pool::PoolConnection;
 use sqlx::postgres::{PgPoolOptions, Postgres};
+use sqlx::types::Json;
 use sqlx::{AssertSqlSafe, PgPool};
 
 use super::dump::PostgresServer;
 use super::repository::{DiskFolder, Repository};
 use super::s3::S3Access;
-use super::{BackupError, BackupSettings, SELECT_SETTINGS, dump, trial};
+use super::{BackupDiskError, BackupError, BackupSettings, SELECT_SETTINGS, disk, dump, trial};
 use crate::database::DatabaseError;
 
 const POLL_INTERVAL: Duration = Duration::from_secs(5);
@@ -67,6 +68,8 @@ impl Service {
         tracing::info!("the Backup service is running");
         loop {
             self.report_disk(pool).await?;
+            // Never during a run, so the disk changes only between two Backups.
+            self.answer_disk_request(pool).await?;
             self.check_provider(pool).await?;
             // Also shows that the connection with the lock still exists.
             let is_due: bool = sqlx::query_scalar(IS_RUN_DUE).fetch_one(&mut *lock).await?;
@@ -77,15 +80,85 @@ impl Service {
         }
     }
 
-    /// The Admin can choose the disk while the service runs.
+    /// `deploy.sh` can choose the disk too, while the service runs. This reads only what the Pi wrote, never the disk.
     async fn report_disk(&self, pool: &PgPool) -> Result<(), DatabaseError> {
-        let is_set_up = self.disk.as_ref().is_some_and(DiskFolder::is_set_up);
+        let disks = disk::list();
+        let chosen_id = disk::chosen_id();
+        let name = disks
+            .iter()
+            .find(|disk| Some(&disk.id) == chosen_id.as_ref())
+            .map(|disk| disk.name.clone());
+        // The results of another disk say nothing about this one.
         sqlx::query(
-            "UPDATE core.backup_state SET disk_configured = $1 WHERE disk_configured <> $1",
+            "UPDATE core.backup_targets
+                SET last_run_at = NULL, last_success_at = NULL, error = NULL, last_trial_at = NULL,
+                    last_trial_success_at = NULL, trial_error = NULL
+               FROM core.backup_state
+              WHERE target = 'disk' AND chosen_disk_id IS DISTINCT FROM $1",
         )
-        .bind(is_set_up)
+        .bind(&chosen_id)
         .execute(pool)
         .await?;
+        sqlx::query(
+            "UPDATE core.backup_state
+                SET disk_configured = $1, disks = $2, chosen_disk_id = $3,
+                    chosen_disk_name = coalesce($4, CASE WHEN chosen_disk_id = $3 THEN chosen_disk_name END),
+                    chosen_disk_free_bytes = CASE WHEN chosen_disk_id = $3 THEN chosen_disk_free_bytes END
+              WHERE (disk_configured, disks, chosen_disk_id) IS DISTINCT FROM ($1, $2, $3)",
+        )
+        .bind(self.disk.as_ref().is_some_and(disk::is_ready))
+        .bind(Json(disks))
+        .bind(&chosen_id)
+        .bind(name)
+        .execute(pool)
+        .await?;
+        Ok(())
+    }
+
+    /// Passes the wish of the Admin on to the Pi, if there is a new one.
+    async fn answer_disk_request(&self, pool: &PgPool) -> Result<(), DatabaseError> {
+        let request: Option<(String, Option<String>)> = sqlx::query_as(
+            "SELECT disk_requested_at::text, requested_disk_id FROM core.backup_state
+              WHERE disk_requested_at IS NOT NULL AND disk_answered_request IS DISTINCT FROM disk_requested_at",
+        )
+        .fetch_optional(pool)
+        .await?;
+        let Some((request, wanted_id)) = request else {
+            return Ok(());
+        };
+        let result = match (&self.disk, &wanted_id) {
+            (Some(disk), Some(id)) => disk::choose(id, disk).await,
+            (Some(_), None) => disk::reload().await,
+            (None, _) => Err(BackupDiskError::NoAnswer),
+        };
+        match result {
+            Ok(()) => tracing::info!("the Pi answered a request about the disk"),
+            Err(error) => tracing::warn!(error_kind = error.kind(), "{error}"),
+        }
+        self.report_disk(pool).await?;
+        if wanted_id.is_some() && result.is_ok() {
+            self.report_free_space(pool).await?;
+        }
+        sqlx::query(
+            "UPDATE core.backup_state SET disk_answered_request = $1::timestamptz, disk_request_error = $2",
+        )
+        .bind(request)
+        .bind(result.err())
+        .execute(pool)
+        .await?;
+        Ok(())
+    }
+
+    /// Only right after the disk was used anyway: it mounts the disk.
+    async fn report_free_space(&self, pool: &PgPool) -> Result<(), DatabaseError> {
+        let Some(disk) = &self.disk else {
+            return Ok(());
+        };
+        let free_bytes = disk.space().await.ok();
+        sqlx::query("UPDATE core.backup_state SET chosen_disk_free_bytes = $1")
+            .bind(free_bytes.and_then(|(_, free)| i64::try_from(free).ok()))
+            .execute(pool)
+            .await?;
         Ok(())
     }
 
@@ -94,6 +167,7 @@ impl Service {
         for directory in [dump::DIRECTORY, trial::DIRECTORY] {
             let _ = dump::remove_directory(Path::new(directory));
         }
+        disk::forget_requests();
         sqlx::query(
             "WITH interrupted AS (
                UPDATE core.backup_state
@@ -199,6 +273,7 @@ impl Service {
         .await?;
 
         if settings.disk_enabled {
+            let is_connected = disk.is_ok();
             let repository = disk.and_then(|disk| Repository::on_disk(disk, &password));
             match (room, repository) {
                 (Err(BackupError::DiskFull), Ok(repository)) => {
@@ -214,6 +289,9 @@ impl Service {
                 (room, repository) => {
                     back_up_to(pool, "disk", room.and(repository), &settings).await?;
                 }
+            }
+            if is_connected {
+                self.report_free_space(pool).await?;
             }
         }
         if settings.s3_enabled {
