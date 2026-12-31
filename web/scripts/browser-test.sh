@@ -26,11 +26,19 @@ http {
     listen 443 ssl;
     ssl_certificate /tls/certificate;
     ssl_certificate_key /tls/key;
+    proxy_set_header Host \$host;
+    proxy_set_header X-Real-IP \$client;
+    proxy_set_header X-Forwarded-Proto https;
     location / {
       proxy_pass http://core_nginx;
-      proxy_set_header Host \$host;
-      proxy_set_header X-Real-IP \$client;
-      proxy_set_header X-Forwarded-Proto https;
+    }
+    # The files of a newer Web App, as soon as the test puts them there.
+    location ~ ^/app/(index.html|ngsw.json)\$ {
+      root /new-version;
+      try_files \$uri @core;
+    }
+    location @core {
+      proxy_pass http://core_nginx;
     }
   }
 }
@@ -44,6 +52,10 @@ export SETUP_CODE="${setup_code%%$'\n'*}"
 export ISSUE_CODE="$work_directory/issue-code"
 printf '#!/usr/bin/env bash\ncd %q && exec %s run --rm -T core_migrate "$@" 2>/dev/null\n' "$PWD" "${compose[*]@Q}" > "$ISSUE_CODE"
 chmod +x "$ISSUE_CODE"
+# The test installs a newer Web App, given as a folder with the files that differ.
+export PUBLISH="$work_directory/publish"
+printf '#!/usr/bin/env bash\nchmod -R a+rX "$1" && docker cp --quiet "$1" %q\n' "$run-proxy:/new-version" > "$PUBLISH"
+chmod +x "$PUBLISH"
 export OUTSIDE_CLIENT="$outside_client"
 export ANDROID_FINGERPRINT="$fingerprint" DOMAIN="$domain"
 PROXY_ADDRESS=$(sed -n 's/^CORE_PROXY_ADDRESS=//p' "$environment_file")

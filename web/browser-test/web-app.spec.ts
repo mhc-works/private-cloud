@@ -7,6 +7,7 @@ import { expect, test as base, type BrowserContext, type Page, type PlaywrightWo
 
 import { createAndroidPasskey } from './android-passkey.ts';
 import { testChecklists } from './checklists.ts';
+import { testRememberMe } from './remember-me.ts';
 
 const USER = 'Ada Lovelace';
 const PHONE = 'Phone of Ada';
@@ -71,10 +72,15 @@ async function askCore(page: Page, method: string, path: string, body?: object, 
 /** Each test starts with the phone as the only device: Playwright closes a window without telling the page. */
 test.beforeEach(async ({ page }) => {
   await page.goto('favicon.svg');
+  await endOtherSessions(page);
+});
+
+/** The phone signs out all other devices. */
+async function endOtherSessions(page: Page): Promise<void> {
   for (const session of await askCore(page, 'GET', '/sessions', undefined, phoneToken)) {
     if (!session.is_current) await askCore(page, 'DELETE', `/sessions/${session.id}`, undefined, phoneToken);
   }
-});
+}
 
 async function devices(browserPage: Page): Promise<(string | null)[]> {
   // A page of its own, so that nothing happens on the page under test.
@@ -193,6 +199,7 @@ async function setUpInBrowser(page: Page): Promise<void> {
       await expectUsable(page);
     }
   }
+  await expect(page.getByRole('checkbox', { name: 'Remember me' })).not.toBeChecked();
   const create = page.getByRole('button', { name: 'Create passkey' });
   await create.click();
   await expect(page.getByRole('alert')).toHaveText('Please enter a name with at most 64 characters.');
@@ -277,9 +284,9 @@ test('a device ends the Session of another one', async ({ page, browser }, testI
   await otherPage.close();
 });
 
-/** A profile on the disk, unlike the private windows of the other tests */
-async function openProfile(playwright: PlaywrightWorkerArgs['playwright'], testInfo: TestInfo) {
-  const profile = await mkdtemp(join(tmpdir(), 'web-app-profile-'));
+/** A profile on the disk, unlike the private windows of the other tests; `usedProfile` starts its browser again. */
+async function openProfile(playwright: PlaywrightWorkerArgs['playwright'], testInfo: TestInfo, usedProfile?: string) {
+  const profile = usedProfile ?? (await mkdtemp(join(tmpdir(), 'web-app-profile-')));
   const { baseURL, launchOptions, locale } = testInfo.project.use;
   const context = await playwright.chromium.launchPersistentContext(profile, { ...launchOptions, baseURL: baseURL!, locale: locale! });
   return { context, profile, problems: watch(context) };
@@ -418,6 +425,9 @@ test('everything works with the keyboard', async ({ page }) => {
   await page.goto('account');
   await expect(page.getByRole('heading', { name: 'Sign in' })).toBeFocused();
   await page.keyboard.press('Tab');
+  await expect(page.getByRole('checkbox', { name: 'Remember me' })).toBeFocused();
+  await expect(page.getByRole('checkbox', { name: 'Remember me' })).not.toBeChecked();
+  await page.keyboard.press('Tab');
   await expect(page.getByRole('button', { name: 'Sign in with passkey' })).toBeFocused();
   await expect(async () => {
     if (await page.getByRole('button', { name: 'Sign in with passkey' }).isVisible()) await page.keyboard.press('Enter');
@@ -461,6 +471,21 @@ testChecklists({
   storedData,
   openProfile,
   expectNoTrace,
+});
+
+testRememberMe({
+  test,
+  user: USER,
+  phone: PHONE,
+  nothingStored: NOTHING,
+  addPasskey,
+  pressSignIn,
+  expectSignIn,
+  askAsPhone: (page, method, path, body) => askCore(page, method, path, body, phoneToken),
+  endOtherSessions,
+  devices,
+  storedData,
+  openProfile,
 });
 
 test.describe('recovery', () => {
