@@ -58,3 +58,12 @@ h2 {
 .failure {
   color: var(--mat-sys-error);
 }
+
+form {
+  max-width: 640px;
+}
+
+mat-form-field {
+  margin-block-end: 16px;
+  width: 100%;
+}

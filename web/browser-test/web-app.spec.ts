@@ -1,8 +1,9 @@
+import { execFileSync } from 'node:child_process';
 import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { expect, test as base, type BrowserContext, type Page } from '@playwright/test';
+import { expect, test as base, type BrowserContext, type Page, type PlaywrightWorkerArgs, type TestInfo } from '@playwright/test';
 
 import { createAndroidPasskey } from './android-passkey.ts';
 
@@ -83,7 +84,8 @@ async function devices(browserPage: Page): Promise<(string | null)[]> {
   return sessions.map((session: { device_name: string | null }) => session.device_name).sort();
 }
 
-async function addPasskey(page: Page): Promise<void> {
+/** A device that creates and keeps passkeys. */
+async function addAuthenticator(page: Page) {
   const devTools = await page.context().newCDPSession(page);
   await devTools.send('WebAuthn.enable');
   const { authenticatorId } = await devTools.send('WebAuthn.addVirtualAuthenticator', {
@@ -95,6 +97,11 @@ async function addPasskey(page: Page): Promise<void> {
       isUserVerified: true,
     },
   });
+  return { devTools, authenticatorId };
+}
+
+async function addPasskey(page: Page): Promise<void> {
+  const { devTools, authenticatorId } = await addAuthenticator(page);
   signCount += 100; // more than one test signs in
   await devTools.send('WebAuthn.addCredential', { authenticatorId, credential: { ...passkey.credential, signCount } });
 }
@@ -144,19 +151,81 @@ const NOTHING = {
 // The Setup works only once, and every test counts the devices.
 test.describe.configure({ mode: 'serial' });
 
-test.beforeAll('Setup in the Android App', async ({ browser }, testInfo) => {
-  const page = await browser.newPage({ baseURL: testInfo.project.use.baseURL! });
-  await page.goto('favicon.svg');
-  const begun = await askCore(page, 'POST', '/setup/begin', { name: USER, code: process.env.SETUP_CODE });
+test.beforeAll('Setup in the browser, then the phone replaces the passkey', async ({ browser }, testInfo) => {
+  testInfo.setTimeout(90_000);
+  const { baseURL, locale } = testInfo.project.use;
+  const page = await browser.newPage({ baseURL: baseURL!, locale: locale! });
+  const problems = watch(page.context());
+  await setUpInBrowser(page);
+  await replacePasskeyOnPhone(page);
+
+  // The Session and the passkey of the Setup have ended.
+  await page.getByRole('link', { name: 'Account' }).click();
+  await expect(page.getByRole('alert')).toContainText('Your Session is no longer valid');
+  await page.getByRole('button', { name: 'Sign in with passkey' }).click();
+  await expect(page.getByRole('alert')).toContainText('The Core did not accept the passkey');
+  expect(problems).toEqual([]);
+  await page.close();
+});
+
+async function setUpInBrowser(page: Page): Promise<void> {
+  const code = process.env.SETUP_CODE!;
+  await addAuthenticator(page);
+  await page.route('**/status', (route) => route.abort());
+  await page.goto('checklists');
+  await expect(page.getByRole('heading', { name: 'The Core is not ready' })).toBeFocused();
+  await expect(page.getByRole('alert')).toHaveText('The Core is not reachable. Please check the connection.');
+  await expectUsable(page);
+  await page.unroute('**/status');
+  await page.route('**/status', (route) => route.fulfill({ json: { status: 'degraded', database: 'unreachable', setup: 'unknown' } }));
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(page.getByRole('alert')).toContainText('its database does not answer');
+  await page.unroute('**/status');
+  await page.getByRole('button', { name: 'Try again' }).click();
+
+  await expect(page.getByRole('heading', { name: 'Setup', level: 1 })).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Lost your passkey?' })).toHaveCount(0);
+  for (const colorScheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme });
+    for (const size of WIDTHS) {
+      await page.setViewportSize(size);
+      await expectUsable(page);
+    }
+  }
+  const create = page.getByRole('button', { name: 'Create passkey' });
+  await create.click();
+  await expect(page.getByRole('alert')).toHaveText('Please enter a name with at most 64 characters.');
+  await page.getByLabel('Username').fill(USER);
+  await create.click();
+  await expect(page.getByRole('alert')).toHaveText('Please enter the code from the Pi.');
+  await page.getByLabel('Setup Code').fill('AAAA-AAAA-AAAA');
+  await create.click();
+  await expect(page.getByRole('alert')).toContainText('The code is wrong, expired or already used.');
+
+  await page.getByLabel('Setup Code').fill(code);
+  const completion = page.waitForRequest('**/setup/complete');
+  await page.keyboard.press('Enter');
+  expect((await completion).postDataJSON()).toMatchObject({ device_name: 'Chrome (Linux)', is_persistent: false });
+  await expect(page.getByRole('heading', { name: 'Checklists', level: 1 })).toBeVisible();
+  await expect(page).toHaveURL(/\/app\/checklists$/);
+}
+
+/** Issues a Recovery Code as the Admin does on the Pi. */
+function issueRecoveryCode(): string {
+  return execFileSync(process.env.ISSUE_CODE!, ['recovery-code', USER], { encoding: 'utf8' }).split('\n')[0]!;
+}
+
+/** The recovery in the Android App: afterwards the phone has the only passkey and the only Session. */
+async function replacePasskeyOnPhone(page: Page): Promise<void> {
+  const begun = await askCore(page, 'POST', '/recovery/begin', { code: issueRecoveryCode() });
   passkey = createAndroidPasskey(begun.options);
-  const completed = await askCore(page, 'POST', '/setup/complete', {
+  const completed = await askCore(page, 'POST', '/recovery/complete', {
     ceremony: begun.ceremony,
     answer: passkey.answer,
     device_name: PHONE,
   });
   phoneToken = completed.token;
-  await page.close();
-});
+}
 
 test('the passkey of the Android App signs in, and the User lands at the target', async ({ page }) => {
   const completion = page.waitForRequest('**/sign-in/complete');
@@ -207,13 +276,27 @@ test('a device ends the Session of another one', async ({ page, browser }, testI
   await otherPage.close();
 });
 
-test('leaving the page ends the Session and leaves nothing behind', async ({ playwright }, testInfo) => {
-  test.setTimeout(90_000);
-  // A profile on the disk, unlike the private windows of the other tests
+/** A profile on the disk, unlike the private windows of the other tests */
+async function openProfile(playwright: PlaywrightWorkerArgs['playwright'], testInfo: TestInfo) {
   const profile = await mkdtemp(join(tmpdir(), 'web-app-profile-'));
   const { baseURL, launchOptions, locale } = testInfo.project.use;
   const context = await playwright.chromium.launchPersistentContext(profile, { ...launchOptions, baseURL: baseURL!, locale: locale! });
-  const problems = watch(context);
+  return { context, profile, problems: watch(context) };
+}
+
+/** Searches all files of a closed profile. */
+async function expectNoTrace(profile: string, texts: string[]): Promise<void> {
+  const secrets = texts.map((text) => Buffer.from(text));
+  for (const entry of await readdir(profile, { recursive: true, withFileTypes: true })) {
+    if (!entry.isFile()) continue;
+    const content = await readFile(join(entry.parentPath, entry.name));
+    expect(secrets.filter((secret) => content.includes(secret)), entry.name).toEqual([]);
+  }
+}
+
+test('leaving the page ends the Session and leaves nothing behind', async ({ playwright }, testInfo) => {
+  test.setTimeout(90_000);
+  const { context, profile, problems } = await openProfile(playwright, testInfo);
   try {
     const page = await context.newPage();
     const tokens: string[] = [];
@@ -258,12 +341,7 @@ test('leaving the page ends the Session and leaves nothing behind', async ({ pla
     await context.close();
 
     expect(tokens).toHaveLength(4);
-    const secrets = [USER, PHONE, ...tokens].map((secret) => Buffer.from(secret));
-    for (const entry of await readdir(profile, { recursive: true, withFileTypes: true })) {
-      if (!entry.isFile()) continue;
-      const content = await readFile(join(entry.parentPath, entry.name));
-      expect(secrets.filter((secret) => content.includes(secret)), entry.name).toEqual([]);
-    }
+    await expectNoTrace(profile, [USER, PHONE, ...tokens]);
     expect(problems).toEqual([]);
   } finally {
     await context.close();
@@ -366,5 +444,102 @@ test.describe('in German', () => {
     await page.route('**/sign-in/begin', (route) => route.fulfill({ status: 503, json: { error: 'unavailable' } }));
     await page.getByRole('button', { name: 'Mit Passkey anmelden' }).click();
     await expect(page.getByRole('alert')).toHaveText('Der Core ist nicht bereit: Seine Datenbank antwortet nicht.');
+  });
+});
+
+test.describe('recovery', () => {
+  async function openRecovery(page: Page): Promise<void> {
+    await page.goto('account');
+    await page.getByRole('button', { name: 'Lost your passkey?' }).click();
+    await expect(page.getByRole('heading', { name: 'Replace the passkey' })).toBeFocused();
+  }
+
+  const recover = (page: Page) => page.getByRole('button', { name: 'Create new passkey' }).click();
+
+  test('outside the home network the page explains why it does not work', async ({ page }) => {
+    await page.setExtraHTTPHeaders({ 'X-Test-Client': process.env.OUTSIDE_CLIENT! });
+    await openRecovery(page);
+    await page.getByLabel('Recovery Code').fill('AAAA-AAAA-AAAA');
+    await recover(page);
+    await expect(page.getByRole('alert')).toContainText('This works only in the home network');
+    for (const size of WIDTHS) {
+      await page.setViewportSize(size);
+      await expectUsable(page);
+    }
+  });
+
+  test('a cancelled dialog and a lost answer are explained', async ({ page }) => {
+    await openRecovery(page);
+    await page.evaluate(() => {
+      navigator.credentials.create = () => Promise.reject(new DOMException('', 'NotAllowedError'));
+    });
+    await page.getByLabel('Recovery Code').fill(issueRecoveryCode());
+    await recover(page);
+    await expect(page.getByRole('alert')).toContainText('No passkey was created');
+
+    await openRecovery(page);
+    await addAuthenticator(page);
+    await page.route('**/recovery/complete', (route) => route.abort());
+    await page.getByLabel('Recovery Code').fill(issueRecoveryCode());
+    await recover(page);
+    await expect(page.getByRole('alert')).toContainText('The new passkey may be valid nevertheless');
+  });
+
+  test('a code replaces passkey and Sessions once, and leaves nothing behind', async ({ playwright }, testInfo) => {
+    test.setTimeout(90_000);
+    const { context, profile, problems } = await openProfile(playwright, testInfo);
+    const addresses: string[] = [];
+    context.on('request', (request) => addresses.push(request.url()));
+    try {
+      const page = await context.newPage();
+      const { devTools, authenticatorId } = await addAuthenticator(page);
+      await openRecovery(page);
+      const code = issueRecoveryCode();
+      const field = page.getByLabel('Recovery Code');
+
+      // The browser can keep the page for "Back": the code must be gone when `pagehide` is over.
+      await field.fill(code);
+      await page.evaluate(() => dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true })));
+      await expect(field).toHaveValue('');
+
+      await field.fill(code.toLowerCase());
+      await recover(page);
+      await expect(page.getByRole('heading', { name: USER, level: 1 })).toBeVisible();
+      await expect(page.getByRole('listitem')).toHaveCount(1);
+      await expect(page.getByText('Chrome (Linux) · This device')).toBeVisible();
+      const { credentials } = await devTools.send('WebAuthn.getCredentials', { authenticatorId });
+      expect(credentials).toMatchObject([{ isResidentCredential: true }]);
+      const oldSession = await page.evaluate(
+        async (token) => (await fetch('/me', { headers: { Authorization: `Bearer ${token}` } })).status,
+        phoneToken,
+      );
+      expect(oldSession).toBe(401);
+      expect(await storedData(page)).toEqual(NOTHING);
+      expect(JSON.stringify(await page.evaluate(() => history.state))).not.toContain(code);
+
+      await page.getByRole('button', { name: 'Sign out on this device' }).click();
+      await expectSignIn(page);
+      await pressSignIn(page);
+      await expect(page.getByRole('heading', { name: USER, level: 1 })).toBeVisible();
+
+      // The old passkey and the used code
+      const otherPage = await context.newPage();
+      await addPasskey(otherPage);
+      await openRecovery(otherPage);
+      await otherPage.getByLabel('Recovery Code').fill(code);
+      await recover(otherPage);
+      await expect(otherPage.getByRole('alert')).toContainText('The code is wrong, expired or already used.');
+      await otherPage.getByRole('button', { name: 'Sign in with passkey' }).click();
+      await expect(otherPage.getByRole('alert')).toContainText('The Core did not accept the passkey');
+
+      await replacePasskeyOnPhone(otherPage); // for the tests after this one
+      await context.close();
+      expect(addresses.filter((address) => address.toUpperCase().includes(code))).toEqual([]);
+      await expectNoTrace(profile, [USER, code, code.toLowerCase(), code.replaceAll('-', '')]);
+      expect(problems).toEqual([]);
+    } finally {
+      await context.close();
+      await rm(profile, { recursive: true, force: true });
+    }
   });
 });

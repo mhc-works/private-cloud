@@ -18,6 +18,31 @@ export const de: Texts = {
   signInStart: 'Mit Passkey anmelden',
   signInRunning: 'Anmeldung läuft …',
 
+  coreChecking: 'Prüfe den Core …',
+  coreNotReady: 'Der Core ist nicht bereit',
+
+  setup: 'Setup',
+  setupText:
+    'Dieser Core hat noch keinen User. Der erste User wird Admin und meldet sich mit einem Passkey an; ein Kennwort gibt es nicht. Das Setup geht nur im Heimnetz.',
+  setupName: 'Username',
+  setupNameHelp: 'Du brauchst ihn nur, um einen verlorenen Passkey zu ersetzen.',
+  setupCode: 'Setup Code',
+  setupStart: 'Passkey anlegen',
+  setupRunning: 'Setup läuft …',
+
+  recoveryOpen: 'Passkey verloren?',
+  recovery: 'Passkey ersetzen',
+  recoveryText:
+    'Den Recovery Code gibt der Admin auf dem Pi aus. Mit ihm legst du hier einen neuen Passkey an. Alle bisherigen Passkeys und alle Sessions auf anderen Geräten enden dabei. Das geht nur im Heimnetz.',
+  recoveryCode: 'Recovery Code',
+  recoveryCodeName: 'Name',
+  recoveryStart: 'Neuen Passkey anlegen',
+  recoveryRunning: 'Passkey wird ersetzt …',
+
+  codeCommand: 'Auf dem Pi:',
+  passkeyStorage:
+    'Speichere den Passkey in deinem Passwortmanager oder auf deinem Handy. Liegt er nur auf diesem Computer, funktioniert er nicht in der App und geht mit dem Computer verloren.',
+
   account: 'Konto',
   accountLoading: 'Lade Geräte …',
   devices: 'Deine Geräte',
@@ -53,8 +78,18 @@ export const de: Texts = {
   unexpectedAnswer: 'Statt des Core kam eine unerwartete Antwort. Bitte später erneut versuchen.',
   noPasskeyUsed:
     'Es wurde kein Passkey genutzt: Der Dialog wurde geschlossen, es hat zu lange gedauert, oder hier gibt es keinen Passkey für diesen Core.',
+  noPasskeyCreated:
+    'Es wurde kein Passkey angelegt: Der Dialog wurde geschlossen, es hat zu lange gedauert, oder das Gerät hat keine Bildschirmsperre. Bitte erneut versuchen.',
   passkeysNotSupported: 'Dieser Browser ist zu alt für die Anmeldung. Bitte aktualisiere ihn.',
   passkeyProblem: 'Der Browser konnte keinen Passkey nutzen. Bitte erneut versuchen.',
+  nameInvalid: 'Bitte einen Namen mit höchstens 64 Zeichen eingeben.',
+  codeMissing: 'Bitte den Code vom Pi eingeben.',
+  homeNetworkOnly:
+    'Das geht nur im Heimnetz, damit niemand von außen Zugang bekommt. Bitte dieses Gerät mit dem WLAN zu Hause verbinden und erneut versuchen. Ist es schon verbunden, führt die Domain es nicht direkt zum Pi: „Sicheres DNS“ im Browser und ein VPN ausschalten. Hilft das nicht, findet der Admin die Einstellungen für das DNS zu Hause in deploy/README.md unter „Setup“.',
+  setupUnanswered:
+    'Die Antwort des Core ging verloren. Das Setup kann trotzdem abgeschlossen sein: Dann zeigt diese Seite die Anmeldung, und du meldest dich mit dem eben angelegten Passkey an. Sonst bitte erneut versuchen.',
+  recoveryUnanswered:
+    'Die Antwort des Core ging verloren. Der neue Passkey kann trotzdem schon gelten: Bitte mit ihm anmelden. Geht das nicht, auf dem Pi einen neuen Recovery Code ausgeben.',
   sessionEnded:
     'Deine Session gilt nicht mehr: auf einem anderen Gerät abgemeldet oder 24 Stunden nicht genutzt. Bitte erneut anmelden.',
   signOutNotConfirmed:
