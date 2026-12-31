@@ -132,6 +132,13 @@ pub async fn load(files: &Path, server: &PostgresServer) -> Result<(), BackupErr
     Ok(())
 }
 
+/// The bytes of the files that `write` left.
+pub fn size() -> std::io::Result<u64> {
+    std::fs::read_dir(DIRECTORY)?
+        .map(|entry| Ok(entry?.metadata()?.len()))
+        .sum()
+}
+
 /// Writes the dump and the row counts of the same moment, and reads the dump once completely.
 pub async fn write(pool: &PgPool, server: &PostgresServer) -> Result<(), BackupError> {
     let directory = Path::new(DIRECTORY);

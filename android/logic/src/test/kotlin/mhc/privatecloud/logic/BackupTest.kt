@@ -11,6 +11,8 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import mhc.privatecloud.api.models.BackupDiskError
+import mhc.privatecloud.api.models.BackupDiskProblem
 import mhc.privatecloud.api.models.BackupInterval
 import mhc.privatecloud.api.models.BackupPasswordState
 import mhc.privatecloud.api.models.ErrorCode
@@ -64,8 +66,11 @@ class BackupTest {
         providerCheck: String = "null",
         disk: String = target(),
         password: String = "confirmed",
+        diskConfigured: Boolean = true,
+        diskChoice: String? = null,
     ) = jsonResponse(
-        """{"settings":${settings(enabled, timeZone, diskEnabled, s3Enabled)},"password":"$password","disk_configured":true,
+        """{"settings":${settings(enabled, timeZone, diskEnabled, s3Enabled)},"password":"$password","disk_configured":$diskConfigured,
+            ${diskChoice?.let { """"disk_choice":$it,""" }.orEmpty()}
             "is_running":$isRunning,"disk":$disk,"s3":${target()},"provider":null,"provider_check":$providerCheck}""",
     )
 
@@ -82,6 +87,12 @@ class BackupTest {
             "last_trial_at":null,"last_trial_success_at":null,"trial_error":$trialError}"""
 
     private fun check(state: String) = """{"state":"$state","error":null,"keeps_versions":null,"key_deletes_versions":null}"""
+
+    private fun diskChoice(isChosen: Boolean = false, isPending: Boolean = false, error: String = "null") =
+        """{"disks":[{"id":"disk-1","name":"Backup","bytes":4000000000000,"file_system":"ext4","problem":null},
+            {"id":"1234","name":"Stick","bytes":8000000000,"file_system":"exfat","problem":"not_ext4"}],
+            "chosen":${if (isChosen) """{"id":"disk-1","name":"Backup","is_connected":true,"free_bytes":5}""" else "null"},
+            "is_pending":$isPending,"error":$error}"""
 
     private fun control(zone: String = "Europe/Berlin") = BackupControl(server.connection(), sessions) { ZoneId.of(zone) }
 
@@ -263,6 +274,60 @@ class BackupTest {
     }
 
     @Test
+    fun `opening the page asks for a new list of disks and waits for it`() = runBlocking {
+        answers[GET] = backupResponse(diskChoice = diskChoice(isPending = true))
+        val control = control()
+        val watching = async { control.watch(reloadMilliseconds = 10) }
+        awaitLoads(5)
+        assertEquals(listOf(GET, RELOAD_DISKS, GET, GET), requests.map { it.line }.take(4))
+
+        answers[GET] = backupResponse(diskChoice = diskChoice())
+        val backup = control.view.first { it.backup?.diskChoice?.isPending == false }.backup
+        assertEquals(listOf(null, BackupDiskProblem.NOT_EXT4), backup?.diskChoice?.disks?.map { it.problem })
+        assertEquals(1, requests.count { it.line == RELOAD_DISKS })
+        watching.cancelAndJoin()
+    }
+
+    @Test
+    fun `a Core without a list of disks still works and gets no request for one`() = runBlocking {
+        val control = control()
+        val watching = async { control.watch(reloadMilliseconds = 10) }
+        val backup = control.view.first { it.backup != null }.backup
+        delay(200)
+        assertNull(backup?.diskChoice)
+        assertNull(backup?.diskProblem)
+        assertEquals(listOf(GET), requests.map { it.line })
+        watching.cancelAndJoin()
+    }
+
+    @Test
+    fun `the Admin chooses a disk, and one that is gone has its own failure`() = runBlocking {
+        val control = loadedControl()
+        assertTrue(control.chooseDisk("disk-1"))
+        assertEquals("disk-1", sent(PUT_DISK)?.get("id")?.jsonPrimitive?.content)
+
+        answers[PUT_DISK] = errorResponse("invalid_input", 400)
+        assertFalse(control.chooseDisk("disk-2"))
+        assertEquals(Failure.BackupDiskGone, control.view.value.failure)
+    }
+
+    @Test
+    fun `the disk can be used only after the Pi has prepared it`() = runBlocking {
+        val cases = listOf(
+            backupResponse(diskConfigured = false, diskChoice = diskChoice()) to (false to null),
+            backupResponse(diskConfigured = false, diskChoice = diskChoice(isPending = true)) to (false to null),
+            backupResponse(diskChoice = diskChoice(isChosen = true)) to (true to null),
+            backupResponse(diskChoice = diskChoice(isChosen = true, error = "\"not_listed\"")) to (true to BackupDiskError.NOT_LISTED),
+            backupResponse(diskConfigured = false, diskChoice = diskChoice(isChosen = true)) to (false to BackupDiskError.NOT_USABLE),
+        )
+        for ((response, expected) in cases) {
+            answers[GET] = response
+            val backup = checkNotNull(loadedControl().view.value.backup)
+            assertEquals(expected, backup.canUseDisk to backup.diskProblem)
+        }
+    }
+
+    @Test
     fun `the access to the provider goes to the Core without stray characters`() = runBlocking {
         assertTrue(loadedControl().changeProvider(completeForm))
         val expected = """{"endpoint":"https://s3.example.com","region":"eu-central-1","bucket":"my-backup",
@@ -391,6 +456,8 @@ class BackupTest {
         const val GET = "GET /backup"
         const val PUT_SETTINGS = "PUT /backup/settings"
         const val PUT_PROVIDER = "PUT /backup/provider"
+        const val PUT_DISK = "PUT /backup/disk"
+        const val RELOAD_DISKS = "POST /backup/disks/reload"
         const val CREATE = "POST /backup/password"
         const val CONFIRM = "POST /backup/password/confirm"
         const val CHECK = "POST /backup/provider/check"

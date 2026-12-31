@@ -1,0 +1,182 @@
+#!/usr/bin/python3 -I
+"""Lists the USB disks of the Pi and notes which one the Backup uses (ADR 0018). private-cloud-disk.service runs it.
+
+It never touches a disk: it reads what the kernel and udev say about it, and its result is a symbolic link. systemd mounts
+a disk only after root has run `disk-helper check`, which accepts the link only for a disk of a list that it reads itself.
+Nothing here opens a disk, so nothing here can format, change or delete anything on one.
+
+It writes the list, one disk per line, separated by tabs: ID, name, size in bytes, file system, and "ok" or the reason why
+nobody can choose the disk. No field is empty. If there is a request, of deploy.sh or of the Backup service, it takes the ID in
+it only if the list that it just read has it.
+"""
+
+import os
+import re
+import stat
+import sys
+from collections import Counter
+from pathlib import Path
+
+REQUEST = Path("/var/lib/private-cloud-disk-request/choice")  # of root, through deploy.sh
+BACKUP_REQUEST = Path("/var/lib/private-cloud-disk-backup-request/choice")  # of the container, for the Admin in the App
+STATE_DIRECTORY = Path("/var/lib/private-cloud-disk")
+MOUNT_DIRECTORY = Path("/var/lib/private-cloud-disk-mount")  # of root: what systemd mounts
+DEVICE_DIRECTORY = "/dev/disk/by-uuid/"  # only udev writes here, and only links to block devices
+SYSTEM_PATHS = ("/", "/boot", "/boot/firmware", "/usr", "/var")
+FILE_SYSTEM = "ext4"
+ID_PATTERN = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
+SELECTABLE = "ok"
+ID_LENGTH = 36
+SECTOR_BYTES = 512  # the unit of `size` in sysfs, whatever the disk uses
+MAXIMUM_NAME_LENGTH = 64
+
+
+class Refused(Exception):
+    """The message never contains what the request says."""
+
+
+class BlockDevice:
+    def __init__(self, link, udev):
+        self.path = link.resolve()
+        self.number = (self.path / "dev").read_text().strip()
+        self.is_usb = re.search(r"/usb\d+/", str(self.path)) is not None
+        # A partition is a directory inside its disk.
+        self.disk = self.path.parent if (self.path / "partition").exists() else self.path
+        self.has_holders = any((self.path / "holders").iterdir())
+        try:
+            lines = (udev / f"b{self.number}").read_text(errors="replace").splitlines()
+        except FileNotFoundError:
+            lines = []
+        self.properties = dict(line[2:].split("=", 1) for line in lines if line.startswith("E:") and "=" in line)
+
+
+def system_device_numbers():
+    numbers = set()
+    for path in SYSTEM_PATHS:
+        if os.path.exists(path):
+            device = os.stat(path).st_dev
+            numbers.add(f"{os.major(device)}:{os.minor(device)}")
+    return numbers
+
+
+def disks_below(path):
+    """The disks on which a device lies, also through RAID, LVM and encryption."""
+    slaves = path / "slaves"
+    if slaves.is_dir() and any(slaves.iterdir()):
+        return set().union(*(disks_below(slave.resolve()) for slave in slaves.iterdir()))
+    return {path.parent if (path / "partition").exists() else path}
+
+
+def printable(text):
+    """The name comes from the disk and ends up in a terminal and in the App."""
+    return "".join(character if character.isprintable() else "_" for character in text)[:MAXIMUM_NAME_LENGTH]
+
+
+def list_disks(sys_block, udev, system_numbers):
+    devices = [BlockDevice(link, udev) for link in sorted(sys_block.iterdir())]
+    by_path = {device.path: device for device in devices}
+    system_disks = set().union(*(disks_below(device.path) for device in devices if device.number in system_numbers))
+    if not system_disks:
+        raise Refused("cannot tell which disk the Pi runs from")
+    ids = Counter(device.properties.get("ID_FS_UUID") for device in devices)
+
+    disks = []
+    for device in devices:
+        disk = by_path[device.disk]
+        if not device.is_usb or device.disk in system_disks or device.has_holders or disk.has_holders:
+            continue
+        # "raid" (also LVM), "crypto", "other" (swap) or nothing at all
+        if device.properties.get("ID_FS_USAGE") != "filesystem" \
+                or disk.properties.get("ID_FS_USAGE", "filesystem") != "filesystem":
+            continue
+        disk_id = device.properties.get("ID_FS_UUID") or "-"
+        file_system = device.properties.get("ID_FS_TYPE") or "-"
+        if file_system != FILE_SYSTEM:
+            status = "not_ext4"
+        elif not ID_PATTERN.fullmatch(disk_id) or ids[disk_id] > 1:
+            status = "id_not_unique"
+        else:
+            status = SELECTABLE
+        name = device.properties.get("ID_FS_LABEL") or disk.properties.get("ID_MODEL") or device.path.name
+        size = int((device.path / "size").read_text()) * SECTOR_BYTES
+        disks.append(tuple(map(printable, (disk_id, name, str(size), file_system, status))))
+    return disks
+
+
+def read_request(path):
+    """`None` without a request. Whoever writes requests may be hostile: follow no link, wait for nobody, read little."""
+    try:
+        descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+    except FileNotFoundError:
+        return None
+    except OSError:
+        raise Refused("the request is not a readable file") from None
+    try:
+        if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+            raise Refused("the request is not a file")
+        content = os.read(descriptor, ID_LENGTH + 2)
+    finally:
+        os.close(descriptor)
+    return content.removesuffix(b"\n").decode("ascii", errors="replace")
+
+
+def set_link(link, disk_id):
+    new_link = link.with_name(link.name + ".new")
+    new_link.unlink(missing_ok=True)
+    new_link.symlink_to(DEVICE_DIRECTORY + disk_id)
+    new_link.replace(link)
+
+
+def expect_selectable(requested_id, disks):
+    if requested_id not in [disk_id for disk_id, _, _, _, status in disks if status == SELECTABLE]:
+        raise Refused("the request names no disk that can be chosen")
+
+
+def choose(requested_id, disks, state_directory):
+    expect_selectable(requested_id, disks)
+    set_link(state_directory / "device", requested_id)
+    # private-cloud-disk-check.path waits for this file: systemd does not notice a changed link.
+    (state_directory / "chosen").write_text(requested_id + "\n")
+
+
+def check(disks, state_directory, mount_directory):
+    """As root. `state_directory` can hold anything. The former disk loses its release: only a disk that passes gets one."""
+    (mount_directory / "device").unlink(missing_ok=True)
+    (mount_directory / "candidate").unlink(missing_ok=True)
+    try:
+        proposal = os.readlink(state_directory / "device")
+    except OSError:
+        raise Refused("the choice is not a link") from None
+    if not proposal.startswith(DEVICE_DIRECTORY):
+        raise Refused("the choice is not the ID of a disk")
+    disk_id = proposal.removeprefix(DEVICE_DIRECTORY)
+    expect_selectable(disk_id, disks)
+    set_link(mount_directory / "candidate", disk_id)
+
+
+def main(arguments):
+    disks = list_disks(Path("/sys/class/block"), Path("/run/udev/data"), system_device_numbers())
+    if arguments == ["check"]:
+        check(disks, STATE_DIRECTORY, MOUNT_DIRECTORY)
+        return
+    new_list = STATE_DIRECTORY / "disks.new"
+    new_list.write_text("".join("\t".join(disk) + "\n" for disk in disks))
+    new_list.replace(STATE_DIRECTORY / "disks")
+    requested_id = read_request(REQUEST)
+    if requested_id is not None:
+        choose(requested_id, disks, STATE_DIRECTORY)
+        return
+    # Whatever the container leaves here, deploy.sh still gets its list.
+    try:
+        requested_id = read_request(BACKUP_REQUEST)
+        if requested_id is not None:
+            choose(requested_id, disks, STATE_DIRECTORY)
+    except Refused as refusal:
+        print(f"refused for the Backup: {refusal}")
+
+
+if __name__ == "__main__":
+    try:
+        main(sys.argv[1:])
+    except Refused as refusal:
+        sys.exit(f"refused: {refusal}")

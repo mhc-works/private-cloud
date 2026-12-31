@@ -1,0 +1,40 @@
+# Creates the empty folder of the Private Cloud on the disk that private-cloud-disk-check.service has accepted. Only here is the
+# whole disk mounted, for a moment and outside of every container. What protects the files of others is that this has no input:
+# only fixed commands of the system run, with a fixed configuration, and that leaves an existing folder as it is. The filter
+# below is a second barrier: it refuses to delete, rename and truncate, but not to open a file for writing.
+[Unit]
+Description=Folder for the Backup of the Private Cloud on the chosen disk
+StartLimitIntervalSec=0
+Requires=run-private_cloud-whole_disk.mount
+# After a change of the disk the old one must go first. If a Backup still uses it, this service fails.
+Conflicts=mnt-private_cloud-backup.mount
+After=run-private_cloud-whole_disk.mount mnt-private_cloud-backup.mount
+OnSuccess=private-cloud-disk-ready.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/systemd-tmpfiles --create /usr/local/lib/private-cloud/disk-folder.conf
+# systemd-tmpfiles only warns if something else has the name of the folder. A link fails here too (nosymfollow).
+ExecStart=/usr/bin/test -d /run/private_cloud/whole_disk/private-cloud
+# An existing folder of somebody else. Not with `stat`: that of some systems looks at every mount point, which would mount
+# the folder below and so stop this service.
+ExecStart=/usr/bin/sh -c 'test -n "$$(find /run/private_cloud/whole_disk/private-cloud -maxdepth 0 -uid 70)"'
+
+PrivateDevices=yes
+DevicePolicy=closed
+CapabilityBoundingSet=CAP_CHOWN CAP_DAC_OVERRIDE CAP_FOWNER
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/run/private_cloud/whole_disk
+ProtectHome=yes
+PrivateTmp=yes
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+RestrictNamespaces=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+# io_uring would pass by the filter.
+SystemCallFilter=~@aio unlink unlinkat rmdir rename renameat renameat2 truncate ftruncate
+SystemCallErrorNumber=EPERM

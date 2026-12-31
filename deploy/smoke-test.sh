@@ -35,7 +35,7 @@ expect "deploy.sh with an invalid domain" "$(check_configuration)" "*ERROR: CORE
 (
   clone="$work_directory/clone"
   mkdir -p "$clone/deploy/nginx/generated" "$work_directory/bin"
-  cp deploy/deploy.sh deploy/home-network.sh deploy/docker-compose.yml deploy/.env.example "$clone/deploy/"
+  cp -r deploy/deploy.sh deploy/home-network.sh deploy/docker-compose.yml deploy/.env.example deploy/disk "$clone/deploy/"
   commit() { git -C "$clone" -c user.name=test -c user.email=test@example.org commit -q --allow-empty -m "$1"; }
   git -C "$clone" init -q && commit "with an image"
   published_version="sha-$(git -C "$clone" rev-parse HEAD | cut -c1-7)"
@@ -47,6 +47,7 @@ case "\$*" in
   *" pull "*) echo "manifest unknown"; exit 1 ;;
   "docker ps "*) printf '%s\n' "database example/nginx-proxy-manager-db:1" "npm example/nginx-proxy-manager:2" ;;
   "docker inspect "*" npm") echo 192.0.2.7 ;;
+  "awk "* | "install "* | "chown "* | "rm "* | "systemctl "*) ;;
   *) exit 1 ;;
 esac
 STAND_IN
@@ -74,12 +75,6 @@ STAND_IN
 
   grep -Eqx '[0-9a-f]{64}' <<< "$(value_of CORE_DB_BACKUP_PASSWORD)" || fail "deploy.sh generates no password for the Backup"
 
-  echo "CORE_BACKUP_FOLDER=/mnt/disk" >> "$deploy_environment"
-  expect "deploy.sh with a folder beside the disk" "$(run_deploy)" "*ERROR: CORE_BACKUP_FOLDER *"
-  sed -i 's|^CORE_BACKUP_FOLDER=.*|CORE_BACKUP_FOLDER=/mnt/backup/disk/private-cloud|' "$deploy_environment"
-  expect "deploy.sh without the disk" "$(run_deploy)" "*WARNING: no writable disk is mounted at /mnt/backup/disk*"
-  expect "directory above the mount point" "$(value_of CORE_BACKUP_MOUNTS)" /mnt/backup
-
   expect "deploy.sh with an unknown version" "$(run_deploy sha-0000000)" "*ERROR: there is no Core image*"
   expect "version after a failed pull" "$(value_of CORE_VERSION)" "$published_version"
   # The last step, on a terminal and without the Android App: now everything after the start of the stack succeeds.
@@ -97,6 +92,41 @@ STAND_IN
   # Enter for the fingerprint, then the answer to the question about the code.
   expect "Setup Code without the Android App" \
     "$(printf '\ny\n' | script -qec "$clone/deploy/deploy.sh $published_version" /dev/null)" "*Show a Setup Code now?*the Setup Code*OK*"
+
+  # The disk for the Backup, after a setup by hand. The stand-in is the disk helper: the disk is ready once it was chosen.
+  sed -i "s/^CORE_ANDROID_CERTIFICATE_FINGERPRINTS=.*/CORE_ANDROID_CERTIFICATE_FINGERPRINTS=$fingerprint/" "$deploy_environment"
+  echo "CORE_BACKUP_FOLDER=/mnt/disks/disk/private-cloud" >> "$deploy_environment"
+  cat > "$work_directory/bin/sudo" <<STAND_IN
+#!/usr/bin/env bash
+case "\$*" in
+  *" curl "*/status) echo '{"status":"ok","database":"reachable","setup":"completed"}' ;;
+  *" psql "*) cat > /dev/null ;;
+  "awk "*"=/mnt/disks/disk "*" /etc/fstab") echo "UUID=invented /mnt/disks/disk ext4 noauto 0 2" ;;
+  "test -L /var/lib/private-cloud-disk-mount/device" | "test /mnt/private_cloud/folder-ready -nt /var/lib/private-cloud-disk/chosen" | "stat -c %u /mnt/private_cloud/backup/.") [ -e "$work_directory/choice" ] && echo 70 ;;
+  "dd if=/var/lib/private-cloud-disk/disks "*) printf '%s\t%s\t%s\t%s\t%s\n' 1234-ABCD Stick 8000000000 exfat not_ext4 \\
+    invented-1 First 1000000000000 ext4 ok invented-2 Second 4000000000000 ext4 ok ;;
+  "tee /var/lib/private-cloud-disk-request/choice") cat > "$work_directory/choice" ;;
+esac
+STAND_IN
+  answer_deploy() { printf '%b' "$1" | script -qec "$clone/deploy/deploy.sh $published_version" /dev/null; } # answers, on a terminal
+  output=$(answer_deploy '\n')
+  expect "disks in deploy.sh" "$output" "*  -  Stick, 8.0GB, exfat: not possible*  1  First, 1.0TB, ext4*  2  Second, 4.0TB, ext4*OK*"
+  expect "line of the former setup" "$output" "*set up by hand*CORE_BACKUP_FOLDER=*Remove this line from /etc/fstab: UUID=invented *"
+  [ ! -e "$work_directory/choice" ] || fail "Enter chooses a disk"
+  expect "choice of a disk" "$(answer_deploy '3\n2\n')" "*This number is not in the list.*the disk for the Backup is ready*OK*"
+  expect "chosen disk" "$(cat "$work_directory/choice")" invented-2
+  output=$(answer_deploy '')
+  expect "deploy.sh with a chosen disk" "$output" "*the disk for the Backup is ready*OK*"
+  case "$output" in *"Number (Enter"*) fail "deploy.sh asks again for a chosen disk" ;; esac
+  expect "former setup in .env" "$(value_of CORE_BACKUP_FOLDER)" /mnt/disks/disk/private-cloud
+
+  # An older mount would show the container the whole disk.
+  printf '#!/usr/bin/env bash\necho "mount from util-linux 2.38.1 (libmount 2.38.1)"\n' > "$work_directory/bin/mount"
+  chmod +x "$work_directory/bin/mount"
+  output=$(answer_deploy '')
+  expect "deploy.sh with an old util-linux" "$output" "*WARNING: no Backup to a USB disk: util-linux 2.38 is older*OK*"
+  case "$output" in *private-cloud-disk*) fail "deploy.sh installs the units with an old util-linux" ;; esac
+  expect "disk-test.sh outside the CI" "$(env -u CI deploy/disk-test.sh a:test b:test || true)" "ERROR: this test runs only on a throw-away machine*"
 
   chmod 644 "$deploy_environment" && sed -i 's/^CORE_DB_PASSWORD=.*/CORE_DB_PASSWORD=/' "$deploy_environment"
   expect "deploy.sh with a readable .env" "$(run_deploy)" "*ERROR: .env has permissions 644*"

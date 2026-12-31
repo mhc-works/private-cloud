@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The one command for the first installation and for every update of the stack on the Pi. It updates the clone, creates
 # the .env with generated passwords, asks for missing values, starts the newest version with its migrations, checks the
-# status and keeps logrotate and fail2ban up to date. Running it again is safe.
+# status and keeps the units for the disk of the Backup, logrotate and fail2ban up to date. Running it again is safe.
 # Run it in the clone on the Pi as a normal user; it calls sudo for Docker and for files in /etc.
 #   deploy/deploy.sh [version]    version = tag of the Core image (such as sha-0a1b2c3 or 1.2.3); default: the newest published
 # With CHECK_ONLY=1 it checks only the .env and changes nothing. The last line is "OK" or "ERROR: ...".
@@ -70,7 +70,6 @@ ask() { # variable, regular expression, question; Enter skips it
 domain_regex='([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]*[a-z0-9])?'
 address_regex='([0-9]{1,3}\.){3}[0-9]{1,3}|[0-9A-Fa-f:]*:[0-9A-Fa-f:]*'
 fingerprint_regex='([0-9A-Fa-f]{2}:?){32}'
-backup_folder_regex='/[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+'
 fingerprints_regex=" *$fingerprint_regex *(, *$fingerprint_regex *)*"
 
 if [ -z "${CHECK_ONLY:-}" ] && [ ! -e "$environment_file" ]; then
@@ -108,10 +107,6 @@ if [ -z "${CHECK_ONLY:-}" ]; then
     "Address of the Nginx Proxy Manager in the Docker network $proxy_network, not in the home network"
   ask CORE_ANDROID_CERTIFICATE_FINGERPRINTS "$fingerprints_regex" \
     "SHA-256 fingerprint of the certificate of the Android App (Enter: later)"
-  ask CORE_BACKUP_FOLDER "$backup_folder_regex" \
-    "Folder for the Backup on a USB disk, such as /mnt/private-cloud-backup/disk/private-cloud (Enter: later)"
-  backup_folder=$(configured CORE_BACKUP_FOLDER)
-  if [ -n "$backup_folder" ]; then set_value CORE_BACKUP_MOUNTS "$(dirname "$(dirname "$backup_folder")")"; fi
   if [ -n "$detected_proxy_address" ] && [ "$detected_proxy_address" != "$(configured CORE_PROXY_ADDRESS)" ]; then
     note "WARNING: the Nginx Proxy Manager has the address $detected_proxy_address, not the CORE_PROXY_ADDRESS in .env: correct it there and run this script again"
   fi
@@ -136,9 +131,6 @@ if [ -z "$(configured CORE_ANDROID_CERTIFICATE_FINGERPRINTS)" ]; then
 else
   check_format CORE_ANDROID_CERTIFICATE_FINGERPRINTS "$fingerprints_regex" \
     "SHA-256 fingerprints such as AA:BB:..., separated by commas"
-fi
-if [ -n "$(configured CORE_BACKUP_FOLDER)" ]; then
-  check_format CORE_BACKUP_FOLDER "$backup_folder_regex" "a folder directly on the disk: /<directory>/<mount point>/<folder>"
 fi
 home_network=$(CORE_HOME_NETWORK="$(configured CORE_HOME_NETWORK)" "$deploy_directory/home-network.sh") \
   || fail "the home network is invalid (message above; check CORE_HOME_NETWORK in .env)"
@@ -190,22 +182,129 @@ fi
 set_value CORE_VERSION "$version"
 note "version of the Core: $version"
 
+# --- USB disk for the Backup ----------------------------------------------------------------------------------------
+# Only fixed files and units (disk/). The choice goes to disk/disk-helper, which takes nothing but an ID from its own list.
+install_file() { # source, target, permissions (default: 644) -> status 0 if the target changed
+  ! sudo cmp -s "$1" "$2" || return 1
+  sudo install -m "${3:-644}" -o root -g root "$1" "$2" || fail "cannot write $2"
+  note "$2 updated"
+}
+
+DISK_PROGRAM_DIRECTORY=/usr/local/lib/private-cloud
+DISK_STATE_DIRECTORY=/var/lib/private-cloud-disk
+DISK_MOUNT_DIRECTORY=/var/lib/private-cloud-disk-mount # only root writes here, after its checks
+DISK_REQUEST=/var/lib/private-cloud-disk-request/choice
+# The container of the Backup owns this directory. Root never reads or writes in it: a file there can be a planted link.
+BACKUP_REQUEST_DIRECTORY=/var/lib/private-cloud-disk-backup-request
+BACKUP_MOUNT_POINT=/mnt/private_cloud/backup # also in docker-compose.yml and disk/
+FOLDER_TIMEOUT_SECONDS=90 # a disk that sleeps needs time to start
+OLDEST_UTIL_LINUX=2.39 # an older `mount` ignores X-mount.subdir and would show the Backup the whole disk
+OLD_BACKUP_FOLDER=/mnt/private-cloud-backup/disk/private-cloud # the example of the former setup by hand
+
+install_disk_units() {
+  local file units_changed=no
+  sudo install -d -m 755 "$DISK_PROGRAM_DIRECTORY" "$(dirname "$DISK_REQUEST")" "$(dirname "$BACKUP_MOUNT_POINT")" \
+    "$DISK_MOUNT_DIRECTORY" "$BACKUP_REQUEST_DIRECTORY" \
+    && sudo chown "$BACKUP_USER_ID:$BACKUP_USER_ID" "$BACKUP_REQUEST_DIRECTORY" \
+    || fail "cannot create the directories for the disk of the Backup"
+  install_file "$deploy_directory/disk/disk-helper" "$DISK_PROGRAM_DIRECTORY/disk-helper" 755 || true
+  install_file "$deploy_directory/disk/disk-folder.conf" "$DISK_PROGRAM_DIRECTORY/disk-folder.conf" || true
+  for file in "$deploy_directory"/disk/*.{service,mount,automount,path}; do
+    if install_file "$file" "/etc/systemd/system/${file##*/}"; then units_changed=yes; fi
+  done
+  # A changed automatic mount works only after a restart of the Pi: to stop it now could disturb a Backup.
+  if [ "$units_changed" = yes ]; then sudo systemctl daemon-reload || fail "systemd cannot read its units again"; fi
+  # Left over from a run that broke off. The first start of the helper would still take it.
+  sudo rm -f "$DISK_REQUEST"
+  sudo systemctl enable --quiet mnt-private_cloud-backup.automount private-cloud-disk.path private-cloud-disk-check.path \
+    && sudo systemctl restart private-cloud-disk.path private-cloud-disk-check.path \
+    || fail "systemd does not take the units for the disk"
+  # The first list for the App. It also creates the directory that the container of the Backup reads.
+  sudo systemctl start private-cloud-disk.service || note "WARNING: cannot list the USB disks (sudo journalctl -u private-cloud-disk)"
+}
+
+folder_is_released() { sudo test /mnt/private_cloud/folder-ready -nt "$DISK_STATE_DIRECTORY/chosen"; }
+# Uses the folder as the Backup does, so the Pi mounts the disk. The folder belongs to the user of the Backup.
+disk_is_ready() { [ "$(sudo stat -c %u "$BACKUP_MOUNT_POINT/." 2>/dev/null)" = "$BACKUP_USER_ID" ]; }
+
+# After a choice systemd checks the disk and prepares the folder (disk/private-cloud-disk-check.path).
+wait_for_folder() {
+  local _
+  for _ in $(seq "$FOLDER_TIMEOUT_SECONDS"); do
+    if folder_is_released; then return 0; fi
+    sleep 1
+  done
+  return 1
+}
+
+# Only the helper writes this file, but somebody could have taken it over: follow no link, wait for no pipe, print no control
+# characters.
+read_disk_list() {
+  sudo dd if="$DISK_STATE_DIRECTORY/disks" iflag=nofollow,nonblock bs=64K count=1 status=none | LC_ALL=C tr -c '\11\12\40-\176' '?'
+}
+
+choose_disk() {
+  local id name bytes file_system status description answer ids=()
+  sudo systemctl start private-cloud-disk.service \
+    || { note "WARNING: cannot list the USB disks (sudo journalctl -u private-cloud-disk)"; return 0; }
+  while IFS=$'\t' read -r id name bytes file_system status; do
+    matches "$bytes" '[0-9]{1,18}' || continue
+    description="$name, $(numfmt --to=si --suffix=B "$bytes"), $file_system"
+    case "$status" in
+      ok) ids+=("$id"); echo "  ${#ids[@]}  $description" ;;
+      not_ext4) echo "  -  $description: not possible, the Backup needs ext4" ;;
+      *) echo "  -  $description: not possible, its ID is missing or another disk has the same" ;;
+    esac
+  done < <(read_disk_list)
+  if [ "${#ids[@]}" = 0 ]; then
+    note "no USB disk for the Backup found: connect one with ext4 and choose it in the App, or run this script again (deploy/README.md, Backup)"
+    return 0
+  fi
+  while true; do
+    read -rp "USB disk for the Backup. Its files stay as they are. Number (Enter: later): " answer || fail "no answer for the disk"
+    [ -n "$answer" ] || return 0
+    if matches "$answer" '[1-9][0-9]?' && [ "$answer" -le "${#ids[@]}" ]; then break; fi
+    echo "  This number is not in the list."
+  done
+  echo "${ids[answer - 1]}" | sudo tee "$DISK_REQUEST" >/dev/null
+  note "the Pi checks the disk (up to $FOLDER_TIMEOUT_SECONDS seconds)"
+  if sudo systemctl start private-cloud-disk.service && wait_for_folder \
+    && sudo systemctl start mnt-private_cloud-backup.automount && disk_is_ready; then
+    note "the disk for the Backup is ready"
+  else
+    note "WARNING: the Backup cannot use this disk (deploy/README.md, Backup; sudo journalctl -u 'private-cloud-disk*' -u 'mnt-private_cloud*')"
+  fi
+  sudo rm -f "$DISK_REQUEST"
+}
+
+old_backup_folder=$(configured CORE_BACKUP_FOLDER)
+old_mount_point=$(dirname "${old_backup_folder:-$OLD_BACKUP_FOLDER}")
+old_fstab_line=$(sudo awk -v mount_point="$old_mount_point" '$1 !~ /^#/ && $2 == mount_point' /etc/fstab)
+if [ -n "$old_backup_folder$old_fstab_line" ]; then
+  note "WARNING: the disk of the Backup was set up by hand. That no longer has an effect, and this script does not change it."
+  [ -z "$old_backup_folder" ] || echo "  Remove the lines CORE_BACKUP_FOLDER= and CORE_BACKUP_MOUNTS= from $environment_file"
+  [ -z "$old_fstab_line" ] || echo "  Remove this line from /etc/fstab: $old_fstab_line"
+fi
+
+util_linux=$(mount --version | grep -Eo '[0-9]+\.[0-9]+' | head -n 1)
+if printf '%s\n' "$OLDEST_UTIL_LINUX" "$util_linux" | sort -V -C; then
+  install_disk_units
+  # Without the second check a choice that the Pi never finished checking would look ready here, but not to the Backup.
+  if sudo test -L "$DISK_MOUNT_DIRECTORY/device" && folder_is_released && disk_is_ready; then
+    note "the disk for the Backup is ready"
+  else
+    if sudo test -L "$DISK_MOUNT_DIRECTORY/device"; then
+      note "WARNING: the chosen disk for the Backup is missing or not usable: the Backup to it fails until it is back"
+    fi
+    if is_interactive; then choose_disk; fi
+  fi
+else
+  note "WARNING: no Backup to a USB disk: util-linux $util_linux is older than $OLDEST_UTIL_LINUX (update the Raspberry Pi OS)"
+fi
+
 # --- Start the stack ------------------------------------------------------------------------------------------------
 # Written on every run: after a change of the network (move, new IPv6 prefix) another run is enough.
 printf '%s\n' "$home_network" > "$deploy_directory/nginx/generated/home-network.geo"
-
-# The service of the Backup never creates its folder. The disk can be mounted only when somebody uses it, hence `ls`.
-if [ -n "$backup_folder" ]; then
-  backup_disk=$(dirname "$backup_folder")
-  sudo ls "$backup_disk" >/dev/null 2>&1 || true
-  # A mount point that waits for a missing disk refuses the folder. That must not stop an update of the Core.
-  if mountpoint -q "$backup_disk" \
-    && sudo install -d -m 700 -o "$BACKUP_USER_ID" -g "$BACKUP_USER_ID" "$backup_folder" 2>/dev/null; then
-    note "folder for the Backup: $backup_folder"
-  else
-    note "WARNING: no writable disk is mounted at $backup_disk: the Backup to the disk fails until it is (deploy/README.md, Backup)"
-  fi
-fi
 
 # Loads nginx and Postgres only if they are missing, so an outage of Docker Hub does not stop a deployment.
 start_services() { sudo timeout --foreground "$STACK_START_TIMEOUT" "${compose[@]:1}" up -d "$@"; }
@@ -244,12 +343,6 @@ case "$status" in *'"status":"ok"'*) note "status: ok" ;; *) fail "the status is
 
 # --- logrotate and fail2ban -----------------------------------------------------------------------------------------
 # After the start of the stack, because the jail needs the log file of nginx.
-install_file() { # source, target -> status 0 if the target changed
-  ! sudo cmp -s "$1" "$2" || return 1
-  sudo install -m 644 -o root -g root "$1" "$2" || fail "cannot write $2"
-  note "$2 updated"
-}
-
 if command -v logrotate >/dev/null 2>&1; then
   install_file "$deploy_directory/logrotate/core-nginx" /etc/logrotate.d/core-nginx || true
   sudo logrotate -d /etc/logrotate.d/core-nginx >/dev/null 2>&1 \

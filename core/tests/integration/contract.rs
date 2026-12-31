@@ -88,6 +88,12 @@ async fn no_operation_creates_or_returns_a_code() {
             .await
     };
     let codes_before = stored_codes().await;
+    // So that the Core takes the example of `/backup/disk`.
+    let disk =
+        json!([{"id": "unknown", "name": "", "bytes": 0, "file_system": "ext4", "problem": null}]);
+    ada.test_database
+        .execute_as_admin(&format!("UPDATE core.backup_state SET disks = '{disk}'"))
+        .await;
 
     let contract = serde_json::to_value(api::openapi()).unwrap();
     for (path, operations) in contract["paths"].as_object().unwrap() {

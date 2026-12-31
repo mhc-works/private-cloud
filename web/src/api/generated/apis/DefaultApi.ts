@@ -22,6 +22,7 @@ import type {
   ChangeBackupProviderRequest,
   ChangeBackupSettingsRequest,
   Changes,
+  ChooseBackupDiskRequest,
   CompleteRegistrationRequest,
   CompleteSignInRequest,
   ConfirmBackupPasswordRequest,
@@ -52,6 +53,10 @@ export interface ChangeBackupProviderOperationRequest {
 
 export interface ChangeBackupSettingsOperationRequest {
     changeBackupSettingsRequest: ChangeBackupSettingsRequest;
+}
+
+export interface ChooseBackupDiskOperationRequest {
+    chooseBackupDiskRequest: ChooseBackupDiskRequest;
 }
 
 export interface CompleteRecoveryRequest {
@@ -376,6 +381,51 @@ export class DefaultApi extends runtime.BaseAPI {
      */
     async checkBackupProvider(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<void> {
         await this.checkBackupProviderRaw(initOverrides);
+    }
+
+    /**
+     * The Pi prepares its folder on the disk within a minute, or after the run that is going on, and changes nothing else there. `get_backup` shows the result in `disk_choice`. The Backups on the former disk stay there.
+     * Choose the USB disk of the Backup
+     */
+    async chooseBackupDiskRaw(requestParameters: ChooseBackupDiskOperationRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<void>> {
+        if (requestParameters['chooseBackupDiskRequest'] == null) {
+            throw new runtime.RequiredError(
+                'chooseBackupDiskRequest',
+                'Required parameter "chooseBackupDiskRequest" was null or undefined when calling chooseBackupDisk().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("session", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+        const response = await this.request({
+            path: `/backup/disk`,
+            method: 'PUT',
+            headers: headerParameters,
+            query: queryParameters,
+            body: requestParameters['chooseBackupDiskRequest'],
+        }, initOverrides);
+
+        return new runtime.VoidApiResponse(response);
+    }
+
+    /**
+     * The Pi prepares its folder on the disk within a minute, or after the run that is going on, and changes nothing else there. `get_backup` shows the result in `disk_choice`. The Backups on the former disk stay there.
+     * Choose the USB disk of the Backup
+     */
+    async chooseBackupDisk(requestParameters: ChooseBackupDiskOperationRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<void> {
+        await this.chooseBackupDiskRaw(requestParameters, initOverrides);
     }
 
     /**
@@ -907,6 +957,41 @@ export class DefaultApi extends runtime.BaseAPI {
     async pushRevisions(requestParameters: PushRevisionsRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<PushResponse> {
         const response = await this.pushRevisionsRaw(requestParameters, initOverrides);
         return await response.value();
+    }
+
+    /**
+     * `get_backup` shows the new list in `disk_choice`. It does not touch the disks.
+     * List the USB disks of the Pi again
+     */
+    async reloadBackupDisksRaw(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<void>> {
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("session", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+        const response = await this.request({
+            path: `/backup/disks/reload`,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+        }, initOverrides);
+
+        return new runtime.VoidApiResponse(response);
+    }
+
+    /**
+     * `get_backup` shows the new list in `disk_choice`. It does not touch the disks.
+     * List the USB disks of the Pi again
+     */
+    async reloadBackupDisks(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<void> {
+        await this.reloadBackupDisksRaw(initOverrides);
     }
 
     /**

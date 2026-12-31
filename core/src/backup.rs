@@ -2,6 +2,7 @@
 //! secrets without ever reading them, and shows the results. The work is in the submodules, for the commands
 //! `backup` and `restore`, which run in containers of their own.
 
+mod disk;
 pub mod dump;
 mod program;
 pub mod repository;
@@ -11,7 +12,7 @@ pub mod service;
 mod trial;
 
 use serde::{Deserialize, Serialize};
-use sqlx::types::Uuid;
+use sqlx::types::{Json, Uuid};
 use sqlx::{FromRow, Postgres, Transaction};
 use utoipa::ToSchema;
 
@@ -114,6 +115,9 @@ pub enum BackupError {
     /// The folder on the USB disk is not there: the disk is not connected, not mounted or not prepared.
     #[error("the Backup folder on the USB disk is missing")]
     DiskMissing,
+    /// A Backup would leave less than 10 % of the USB disk free, so none was written.
+    #[error("the USB disk has too little free space")]
+    DiskFull,
     /// The target cannot be reached, read or written, or it is full.
     #[error("the Backup target failed")]
     TargetFailed,
@@ -140,6 +144,7 @@ impl BackupError {
         match self {
             Self::DumpFailed => "dump_failed",
             Self::DiskMissing => "disk_missing",
+            Self::DiskFull => "disk_full",
             Self::TargetFailed => "target_failed",
             Self::ProviderNotChecked => "provider_not_checked",
             Self::WrongPassword => "wrong_password",
@@ -170,6 +175,92 @@ struct BackupTargetStatus {
     /// `null` if the last trial restore succeeded.
     #[schema(required)]
     trial_error: Option<BackupError>,
+}
+
+/// Why nobody can choose a disk.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+enum BackupDiskProblem {
+    /// Only ext4 has owners and can be mounted at two places at once.
+    NotExt4,
+    /// The ID is missing, or another disk has the same.
+    IdNotUnique,
+}
+
+/// A USB disk that is connected to the Pi, mounted or not.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+struct BackupDisk {
+    /// Unique only without a `problem`.
+    id: String,
+    /// The label of the file system, or the model.
+    #[schema(example = "Backup")]
+    name: String,
+    bytes: i64,
+    #[schema(example = "ext4")]
+    file_system: String,
+    /// `null` if the disk can be chosen.
+    #[schema(required)]
+    problem: Option<BackupDiskProblem>,
+}
+
+impl BackupDisk {
+    fn can_be_chosen_as(&self, id: &str) -> bool {
+        self.id == id && self.problem.is_none()
+    }
+}
+
+/// Why the last request about the disk failed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema, sqlx::Type, thiserror::Error)]
+#[serde(rename_all = "snake_case")]
+#[sqlx(type_name = "text", rename_all = "snake_case")]
+enum BackupDiskError {
+    /// The program on the Pi that lists the disks does not answer.
+    #[error("the disk helper does not answer")]
+    NoAnswer,
+    /// The disk was disconnected meanwhile.
+    #[error("the wanted disk is not in the list any more")]
+    NotListed,
+    /// The Pi cannot mount the disk, or something else than a folder of the Backup is called `private-cloud` there.
+    #[error("the Pi cannot prepare the folder on the wanted disk")]
+    NotUsable,
+}
+
+impl BackupDiskError {
+    /// Fixed identifier for the log.
+    fn kind(self) -> &'static str {
+        match self {
+            Self::NoAnswer => "disk_no_answer",
+            Self::NotListed => "disk_not_listed",
+            Self::NotUsable => "disk_not_usable",
+        }
+    }
+}
+
+#[derive(Serialize, ToSchema, FromRow)]
+struct ChosenBackupDisk {
+    id: String,
+    /// `null` if the disk was never connected since the choice.
+    #[schema(required)]
+    name: Option<String>,
+    /// Whether it is in `disks` without a `problem`. If not, the Backup goes on by itself once that changes.
+    is_connected: bool,
+    /// After the choice or the last Backup. `null` if nobody could read it yet.
+    #[schema(required)]
+    free_bytes: Option<i64>,
+}
+
+/// The disks for the Backup, as the Pi listed them last.
+#[derive(Serialize, ToSchema)]
+struct BackupDiskChoice {
+    disks: Vec<BackupDisk>,
+    /// `null` until the Admin chooses one.
+    #[schema(required)]
+    chosen: Option<ChosenBackupDisk>,
+    /// The Pi has not answered the last `choose_backup_disk` or `reload_backup_disks` yet. During a run it waits for the end.
+    is_pending: bool,
+    /// `null` if the last request succeeded or is pending.
+    #[schema(required)]
+    error: Option<BackupDiskError>,
 }
 
 /// Where the Backup leaves the house to. The folder belongs to the Backup alone.
@@ -217,8 +308,10 @@ struct ProviderCheck {
 pub struct Backup {
     settings: BackupSettings,
     password: BackupPasswordState,
-    /// Whether the Pi has a folder on a USB disk for the Backup. Without it that target cannot be switched on.
+    /// Whether a USB disk is chosen and the Pi has prepared the folder on it. Without it that target cannot be switched on.
     disk_configured: bool,
+    /// Missing in an older Core, where `deploy.sh` alone chooses the disk.
+    disk_choice: Option<BackupDiskChoice>,
     /// A run is going on or about to start.
     is_running: bool,
     disk: BackupTargetStatus,
@@ -296,8 +389,33 @@ pub async fn show(
         settings,
         password,
         disk_configured,
+        disk_choice: Some(disk_choice(&mut transaction).await?),
         is_running,
         disk: target_status(&mut transaction, "disk").await?,
+    })
+}
+
+async fn disk_choice(
+    transaction: &mut Transaction<'static, Postgres>,
+) -> Result<BackupDiskChoice, BackupSettingsError> {
+    let (Json(disks), is_pending, error) = sqlx::query_as(
+        "SELECT disks, is_pending, CASE WHEN NOT is_pending THEN disk_request_error END
+           FROM core.backup_state, LATERAL (SELECT disk_answered_request IS DISTINCT FROM disk_requested_at) AS _ (is_pending)",
+    )
+    .fetch_one(&mut **transaction)
+    .await?;
+    let chosen = sqlx::query_as(
+        "SELECT chosen_disk_id AS id, chosen_disk_name AS name, chosen_disk_free_bytes AS free_bytes,
+                disks @> jsonb_build_array(jsonb_build_object('id', chosen_disk_id, 'problem', NULL)) AS is_connected
+           FROM core.backup_state WHERE chosen_disk_id IS NOT NULL",
+    )
+    .fetch_optional(&mut **transaction)
+    .await?;
+    Ok(BackupDiskChoice {
+        disks,
+        chosen,
+        is_pending,
+        error,
     })
 }
 
@@ -462,6 +580,38 @@ async fn request_provider_check(
     sqlx::query("UPDATE core.backup_state SET s3_check_requested_at = now()")
         .execute(&mut *transaction)
         .await?;
+    Ok(transaction.commit().await?)
+}
+
+/// `Invalid` unless the last list has a disk with this ID that can be chosen. The disk helper checks it again.
+pub async fn choose_disk(
+    mut transaction: Transaction<'static, Postgres>,
+    id: &str,
+) -> Result<(), BackupSettingsError> {
+    let Json(disks): Json<Vec<BackupDisk>> =
+        sqlx::query_scalar("SELECT disks FROM core.backup_state")
+            .fetch_one(&mut *transaction)
+            .await?;
+    if !disks.iter().any(|disk| disk.can_be_chosen_as(id)) {
+        return Err(BackupSettingsError::Invalid);
+    }
+    sqlx::query("UPDATE core.backup_state SET disk_requested_at = now(), requested_disk_id = $1")
+        .bind(id)
+        .execute(&mut *transaction)
+        .await?;
+    Ok(transaction.commit().await?)
+}
+
+/// Changes nothing while the service still has a request: the answer to a choice brings a new list too.
+pub async fn reload_disks(
+    mut transaction: Transaction<'static, Postgres>,
+) -> Result<(), BackupSettingsError> {
+    sqlx::query(
+        "UPDATE core.backup_state SET disk_requested_at = now(), requested_disk_id = NULL
+          WHERE disk_answered_request IS NOT DISTINCT FROM disk_requested_at",
+    )
+    .execute(&mut *transaction)
+    .await?;
     Ok(transaction.commit().await?)
 }
 

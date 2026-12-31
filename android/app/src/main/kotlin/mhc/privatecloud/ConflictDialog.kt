@@ -143,16 +143,16 @@ private fun choices(app: AppActions, checklist: Checklist, conflict: ChecklistCo
 }
 
 @Composable
-fun ChoiceRow(text: String, isSelected: Boolean, onSelect: () -> Unit) {
+fun ChoiceRow(text: String, isSelected: Boolean, isEnabled: Boolean = true, onSelect: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
-            .selectable(selected = isSelected, role = Role.RadioButton, onClick = onSelect),
+            .selectable(selected = isSelected, enabled = isEnabled, role = Role.RadioButton, onClick = onSelect),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        RadioButton(selected = isSelected, onClick = null)
+        RadioButton(selected = isSelected, onClick = null, enabled = isEnabled)
         Text(text, modifier = Modifier.padding(vertical = 8.dp), style = MaterialTheme.typography.bodyLarge)
     }
 }

@@ -44,8 +44,7 @@ pub fn restored_database() -> Result<PostgresServer, ConfigurationError> {
     required(OWNER_DATABASE_VARIABLE)
 }
 
-/// `CORE_BACKUP_FOLDER` is the folder on the USB disk; empty without one. `CORE_BACKUP_MOUNTS` is the directory above the
-/// mount point of the disk.
+/// `CORE_BACKUP_FOLDER` is where the Pi mounts the folder on the USB disk; `CORE_BACKUP_MOUNTS` is the directory above it.
 pub fn backup_disk() -> Result<Option<DiskFolder>, ConfigurationError> {
     let variable = "CORE_BACKUP_FOLDER";
     let Some(folder) = optional(variable)?.filter(|folder| !folder.is_empty()) else {

@@ -4,6 +4,8 @@ import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
+import mhc.privatecloud.api.models.BackupDiskError
+import mhc.privatecloud.api.models.BackupDiskProblem
 import mhc.privatecloud.api.models.BackupError
 import mhc.privatecloud.api.models.ErrorCode
 import mhc.privatecloud.api.models.ProviderError
@@ -65,6 +67,7 @@ fun failureText(failure: Failure): String = when (failure) {
     Failure.BackupChangedMeanwhile -> stringResource(R.string.failure_backup_changed)
     Failure.BackupTargetMissing -> stringResource(R.string.failure_backup_target_missing)
     Failure.BackupPasswordExpired -> stringResource(R.string.failure_backup_password_expired)
+    Failure.BackupDiskGone -> stringResource(R.string.backup_disk_not_listed)
     is Failure.UnknownTimeZone -> stringResource(R.string.failure_unknown_time_zone, failure.timeZone)
     Failure.SessionEnded -> stringResource(R.string.failure_session_ended)
     Failure.ChangeRejected -> stringResource(R.string.failure_change_rejected)
@@ -93,12 +96,26 @@ private fun errorCodeText(code: ErrorCode): Int = when (code) {
 fun backupErrorText(error: BackupError): Int = when (error) {
     BackupError.DUMP_FAILED -> R.string.backup_error_dump_failed
     BackupError.DISK_MISSING -> R.string.backup_error_disk_missing
+    BackupError.DISK_FULL -> R.string.backup_error_disk_full
     BackupError.TARGET_FAILED -> R.string.backup_error_target_failed
     BackupError.PROVIDER_NOT_CHECKED -> R.string.backup_error_provider_not_checked
     BackupError.WRONG_PASSWORD -> R.string.backup_error_wrong_password
     BackupError.CLEANUP_FAILED -> R.string.backup_error_cleanup_failed
     BackupError.NOT_RESTORABLE -> R.string.backup_error_not_restorable
     BackupError.INTERRUPTED -> R.string.backup_error_interrupted
+}
+
+@StringRes
+fun diskErrorText(error: BackupDiskError): Int = when (error) {
+    BackupDiskError.NO_ANSWER -> R.string.backup_disk_no_answer
+    BackupDiskError.NOT_LISTED -> R.string.backup_disk_not_listed
+    BackupDiskError.NOT_USABLE -> R.string.backup_disk_not_usable
+}
+
+@StringRes
+fun diskProblemText(problem: BackupDiskProblem): Int = when (problem) {
+    BackupDiskProblem.NOT_EXT4 -> R.string.backup_disk_not_ext4
+    BackupDiskProblem.ID_NOT_UNIQUE -> R.string.backup_disk_id_not_unique
 }
 
 @StringRes

@@ -22,7 +22,7 @@ import kotlinx.serialization.Serializable
 /**
  * Why the last run for a target failed.
  *
- * Values: DUMP_FAILED,DISK_MISSING,TARGET_FAILED,PROVIDER_NOT_CHECKED,WRONG_PASSWORD,CLEANUP_FAILED,NOT_RESTORABLE,INTERRUPTED
+ * Values: DUMP_FAILED,DISK_MISSING,DISK_FULL,TARGET_FAILED,PROVIDER_NOT_CHECKED,WRONG_PASSWORD,CLEANUP_FAILED,NOT_RESTORABLE,INTERRUPTED
  */
 @Serializable
 enum class BackupError(val value: kotlin.String) {
@@ -32,6 +32,9 @@ enum class BackupError(val value: kotlin.String) {
 
     @SerialName(value = "disk_missing")
     DISK_MISSING("disk_missing"),
+
+    @SerialName(value = "disk_full")
+    DISK_FULL("disk_full"),
 
     @SerialName(value = "target_failed")
     TARGET_FAILED("target_failed"),

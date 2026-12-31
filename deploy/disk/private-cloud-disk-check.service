@@ -1,0 +1,36 @@
+# Decides what root may mount, before anything is mounted. The disk helper only proposes a disk, and somebody could have taken
+# it over. This runs the same program once more, as root: it takes the proposal only if it is the ID of a disk in a list that
+# it reads itself, and writes the link `candidate` in a directory that only root can change. So nothing that the helper leaves
+# makes root mount an image file, a part of a RAID or the system disk. It has no device files, no network and no capability.
+[Unit]
+Description=Check of the disk that is chosen for the Backup of the Private Cloud
+StartLimitIntervalSec=0
+OnSuccess=private-cloud-disk-folder.service
+# One choice after the other: a new candidate must not replace the one whose folder is still being checked.
+Conflicts=run-private_cloud-whole_disk.mount
+After=run-private_cloud-whole_disk.mount private-cloud-disk-folder.service private-cloud-disk-ready.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/lib/private-cloud/disk-helper check
+TimeoutStartSec=30s
+
+InaccessiblePaths=-/mnt -/media -/srv -/opt -/run/private_cloud
+PrivateDevices=yes
+DevicePolicy=closed
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/private-cloud-disk-mount
+ProtectHome=yes
+PrivateTmp=yes
+PrivateNetwork=yes
+RestrictAddressFamilies=none
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+RestrictNamespaces=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources @aio
+SystemCallErrorNumber=EPERM

@@ -47,6 +47,12 @@ pub struct ConfirmBackupPasswordRequest {
 }
 
 #[derive(Deserialize, ToSchema)]
+pub struct ChooseBackupDiskRequest {
+    /// From `disk_choice.disks` of `get_backup`.
+    id: String,
+}
+
+#[derive(Deserialize, ToSchema)]
 pub struct ChangeBackupProviderRequest {
     /// Without it the Core checks only the Admin.
     confirmation: Option<PasskeyConfirmation>,
@@ -88,7 +94,7 @@ pub async fn get_backup(
         (status = 400, description = "`invalid_input` or `unknown_ceremony`", body = ErrorResponse),
         (status = 401, description = "`not_signed_in`", body = ErrorResponse),
         (status = 403, description = "`admin_only` or `confirmation_rejected`", body = ErrorResponse),
-        (status = 409, description = "`backup_not_ready`: it would be on without a confirmed password or without a target, the Pi has no folder on a USB disk, or the provider has not passed its check", body = ErrorResponse),
+        (status = 409, description = "`backup_not_ready`: it would be on without a confirmed password or without a target, no USB disk is chosen and prepared, or the provider has not passed its check", body = ErrorResponse),
         (status = 503, description = "`unavailable`: no database or no certificate of the Android App", body = ErrorResponse),
     )
 )]
@@ -149,6 +155,54 @@ pub async fn confirm_backup_password(
 ) -> Result<StatusCode, ErrorCode> {
     let transaction = begin_change(&state, session, request.confirmation.as_ref()).await?;
     backup::confirm_password(transaction, request.password_id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Choose the USB disk of the Backup
+///
+/// The Pi prepares its folder on the disk within a minute, or after the run that is going on, and changes nothing else
+/// there. `get_backup` shows the result in `disk_choice`. The Backups on the former disk stay there.
+#[utoipa::path(
+    put,
+    path = "/backup/disk",
+    request_body = ChooseBackupDiskRequest,
+    responses(
+        (status = 204, description = "The choice is requested"),
+        (status = 400, description = "`invalid_input`: the last list has no disk with this ID that can be chosen", body = ErrorResponse),
+        (status = 401, description = "`not_signed_in`", body = ErrorResponse),
+        (status = 403, description = "`admin_only`", body = ErrorResponse),
+        (status = 503, description = "`unavailable`: no database", body = ErrorResponse),
+    )
+)]
+pub async fn choose_backup_disk(
+    State(state): State<AppState>,
+    session: VerifiedSession,
+    JsonBody(request): JsonBody<ChooseBackupDiskRequest>,
+) -> Result<StatusCode, ErrorCode> {
+    let transaction = backup::begin_as_admin(&state.database, session).await?;
+    backup::choose_disk(transaction, &request.id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// List the USB disks of the Pi again
+///
+/// `get_backup` shows the new list in `disk_choice`. It does not touch the disks.
+#[utoipa::path(
+    post,
+    path = "/backup/disks/reload",
+    responses(
+        (status = 204, description = "The list is requested"),
+        (status = 401, description = "`not_signed_in`", body = ErrorResponse),
+        (status = 403, description = "`admin_only`", body = ErrorResponse),
+        (status = 503, description = "`unavailable`: no database", body = ErrorResponse),
+    )
+)]
+pub async fn reload_backup_disks(
+    State(state): State<AppState>,
+    session: VerifiedSession,
+) -> Result<StatusCode, ErrorCode> {
+    let transaction = backup::begin_as_admin(&state.database, session).await?;
+    backup::reload_disks(transaction).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

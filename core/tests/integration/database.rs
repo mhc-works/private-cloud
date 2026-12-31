@@ -164,6 +164,8 @@ async fn core_can_change_only_the_needed_columns() {
             "backup_settings.s3_access_key_id",
             "backup_state.run_requested_at",
             "backup_state.s3_check_requested_at",
+            "backup_state.disk_requested_at",
+            "backup_state.requested_disk_id",
             "backup_targets.last_run_at",
             "backup_targets.last_success_at",
             "backup_targets.error",
