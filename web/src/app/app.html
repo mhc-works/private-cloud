@@ -1,0 +1,21 @@
+<header>
+  <span>{{ texts.appName }}</span>
+  @if (session.isActive()) {
+    <a routerLink="/account" routerLinkActive="current" ariaCurrentWhenActive="page" [attr.aria-label]="texts.account">
+      <app-icon name="account" />
+    </a>
+  }
+</header>
+@if (session.isActive()) {
+  <nav [attr.aria-label]="texts.areas">
+    @for (area of areas; track area.address) {
+      <a [routerLink]="area.address" routerLinkActive="current" ariaCurrentWhenActive="page">
+        <app-icon [name]="area.icon" />
+        {{ area.name }}
+      </a>
+    }
+  </nav>
+  <main><router-outlet /></main>
+} @else {
+  <main><app-sign-in /></main>
+}

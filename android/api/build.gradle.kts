@@ -37,6 +37,23 @@ openApiGenerate {
     )
 }
 
+// The client of the Web App, from the same contract with the same generator: web/scripts/gen.sh.
+tasks.register<org.openapitools.generator.gradle.plugin.tasks.GenerateTask>("generateWebClient") {
+    generatorName.set("typescript-fetch")
+    inputSpec.set(openApiGenerate.inputSpec)
+    outputDir.set(generatorOutput)
+    globalProperties.set(mapOf("apis" to "", "models" to "", "supportingFiles" to ""))
+    configOptions.set(
+        mapOf(
+            "importFileExtension" to ".ts",
+            // Without the checks the client passes JSON through unchanged, so the types need the names of the contract.
+            "modelPropertyNaming" to "original",
+            "stringEnums" to "false",
+            "withoutRuntimeChecks" to "true",
+        ),
+    )
+}
+
 sourceSets.main { kotlin.srcDir("src/generated/kotlin") }
 
 dependencies {

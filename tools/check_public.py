@@ -33,7 +33,7 @@ BINARY_SUFFIXES = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".ttf", ".o
 
 # Endings that make a dotted word a host name. Anything ending in one of these must be on the allowlist.
 TLDS = ("com|net|org|de|dev|io|ai|app|eu|info|me|ch|at|uk|us|fr|nl|it|es|pl|se|no|dk|fi|cz|be|lu|tv|cc|co|xyz|online|"
-        "site|cloud|page|link|home|lan|local|internal|intranet|box|arpa|onion|duckdns|ts")
+        "site|cloud|page|link|home|lan|local|internal|intranet|box|arpa|onion|duckdns")
 HOST = re.compile(r"(?<![\w.@-])((?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+(?:%s))(?![\w-])(?!\.[a-z0-9])" % TLDS, re.I)
 EMAIL = re.compile(r"(?<![\w.+-])[\w.+-]+@((?:[a-z0-9-]+\.)+[a-z]{2,})(?![\w-])", re.I)
 IPV4 = re.compile(r"(?<![\w.])(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?![\w]|\.\d)")
