@@ -1,6 +1,7 @@
-# Image of the Core (ADR 0014, 0017): one static program, without root, shell or package manager. The stage `backup` is
+# Image of the Core (ADR 0014, 0017): one static program and the Web App, without root, shell or package manager. The stage `backup` is
 # the image of the Backup.
-# Build: docker build core, or for the Raspberry Pi: docker build --platform linux/arm64 core
+# Build: docker build --build-context web=web core, for the Raspberry Pi with --platform linux/arm64. The Core delivers the
+# Web App, so its image contains the build of web/. The image of the Backup does not need the build context `web`.
 # The compiler runs on the architecture of the build machine and cross-compiles, never under emulation.
 FROM --platform=$BUILDPLATFORM alpine:3.23 AS build
 # gcc links the build scripts and macros that run on the build machine.
@@ -28,6 +29,15 @@ RUN --mount=type=cache,target=/root/.cargo/registry --mount=type=cache,target=/s
     cargo build --locked --release --target "$target" \
   && cp "target/$target/release/private-cloud-core" /core
 
+FROM --platform=$BUILDPLATFORM node:24-alpine AS web_build
+WORKDIR /web
+COPY --from=web package.json package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY --from=web angular.json tsconfig.json ./
+COPY --from=web public public
+COPY --from=web src src
+RUN npm run build
+
 # Image of the Backup (ADR 0018): docker build --target backup core
 # The same major version of Postgres as in deploy/docker-compose.yml: pg_dump must not be older than the server.
 FROM postgres:17-alpine AS backup
@@ -44,6 +54,8 @@ CMD ["backup"]
 
 FROM scratch AS core
 COPY --from=build /core /core
+COPY --from=web_build /web/dist /web
+ENV CORE_WEB_APP_FOLDER=/web
 # Any ID except 0; the image has no user names.
 USER 65532:65532
 EXPOSE 8080

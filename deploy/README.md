@@ -2,7 +2,7 @@
 
 The Core runs as a container beside Postgres and nginx (ADR 0014, 0015, 0017). In front of them is a Nginx Proxy Manager (NPM), which belongs to another stack. NPM holds ports 80 and 443 and ends TLS. No service of this stack publishes a port.
 
-The CI (`.github/workflows/core-image.yml`) publishes the arm64 images `ghcr.io/mhc-works/private-cloud-core` and `ghcr.io/mhc-works/private-cloud-backup`, always both with the same tag. Every state of `main` that changes `core/` gets the tag `sha-<short>`, every Git tag `vX.Y.Z` the tag `X.Y.Z`. The image of the Core contains only the Core: no shell, no package manager, no root. The image of the [Backup](#backup) is Postgres with restic, curl and the same program, and runs without root too.
+The CI (`.github/workflows/core-image.yml`) publishes the arm64 images `ghcr.io/mhc-works/private-cloud-core` and `ghcr.io/mhc-works/private-cloud-backup`, always both with the same tag. Every state of `main` that changes `core/` or `web/` gets the tag `sha-<short>`, every Git tag `vX.Y.Z` the tag `X.Y.Z`. The image of the Core contains only the Core and the built Web App: no shell, no package manager, no root. So both always have the same version. The image of the [Backup](#backup) is Postgres with restic, curl and the same program, and runs without root too.
 
 `app.example.org` stands for the real domain. The domain and all other private values are only in `deploy/.env`.
 
@@ -19,6 +19,7 @@ The CI (`.github/workflows/core-image.yml`) publishes the arm64 images `ghcr.io/
 | `nginx/generated/` | `home-network.geo`, written by `deploy.sh`, not in Git |
 | `fail2ban/`, `logrotate/` | Ban after failed attempts; rotation of the nginx log |
 | `smoke-test.sh` | Starts the whole stack locally and checks it |
+| `test-stack.sh` | The stack for `smoke-test.sh` and for the test of the Web App in a browser (`../web/scripts/browser-test.sh`) |
 | `backup-test.sh` | Backs up and restores a Core with throw-away data |
 
 ## First start
@@ -47,7 +48,7 @@ Run it as a normal user. The script does everything on the Pi:
 
 1. It updates the clone.
 2. It creates `deploy/.env` and generates the passwords. It keeps values that exist; only `CORE_VERSION` changes on every run.
-3. It asks for the domain, the fingerprint of the App and, only if it does not find NPM, the address of NPM in the Docker network. It also asks for the folder for the [Backup](#backup); Enter skips that. Without the fingerprint it starts too; run it again when you have it.
+3. It asks for the domain, the fingerprint of the App and, only if it does not find NPM, the address of NPM in the Docker network. It also asks for the folder for the [Backup](#backup); Enter skips that. Without the fingerprint it starts too, and only the Web App can use passkeys; run it again when you have it.
 4. It pulls the newest published images. For about 15 minutes after a merge that is still the one before. If an image is private, it asks for a GitHub login with a token that has `read:packages`.
 5. It creates the folder for the Backup if its disk is mounted. Then it starts the database, runs the migrations and starts the Core, the Backup and nginx.
 6. It checks the status and sets up logrotate and fail2ban.
@@ -65,6 +66,8 @@ Create a proxy host in NPM: your domain, scheme `http`, target `private-cloud-ng
 curl https://app.example.org/status
 ```
 
+The domain itself opens the Web App: `https://app.example.org` leads to `/app/`. The User signs in there with the same passkey as in the Android App. The Core accepts passkeys from exactly `https://` and the domain, without a subdomain or another port.
+
 ## Update
 
 The same command: `deploy/deploy.sh`. It installs the newest published version with its migrations. Run it also after a change in `.env` or of the network at home.
@@ -80,19 +83,20 @@ The same command: `deploy/deploy.sh`. It installs the newest published version w
 | Variable | Container | Meaning |
 | --- | --- | --- |
 | `CORE_DATABASE_URL` | `core` | Postgres URL of the login role `core`. The role is no superuser and has no rights on tables; it may only switch to `core_user` |
-| `CORE_RELYING_PARTY_ID` | `core` | Domain to which the passkeys are bound, from `CORE_DOMAIN` |
-| `CORE_ANDROID_CERTIFICATE_FINGERPRINTS` | `core` | SHA-256 fingerprints of the certificates that sign the Android App, separated by commas. `/.well-known/assetlinks.json` shows them, and the Core accepts passkeys only from these apps |
+| `CORE_RELYING_PARTY_ID` | `core` | Domain to which the passkeys are bound, from `CORE_DOMAIN`. The Web App under `https://` and this domain may use them |
+| `CORE_ANDROID_CERTIFICATE_FINGERPRINTS` | `core` | SHA-256 fingerprints of the certificates that sign the Android App, separated by commas. `/.well-known/assetlinks.json` shows them, and the Core accepts passkeys only from these apps and from the Web App. Empty: only from the Web App |
 | `CORE_MIGRATION_DATABASE_URL` | `core_migrate`, `core_restore` | Postgres URL of the role that owns the tables, for `migrate`, `setup-code`, `recovery-code` and `restore`. The running Core must not have it, so that it cannot issue codes: `serve` refuses to start if the variable is set |
 | `CORE_BACKUP_DATABASE_URL` | `core_backup` | Postgres URL of the login role `core_backup`. The role reads everything and writes only the state of the Backup |
 | `CORE_BACKUP_FOLDER` | `core_backup`, `core_restore` | Folder for the Backup on the USB disk. Empty: no disk |
 | `CORE_BACKUP_MOUNTS` | `core_backup`, `core_restore` | The directory above the mount point of the disk. `deploy.sh` derives it from the folder |
+| `CORE_WEB_APP_FOLDER` | set by the image | Folder of the built Web App. `serve` reads it at the start and refuses one without a start page. Without the variable there is only the API |
 | `CORE_LISTEN_ADDRESS` | not set | Address of the API in the container, default `0.0.0.0:8080` |
 
 Memory limits: Postgres 512 MB, Core 256 MB, Backup 512 MB, nginx 64 MB. `sudo docker stats` shows the use.
 
 The commands of the Core are `serve`, `migrate`, `setup-code`, `recovery-code <name>`, `healthcheck`, `backup` and `restore`. The last two need the image of the Backup. The health check of the image calls `healthcheck`, which asks for `GET /status`. The status is 200 without a database too; the body then says `degraded`.
 
-A Session expires after 90 days without use. `serve` deletes expired Sessions at the start and every hour.
+A Session of the Android App expires after 90 days without use, one of the Web App after 24 hours without use. `serve` deletes expired Sessions at the start and every hour.
 
 ## Setup
 
@@ -227,7 +231,7 @@ An App from `adb` and an App from Google Play have different signatures. Uninsta
 | --- | --- |
 | 404 with an error page of nginx, in the Wi-Fi at home | nginx sees an address outside the home network. The address is in `/opt/private-cloud/data/nginx-log/access.log`. If it is the address of a Docker gateway or the public address of your router, see [the DNS at home](#let-the-domain-lead-directly-to-the-pi-at-home). Run `deploy/deploy.sh` again (new IPv6 prefix), or set `CORE_HOME_NETWORK`. If it is the address of NPM, correct `CORE_PROXY_ADDRESS` |
 | `invalid_code` | Mistyped, older than 15 minutes, used, or replaced by a newer code |
-| `unavailable` | No fingerprint is configured, or Postgres does not answer |
+| `unavailable` | Postgres does not answer |
 | `passkey_rejected`, or the device does not create the passkey | The signature of the App is not in `CORE_ANDROID_CERTIFICATE_FINGERPRINTS`, or Google still has the old asset links |
 | `setup_completed` | A User exists. If the answer to the App was lost, sign in with the new passkey |
 
@@ -339,7 +343,7 @@ If the Private Cloud itself is not available, restic alone reads a Backup. The f
 
 ## Limits and bans
 
-nginx limits every address to 10 requests per second with a burst of 20. A stricter limit of 1 request per second with a burst of 5 applies to the sign-in, and another one to Setup and recovery together. Requests above a limit get 429.
+nginx limits every address to 10 requests per second with a burst of 20. The files of the Web App have a limit of their own, 20 per second with a burst of 50, so opening the page takes nothing from the API. A stricter limit of 1 request per second with a burst of 5 applies to the sign-in, and another one to Setup and recovery together. Requests above a limit get 429.
 
 fail2ban counts the answers 401 and 403 in the nginx log: a request without a valid Session, a rejected sign-in, a wrong code. 10 in 10 minutes ban the address for one hour, for all host names of the Pi. 404 does not count: neither Setup from outside nor an unknown path is a failed attempt.
 
@@ -356,7 +360,7 @@ After the first deployment, test a ban once: `banip <address>` instead of `unban
 
 `sudo docker logs private-cloud-db` shows when the Admin issued a Setup Code or a Recovery Code, never the code or the name. The command itself runs in a container that Docker deletes together with its log.
 
-nginx writes `/opt/private-cloud/data/nginx-log/access.log` without the query; logrotate rotates it weekly. Errors of requests are in `sudo docker logs private-cloud-nginx`.
+nginx writes `/opt/private-cloud/data/nginx-log/access.log` without the query, and every address below `/app/` only as `/app/`, because it can name an Item; logrotate rotates it weekly. Errors of requests are in `sudo docker logs private-cloud-nginx`.
 
 | `error_kind` | Meaning | What to do |
 | --- | --- | --- |
@@ -368,7 +372,7 @@ nginx writes `/opt/private-cloud/data/nginx-log/access.log` without the query; l
 | `postgres_too_old` | Postgres is older than 16; the Core does not start | Use the image from `docker-compose.yml` |
 | `superuser_role` | The login role is a superuser; the Core does not start | Use the role from `db/core-role.sql` |
 | `role_cannot_switch` | The login role may not switch to `core_user`; the Core does not start | Run `deploy.sh` again; it runs `db/core-role.sql` |
-| `no_android_certificate` | Warning: no fingerprint. Setup, sign-in and recovery answer 503 | Set `CORE_ANDROID_CERTIFICATE_FINGERPRINTS` |
+| `no_android_certificate` | Warning: no fingerprint. Only the Web App can use passkeys, the Android App cannot | Set `CORE_ANDROID_CERTIFICATE_FINGERPRINTS` if you use the Android App |
 | `listen` | The API cannot listen on `CORE_LISTEN_ADDRESS` | Check whether another process uses the port |
 | `unhealthy` | `healthcheck`: the Core does not answer with 200 | Check `sudo docker logs private-cloud-core` |
 | `usage` | Unknown command, or `recovery-code` without exactly one name | Use a command from the message; put a name with spaces in quotation marks |
@@ -401,6 +405,6 @@ deploy/smoke-test.sh                                            # builds the ima
 deploy/smoke-test.sh <core image:tag> <backup image:same tag>   # tests existing images
 ```
 
-It starts `docker-compose.yml` as a separate Compose project without published ports and removes everything at the end. A container plays NPM. The test covers the status, the health check, the restrictions of the containers of the Core and the Backup, the limits, the address of the client, the asset links, Setup and recovery only from the home network with many spellings of the path, codes only from `core_migrate`, and the filter with a real fail2ban. With a stand-in for Docker it also checks how `deploy.sh` writes `.env` and chooses the version. The last line is `OK` or `ERROR: ...`.
+It starts `docker-compose.yml` as a separate Compose project without published ports and removes everything at the end. A container plays NPM. The test covers the status, the health check, the restrictions of the containers of the Core and the Backup, the limits, the address of the client, the asset links, the delivery of the Web App with its headers, Setup and recovery only from the home network with many spellings of the path, codes only from `core_migrate`, and the filter with a real fail2ban. With a stand-in for Docker it also checks how `deploy.sh` writes `.env` and chooses the version. The last line is `OK` or `ERROR: ...`.
 
 `deploy/backup-test.sh [backup image:tag]` tests the Backup itself with throw-away data and an S3 server in a container: backup, both targets alone and together, missing disk, broken connection, wrong password, damaged Backup, Trial Restore and restore. It needs Cargo. The CI runs both tests.

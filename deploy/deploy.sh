@@ -132,7 +132,7 @@ check_format CORE_DOMAIN "$domain_regex" \
 check_format CORE_PROXY_ADDRESS "$address_regex" \
   "the address of the Nginx Proxy Manager in the proxy network"
 if [ -z "$(configured CORE_ANDROID_CERTIFICATE_FINGERPRINTS)" ]; then
-  note "CORE_ANDROID_CERTIFICATE_FINGERPRINTS is empty: no Setup, no sign-in, no recovery (deploy/README.md, Setup)"
+  note "CORE_ANDROID_CERTIFICATE_FINGERPRINTS is empty: the Android App cannot use passkeys, only the Web App can (deploy/README.md, Setup)"
 else
   check_format CORE_ANDROID_CERTIFICATE_FINGERPRINTS "$fingerprints_regex" \
     "SHA-256 fingerprints such as AA:BB:..., separated by commas"
