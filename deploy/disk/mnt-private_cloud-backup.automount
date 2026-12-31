@@ -6,6 +6,8 @@ ConditionPathIsSymbolicLink=/var/lib/private-cloud-disk-mount/device
 [Automount]
 Where=/mnt/private_cloud/backup
 TimeoutIdleSec=10min
+# Without it a monitoring service that asks for the free space keeps the disk mounted. An open file still does.
+ExtraOptions=strictexpire
 
 [Install]
 WantedBy=local-fs.target
