@@ -4,12 +4,18 @@ import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
+import mhc.privatecloud.api.models.BackupError
 import mhc.privatecloud.api.models.ErrorCode
+import mhc.privatecloud.api.models.ProviderError
 import mhc.privatecloud.logic.AddressProblem
 import mhc.privatecloud.logic.Failure
 import mhc.privatecloud.logic.PasskeyProblem
 import mhc.privatecloud.logic.PasskeyPurpose
 import java.net.HttpURLConnection.HTTP_INTERNAL_ERROR
+import java.time.OffsetDateTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 import java.util.Locale
 
 // The texts for the typed results of the logic. Every `when` is exhaustive without `else`, so a new result or error code
@@ -54,6 +60,10 @@ fun failureText(failure: Failure): String = when (failure) {
             PasskeyPurpose.RECOVERY -> R.string.failure_session_not_stored_recovery
         },
     )
+    Failure.BackupChangedMeanwhile -> stringResource(R.string.failure_backup_changed)
+    Failure.BackupTargetMissing -> stringResource(R.string.failure_backup_target_missing)
+    Failure.BackupPasswordExpired -> stringResource(R.string.failure_backup_password_expired)
+    is Failure.UnknownTimeZone -> stringResource(R.string.failure_unknown_time_zone, failure.timeZone)
     Failure.SessionEnded -> stringResource(R.string.failure_session_ended)
     Failure.ChangeRejected -> stringResource(R.string.failure_change_rejected)
     Failure.StorageFailed -> stringResource(R.string.failure_storage_failed)
@@ -78,6 +88,26 @@ private fun errorCodeText(code: ErrorCode): Int = when (code) {
 }
 
 @StringRes
+fun backupErrorText(error: BackupError): Int = when (error) {
+    BackupError.DUMP_FAILED -> R.string.backup_error_dump_failed
+    BackupError.DISK_MISSING -> R.string.backup_error_disk_missing
+    BackupError.TARGET_FAILED -> R.string.backup_error_target_failed
+    BackupError.PROVIDER_NOT_CHECKED -> R.string.backup_error_provider_not_checked
+    BackupError.WRONG_PASSWORD -> R.string.backup_error_wrong_password
+    BackupError.CLEANUP_FAILED -> R.string.backup_error_cleanup_failed
+    BackupError.NOT_RESTORABLE -> R.string.backup_error_not_restorable
+    BackupError.INTERRUPTED -> R.string.backup_error_interrupted
+}
+
+@StringRes
+fun providerErrorText(error: ProviderError): Int = when (error) {
+    ProviderError.UNREACHABLE -> R.string.backup_provider_unreachable
+    ProviderError.UNKNOWN_BUCKET -> R.string.backup_provider_unknown_bucket
+    ProviderError.WRONG_KEY -> R.string.backup_provider_wrong_key
+    ProviderError.MISSING_RIGHTS -> R.string.backup_provider_missing_rights
+}
+
+@StringRes
 private fun passkeyProblemText(problem: PasskeyProblem): Int = when (problem) {
     PasskeyProblem.NO_PROVIDER -> R.string.passkey_problem_no_provider
     PasskeyProblem.NO_PASSKEY -> R.string.passkey_problem_no_passkey
@@ -91,6 +121,13 @@ fun addressProblemText(problem: AddressProblem): Int = when (problem) {
     AddressProblem.EMPTY -> R.string.address_problem_empty
     AddressProblem.NOT_ENCRYPTED -> R.string.address_problem_not_encrypted
     AddressProblem.NOT_A_HOST -> R.string.address_problem_not_a_host
+}
+
+/** Date and time as on the clock of this device. */
+@Composable
+fun dateText(time: OffsetDateTime): String {
+    val format = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT).localizedBy(textLocale())
+    return time.atZoneSameInstant(ZoneId.systemDefault()).format(format)
 }
 
 /** The locale of the texts on the screen: with a system language without translation, dates are English like the texts. */

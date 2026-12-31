@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import mhc.privatecloud.logic.Account
+import mhc.privatecloud.logic.BackupControl
 import mhc.privatecloud.logic.Checklists
 import mhc.privatecloud.logic.CoreAddress
 import mhc.privatecloud.logic.HomeFlow
@@ -52,6 +53,7 @@ class AppActions(
     val scope: CoroutineScope,
     val passkeyAccess: (CoreAddress) -> PasskeyAccess,
     val account: (CoreAddress) -> Account,
+    val backup: (CoreAddress) -> BackupControl,
 ) {
     fun signOut(viewState: MutableState<HomeView>, address: CoreAddress) {
         scope.launch {
@@ -78,6 +80,7 @@ fun App(app: AppActions) {
     var view by viewState
     val status by app.sync.status.collectAsState()
     val waitingCount by app.items.waitingCount.collectAsState(initial = 0)
+    val storedCount by app.items.storedCount.collectAsState(initial = 0)
 
     LaunchedEffect(view.address) { view.address?.let { app.items.deleteUnlessFrom(it) } }
     LaunchedEffect(view.isSignedIn) { if (view.isSignedIn) app.sync.request() }
@@ -85,20 +88,32 @@ fun App(app: AppActions) {
 
     val address = view.address
     if (view.section != HomeSection.ACCOUNT || address == null) {
-        HomeScreen(viewState, app, waitingCount)
+        HomeScreen(viewState, app, storedCount)
         return
     }
     val areItemsOpen by remember { app.items.areOpenIn(app.sessions) }.collectAsState(initial = null)
     when (areItemsOpen) {
-        true -> Areas(app, status, waitingCount, account = { HomeScreen(viewState, app, waitingCount) })
-        false -> OwnerCheckScreen(app, view, status, waitingCount, onSignOut = { app.signOut(viewState, address) })
+        true -> Areas(
+            app,
+            status,
+            waitingCount,
+            account = { onOpenBackup -> AccountScreen(viewState, app, address, waitingCount, onOpenBackup) },
+            backup = { BackupScreen(app, address, status.hasNetwork) },
+        )
+        false -> OwnerCheckScreen(app, view, status, onSignOut = { app.signOut(viewState, address) })
         null -> Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {} // some milliseconds
     }
 }
 
 /** After a sign-in, until the Core has said who the User is: the Items on the device can belong to somebody else. */
 @Composable
-private fun OwnerCheckScreen(app: AppActions, view: HomeView, status: SyncStatus, waitingCount: Int, onSignOut: () -> Unit) {
+private fun OwnerCheckScreen(app: AppActions, view: HomeView, status: SyncStatus, onSignOut: () -> Unit) {
+    fun decide(change: suspend () -> Unit) {
+        app.scope.launch {
+            change()
+            app.sync.request()
+        }
+    }
     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(
             modifier = Modifier.safeDrawingPadding().verticalScroll(rememberScrollState()).padding(24.dp),
@@ -112,19 +127,19 @@ private fun OwnerCheckScreen(app: AppActions, view: HomeView, status: SyncStatus
                     FailureText(result.failure)
                     Button(onClick = app.sync::request) { Text(stringResource(R.string.try_again)) }
                 }
-                SyncResult.OtherUser -> {
+                is SyncResult.OtherUser -> {
                     Text(
-                        pluralStringResource(R.plurals.owner_other_user, waitingCount, waitingCount),
+                        pluralStringResource(
+                            if (result.successor == null) R.plurals.owner_other_user else R.plurals.owner_same_name,
+                            result.count,
+                            result.count,
+                        ),
                         style = MaterialTheme.typography.bodyLarge,
                     )
-                    Button(
-                        onClick = {
-                            app.scope.launch {
-                                app.items.deleteAll()
-                                app.sync.request()
-                            }
-                        },
-                    ) { Text(stringResource(R.string.delete_and_continue)) }
+                    result.successor?.let { successor ->
+                        Button(onClick = { decide { app.items.takeOver(successor) } }) { Text(stringResource(R.string.take_over)) }
+                    }
+                    OutlinedButton(onClick = { decide { app.items.deleteAll() } }) { Text(stringResource(R.string.delete_and_continue)) }
                 }
             }
             view.account.failure?.let { FailureText(it) }

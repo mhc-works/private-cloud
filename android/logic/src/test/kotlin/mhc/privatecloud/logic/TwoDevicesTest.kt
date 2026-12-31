@@ -30,7 +30,7 @@ class TwoDevicesTest {
     private enum class Failing { BEFORE_THE_CORE, AFTER_THE_CORE }
 
     /** The logic of the App on one device. */
-    private inner class Device(token: String) {
+    private inner class Device(private val token: String) {
         private val file = File.createTempFile("items", ".db").also(databaseFiles::add)
         var requestCount = 0
         var failingRequest: Pair<Int, Failing>? = null
@@ -77,6 +77,14 @@ class TwoDevicesTest {
         }
 
         suspend fun synchronize() = assertEquals(SyncResult.Done, sync.run())
+
+        /** After a restore the Core knows no Session. The User signs in again, and the Items are still there. */
+        suspend fun signInAgain() {
+            assertEquals(SyncResult.NoSession, sync.run())
+            assertEquals(null, sessions.token)
+            runSql("INSERT INTO core.sessions (user_id, token_hash) SELECT id, sha256('$token') FROM core.users;")
+            sessions.token = token
+        }
 
         suspend fun checklist(id: String) = checklists.all.first().single { it.id == id }
 
@@ -400,5 +408,100 @@ class TwoDevicesTest {
 
         assertSameState(lostId)
         assertEquals(listOf("Passport" to false), entries(tablet, lostId))
+    }
+
+    /**
+     * The Core goes back to an earlier state of its database. Both devices know newer changes, and one of them changes the
+     * restored Core before the other one comes back. Then the change numbers alone no longer show the restore.
+     */
+    @Test
+    fun `after a restore nothing is lost, although the Core already has new changes`() = runBlocking {
+        for ((first, second) in listOf(phone to tablet, tablet to phone)) {
+            val id = sharedChecklist("Passport", "Socks")
+            val deletedId = sharedChecklist("Old")
+            saveCoreState()
+
+            // The Core merges these changes, and then it loses them.
+            first.check(id, "Passport")
+            first.checklists.addEntry(id, "Camera")
+            second.checklists.addEntry(id, "Map")
+            second.checklists.deleteEntry(id, second.entryId(id, "Socks"))
+            val lostId = checkNotNull(second.checklists.create("Lost"))
+            second.checklists.addEntry(lostId, "Tent")
+            second.checklists.delete(deletedId, seen = emptyList())
+            for (device in listOf(first, second, first)) device.synchronize()
+            // Only the second device knows this one.
+            second.checklists.addEntry(id, "Charger")
+            second.synchronize()
+            val lastChange = checkNotNull(second.database.items().owner()).lastChange
+
+            restoreCoreState()
+            second.checklists.addEntry(id, "Book") // waits for the Sync
+            first.signInAgain()
+            val newId = checkNotNull(first.checklists.create("New"))
+            first.synchronize()
+            do {
+                first.checklists.addEntry(newId, "Entry")
+                first.synchronize()
+            } while (checkNotNull(first.database.items().owner()).lastChange <= lastChange)
+            second.signInAgain()
+            second.synchronize()
+            first.synchronize()
+
+            for (checklistId in listOf(id, lostId, newId)) assertSameState(checklistId)
+            assertEquals(listOf("Tent" to false), entries(phone, lostId))
+            // The Core has lost the common ancestor of these versions, so it keeps each one, and the User decides.
+            val conflict = tablet.conflict<ChecklistConflict.Contents>(id)
+            val versions = conflict.others.associateBy { version -> version.entries.associate { it.text to it.isChecked } }
+            val ofFirst = mapOf("Passport" to true, "Camera" to false, "Map" to false)
+            val ofSecond = ofFirst + mapOf("Charger" to false, "Book" to false)
+            assertEquals(setOf(ofFirst, ofSecond), versions.keys)
+            phone.conflict<ChecklistConflict.Deletion>(deletedId)
+
+            tablet.checklists.chooseContent(id, conflict, versions.getValue(ofSecond).id)
+            tablet.synchronize()
+            assertSameState(id)
+            assertEquals(ofSecond, entries(phone, id).toMap())
+            assertEquals(emptyList(), phone.checklist(id).conflicts)
+        }
+    }
+
+    // --- The database of the Core ---
+
+    private fun inDatabaseContainer(vararg command: String, input: String = "") {
+        val container = checkNotNull(System.getenv("TEST_DATABASE_CONTAINER")) { "run scripts/two-devices-test.sh" }
+        val process = ProcessBuilder("docker", "exec", "-i", container, *command).redirectErrorStream(true).start()
+        process.outputStream.use { it.write(input.toByteArray()) }
+        val output = process.inputStream.bufferedReader().readText()
+        assertEquals(0, process.waitFor(), output)
+    }
+
+    private fun runSql(sql: String) =
+        inDatabaseContainer("psql", "--quiet", "--username=postgres", "--set=ON_ERROR_STOP=1", "--single-transaction", input = sql)
+
+    private fun saveCoreState() = inDatabaseContainer(
+        "pg_dump",
+        "--username=postgres",
+        "--data-only",
+        "--schema=core",
+        "--disable-triggers",
+        "--file=$SAVED_CORE_STATE",
+    )
+
+    /** What the command `restore` leaves behind (core/src/backup/restore.rs): the old rows, no Session, another state of the data. */
+    private fun restoreCoreState() = runSql(
+        """
+        DO ${'$'}${'$'} BEGIN
+          EXECUTE (SELECT 'TRUNCATE ' || string_agg(format('%I.%I', schemaname, tablename), ', ') FROM pg_tables WHERE schemaname = 'core');
+        END ${'$'}${'$'};
+        \i $SAVED_CORE_STATE
+        DELETE FROM core.sessions;
+        UPDATE core.data_state SET id = gen_random_uuid();
+        """.trimIndent(),
+    )
+
+    private companion object {
+        /** In the container of the database. */
+        const val SAVED_CORE_STATE = "/tmp/saved-core-state.sql"
     }
 }

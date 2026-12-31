@@ -21,11 +21,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.pluralStringResource
@@ -36,43 +33,25 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
-import mhc.privatecloud.logic.AccountView
 import mhc.privatecloud.logic.CoreState
-import mhc.privatecloud.logic.Device
 import mhc.privatecloud.logic.Failure
 import mhc.privatecloud.logic.HomeFlow
 import mhc.privatecloud.logic.HomeSection
 import mhc.privatecloud.logic.HomeView
 import mhc.privatecloud.logic.SetupForm
 import mhc.privatecloud.logic.SignInForm
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.time.format.FormatStyle
 
 /**
- * Everything about the connection to the Core. Without a Session it is the whole App: the state of the Core, the Setup or
- * the sign-in, and the address of the Core. With a Session it is the page that shows the devices. The flow is in [HomeFlow].
+ * The App without a Session: the state of the Core, the Setup or the sign-in, and the address of the Core. The flow is in
+ * [HomeFlow].
  */
 @Composable
-fun HomeScreen(viewState: MutableState<HomeView>, app: AppActions, waitingCount: Int) {
+fun HomeScreen(viewState: MutableState<HomeView>, app: AppActions, storedCount: Int) {
     var view by viewState
     val flow = app.flow
     val scope = rememberCoroutineScope()
 
-    LaunchedEffect(view.address, view.refreshCount) {
-        view = flow.loading(view)
-        val state = flow.load(view.address)
-        view = flow.loaded(view, state)
-    }
-    // Loading the overview also checks whether the Session is still valid.
-    LaunchedEffect(view.address, view.refreshCount, view.isSignedIn) {
-        val address = view.address
-        if (view.isSignedIn && address != null) {
-            val overview = app.account(address).overview()
-            view = flow.overviewLoaded(view, overview)
-        }
-    }
-
+    LoadCoreState(viewState, flow)
     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(
             modifier = Modifier.safeDrawingPadding().verticalScroll(rememberScrollState()).padding(24.dp),
@@ -87,17 +66,6 @@ fun HomeScreen(viewState: MutableState<HomeView>, app: AppActions, waitingCount:
                 }
 
                 when (view.section) {
-                    HomeSection.ACCOUNT -> AccountSection(
-                        account = view.account,
-                        onSignOutDevice = { id ->
-                            scope.launch {
-                                val result = app.account(address).signOutDevice(id)
-                                view = flow.deviceSignedOut(view, result)
-                            }
-                        },
-                        waitingCount = waitingCount,
-                        onSignOut = { app.signOut(viewState, address) },
-                    )
                     HomeSection.SETUP -> SetupSection(
                         form = view.setup,
                         onNameChange = { view = flow.setupNameChanged(view, it) },
@@ -136,28 +104,37 @@ fun HomeScreen(viewState: MutableState<HomeView>, app: AppActions, waitingCount:
                             },
                         )
                     }
-                    HomeSection.NONE -> Unit
+                    HomeSection.ACCOUNT, HomeSection.NONE -> Unit
                 }
             }
 
-            if (view.section != HomeSection.ACCOUNT) {
-                AddressSection(
-                    view = view,
-                    hasDefault = flow.defaultAddress != null,
-                    onChange = { view = flow.addressChanged(view, it) },
-                    onSave = { view = flow.saveAddress(view, waitingCount) },
-                    onUseDefault = { view = flow.useDefaultAddress(view, waitingCount) },
+            AddressSection(
+                view = view,
+                hasDefault = flow.defaultAddress != null,
+                onChange = { view = flow.addressChanged(view, it) },
+                onSave = { view = flow.saveAddress(view, storedCount) },
+                onUseDefault = { view = flow.useDefaultAddress(view, storedCount) },
+            )
+            view.addressWarning?.let { count ->
+                ConfirmationDialog(
+                    text = pluralStringResource(R.plurals.address_warning, count, count),
+                    confirmation = stringResource(R.string.delete_and_continue),
+                    onConfirm = { view = flow.saveAddress(view, storedCount) },
+                    onDismiss = { view = flow.addressChanged(view, view.address?.text.orEmpty()) },
                 )
-                view.addressWarning?.let { count ->
-                    ConfirmationDialog(
-                        text = pluralStringResource(R.plurals.address_warning, count, count),
-                        confirmation = stringResource(R.string.delete_and_continue),
-                        onConfirm = { view = flow.saveAddress(view, waitingCount) },
-                        onDismiss = { view = flow.addressChanged(view, view.address?.text.orEmpty()) },
-                    )
-                }
             }
         }
+    }
+}
+
+/** Asks the Core for its state, at first and after each `refresh`. */
+@Composable
+fun LoadCoreState(viewState: MutableState<HomeView>, flow: HomeFlow) {
+    var view by viewState
+    LaunchedEffect(view.address, view.refreshCount) {
+        view = flow.loading(view)
+        val state = flow.load(view.address)
+        view = flow.loaded(view, state)
     }
 }
 
@@ -253,55 +230,6 @@ private fun CodeField(code: String, onCodeChange: (String) -> Unit, enabled: Boo
     )
 }
 
-/** Who is signed in, the devices with their last use, and the sign-out. */
-@Composable
-private fun AccountSection(account: AccountView, waitingCount: Int, onSignOutDevice: (String) -> Unit, onSignOut: () -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        val overview = account.overview
-        if (overview == null) {
-            Text(stringResource(R.string.account_loading), style = MaterialTheme.typography.bodyLarge)
-        } else {
-            Text(stringResource(R.string.account_signed_in_as, overview.userName), style = MaterialTheme.typography.titleLarge)
-            Text(stringResource(R.string.devices_title), style = MaterialTheme.typography.titleMedium)
-            overview.devices.forEach { DeviceRow(it, onSignOutDevice) }
-        }
-        account.failure?.let { FailureText(it) }
-        SignOutButton(waitingCount, onSignOut)
-    }
-}
-
-/** Signing out deletes the Items from this device. If some of them wait for the Sync, the App asks first. */
-@Composable
-private fun SignOutButton(waitingCount: Int, onSignOut: () -> Unit) {
-    var isAsking by rememberSaveable { mutableStateOf(false) }
-    OutlinedButton(onClick = { if (waitingCount > 0) isAsking = true else onSignOut() }) { Text(stringResource(R.string.sign_out)) }
-    if (isAsking) {
-        ConfirmationDialog(
-            text = pluralStringResource(R.plurals.sign_out_warning, waitingCount, waitingCount),
-            confirmation = stringResource(R.string.sign_out_anyway),
-            onConfirm = onSignOut,
-            onDismiss = { isAsking = false },
-        )
-    }
-}
-
-@Composable
-private fun DeviceRow(device: Device, onSignOut: (String) -> Unit) {
-    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(modifier = Modifier.weight(1f)) {
-            val name = device.name ?: stringResource(R.string.device_without_name)
-            Text(if (device.isCurrent) stringResource(R.string.device_current, name) else name, style = MaterialTheme.typography.bodyLarge)
-            val format = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT).localizedBy(textLocale())
-            val lastUsed = device.lastUsedAt.atZoneSameInstant(ZoneId.systemDefault()).format(format)
-            Text(stringResource(R.string.device_last_used, lastUsed), style = MaterialTheme.typography.bodyMedium)
-        }
-        // The button below the list signs out this device.
-        if (!device.isCurrent) {
-            OutlinedButton(onClick = { onSignOut(device.id) }) { Text(stringResource(R.string.device_sign_out)) }
-        }
-    }
-}
-
 /** Name, Setup Code from the Pi, then the passkey of the device. */
 @Composable
 private fun SetupSection(form: SetupForm, onNameChange: (String) -> Unit, onCodeChange: (String) -> Unit, onStart: () -> Unit) {
@@ -332,8 +260,9 @@ private fun SetupSection(form: SetupForm, onNameChange: (String) -> Unit, onCode
     }
 }
 
+/** [isQuiet]: small, and without an explanation if everything works. */
 @Composable
-private fun CoreStateText(state: CoreState) {
+fun CoreStateText(state: CoreState, isQuiet: Boolean = false) {
     val errorColor = MaterialTheme.colorScheme.error
     val neutralColor = MaterialTheme.colorScheme.onBackground
     val (title, text, color) = when (state) {
@@ -348,7 +277,13 @@ private fun CoreStateText(state: CoreState) {
         is CoreState.Unreachable -> Triple(R.string.state_unreachable_title, failureText(state.failure), errorColor)
     }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(stringResource(title), style = MaterialTheme.typography.titleLarge, color = color)
-        if (text != null) Text(text, style = MaterialTheme.typography.bodyLarge)
+        Text(
+            stringResource(title),
+            style = if (isQuiet) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.titleLarge,
+            color = color,
+        )
+        if (text != null && !(isQuiet && state is CoreState.Ok)) {
+            Text(text, style = if (isQuiet) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge)
+        }
     }
 }

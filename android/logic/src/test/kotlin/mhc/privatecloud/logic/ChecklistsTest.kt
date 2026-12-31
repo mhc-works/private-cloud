@@ -18,7 +18,7 @@ class ChecklistsTest {
     private val checklists = Checklists(items, onChange = { changeCount++ })
 
     @BeforeTest
-    fun signIn() = runBlocking<Unit> { items.claim(address("core.example.org"), "u-1", fingerprint("token")) }
+    fun signIn() = runBlocking<Unit> { items.claim(LocalOwner("core.example.org", "u-1", fingerprint("token"))) }
 
     private suspend fun create(vararg texts: String): String {
         val id = checkNotNull(checklists.create("Trip"))

@@ -41,6 +41,7 @@ class AccountTest {
 
         val expected = Overview(
             userName = "Alex",
+            isAdmin = true,
             devices = listOf(
                 Device("s-2", "Tablet", OffsetDateTime.parse("2026-11-14T09:30:00Z"), isCurrent = true),
                 Device("s-1", null, OffsetDateTime.parse("2026-11-13T20:00:00Z"), isCurrent = false),
@@ -52,6 +53,14 @@ class AccountTest {
             assertEquals("GET $path", request.line())
             assertEquals("Bearer my-token", request.getHeader("Authorization"))
         }
+    }
+
+    @Test
+    fun `the overview says who is not the Admin`() {
+        server.enqueue(jsonResponse("""{"id":"u-2","name":"Kim","role":"user"}"""))
+        server.enqueue(jsonResponse("[]"))
+
+        assertEquals(AccountResult.Ok(Overview("Kim", isAdmin = false, devices = emptyList())), runBlocking { account.overview() })
     }
 
     @Test
@@ -120,7 +129,7 @@ class AccountTest {
 
     @Test
     fun `signing out deletes the Items of the User, also those that wait for the Sync`() = runBlocking {
-        items.claim(address("core.example.org"), "u-1", fingerprint("my-token"))
+        items.claim(LocalOwner("core.example.org", "u-1", fingerprint("my-token")))
         checklists.create("Trip")
 
         server.enqueue(disconnect)
@@ -136,7 +145,7 @@ class AccountTest {
 
     @Test
     fun `signing out forgets the Session even if the Items cannot be deleted`() = runBlocking {
-        items.claim(address("core.example.org"), "u-1", fingerprint("my-token"))
+        items.claim(LocalOwner("core.example.org", "u-1", fingerprint("my-token")))
         database.useWriterConnection { connection -> connection.usePrepared("DROP TABLE items") { it.step() } }
         server.enqueue(MockResponse().setResponseCode(204))
 
@@ -147,7 +156,7 @@ class AccountTest {
     // The User can leave the device to the previous User, whose changes still wait.
     @Test
     fun `signing out keeps the Items of a User who never belonged to this Session`() = runBlocking {
-        items.claim(address("core.example.org"), "u-2", fingerprint("previous-token"))
+        items.claim(LocalOwner("core.example.org", "u-2", fingerprint("previous-token")))
         checklists.create("Trip")
         server.enqueue(MockResponse().setResponseCode(204))
 

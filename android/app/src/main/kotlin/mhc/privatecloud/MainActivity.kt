@@ -13,6 +13,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import mhc.privatecloud.logic.Account
+import mhc.privatecloud.logic.BackupControl
 import mhc.privatecloud.logic.CoreAddress
 import mhc.privatecloud.logic.CoreConnection
 import mhc.privatecloud.logic.HomeFlow
@@ -48,6 +49,7 @@ class MainActivity : ComponentActivity() {
             scope = application.scope,
             passkeyAccess = { address -> PasskeyAccess(CoreConnection(address), passkeys, sessions, deviceName) },
             account = { address -> Account(CoreConnection(address), sessions, items) },
+            backup = { address -> BackupControl(CoreConnection(address), passkeys, sessions) },
         )
         lifecycleScope.launch {
             // Also the Core can be back while the network stays the same, for example after a restart.

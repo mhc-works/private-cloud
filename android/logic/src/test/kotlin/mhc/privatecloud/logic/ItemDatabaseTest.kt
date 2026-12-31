@@ -55,6 +55,7 @@ class ItemDatabaseTest {
         val owner = checkNotNull(database.items().owner())
         assertEquals(0, owner.lastChange, "the next Sync fetches the versions of the open Conflicts")
         assertNull(owner.dataState)
+        assertNull(owner.userName)
         val queued = database.items().queueOf("i").single()
         assertEquals("r" to "", queued.id to queued.resolves)
         assertEquals(

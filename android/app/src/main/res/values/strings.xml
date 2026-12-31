@@ -42,7 +42,6 @@
     <string name="recovery_start">Create new passkey</string>
     <string name="recovery_running">Replacing the passkey …</string>
 
-    <string name="account_signed_in_as">Signed in as %1$s</string>
     <string name="account_loading">Loading devices …</string>
     <string name="devices_title">Your devices</string>
     <string name="device_without_name">Device without a name</string>
@@ -59,7 +58,7 @@
     <string name="save">Save</string>
     <string name="delete">Delete</string>
     <string name="delete_and_continue">Delete and continue</string>
-    <string name="account_open">Devices and sign-out</string>
+    <string name="account_title">Account</string>
     <string name="today_recent">Edited last</string>
     <string name="today_empty">Nothing here yet. Create your first checklist under “Checklists”.</string>
 
@@ -79,14 +78,19 @@
     </plurals>
     <string name="sign_out_anyway">Delete and sign out</string>
     <plurals name="address_warning">
-        <item quantity="one">%1$d checklist on this device has changes that its Core does not have yet. Another address deletes them for good.</item>
-        <item quantity="other">%1$d checklists on this device have changes that their Core does not have yet. Another address deletes them for good.</item>
+        <item quantity="one">%1$d checklist is still on this device, and its Core may lack it. Another address deletes it here for good.</item>
+        <item quantity="other">%1$d checklists are still on this device, and their Core may lack them. Another address deletes them here for good.</item>
     </plurals>
     <string name="owner_checking">Checking whose data is on this device …</string>
     <plurals name="owner_other_user">
-        <item quantity="one">Somebody else used this device before. %1$d checklist of theirs has changes that the Core does not have yet. If you continue, they are deleted for good. If you sign out, they stay for that User.</item>
-        <item quantity="other">Somebody else used this device before. %1$d checklists of theirs have changes that the Core does not have yet. If you continue, they are deleted for good. If you sign out, they stay for that User.</item>
+        <item quantity="one">Somebody else used this device before. The Core may lack %1$d checklist of theirs. If you continue, they are deleted for good. If you sign out, they stay for that User.</item>
+        <item quantity="other">Somebody else used this device before. The Core may lack %1$d checklists of theirs. If you continue, they are deleted for good. If you sign out, they stay for that User.</item>
     </plurals>
+    <plurals name="owner_same_name">
+        <item quantity="one">Your account was set up again. %1$d checklist from before is still on this device, and the Core may lack it. Take it over into your account, or delete it for good?</item>
+        <item quantity="other">Your account was set up again. %1$d checklists from before are still on this device, and the Core may lack them. Take them over into your account, or delete them for good?</item>
+    </plurals>
+    <string name="take_over">Take over</string>
     <string name="try_again">Try again</string>
 
     <string name="checklists_empty">No checklists yet.</string>
@@ -138,6 +142,122 @@
     <string name="text_changed_meanwhile">Another device changed this to “%1$s” in the meantime. Save again to replace it.</string>
     <string name="text_too_large">The checklist would become too large.</string>
 
+    <string name="backup_title">Backup</string>
+    <string name="backup_loading">Loading the Backup …</string>
+    <string name="backup_offline">No connection to the Core. You can change something again as soon as it is back.</string>
+    <string name="backup_action_failed">That did not work</string>
+    <string name="backup_intro">The Pi saves everything in the Core by itself, encrypted. Three steps turn it on. Each change needs your passkey.</string>
+    <!-- Number and name of a step of the first setup. -->
+    <string name="backup_step">%1$d. %2$s</string>
+    <string name="backup_password_title">Password</string>
+    <string name="backup_targets_title">Targets</string>
+    <string name="backup_switch_on_title">Turn on</string>
+    <string name="backup_password_missing">The App creates a strong password. You see it only once, so keep your password manager ready.</string>
+    <string name="backup_password_confirmed">A password is set: the last one for which you confirmed “I have stored it”. If you are not sure which one that is, create another one. After the first Backup you cannot replace it any more.</string>
+    <string name="backup_password_in_use">A password is set. The Backups are encrypted with it, so it stays.</string>
+    <string name="backup_password_create">Create password</string>
+    <string name="backup_password_replace">Create another password</string>
+    <string name="backup_password_new_title">Store this password</string>
+    <string name="backup_password_new_text">The App shows it only now. Without it nobody can read the Backups, and nobody can reset it. Store it within 15 minutes.</string>
+    <string name="backup_password_copy">Copy</string>
+    <string name="backup_password_label">Backup password</string>
+    <string name="backup_also_store">This belongs in the password manager too:</string>
+    <!-- %1$s is the address of the Core. -->
+    <string name="backup_store_domain">The domain of your Core: %1$s. Your passkeys work only there.</string>
+    <string name="backup_store_provider">If you use an S3 provider: its address, the region, the bucket, the folder, the key ID and the secret key.</string>
+    <string name="backup_password_stored">I have stored it</string>
+    <string name="backup_password_discard">Discard password</string>
+    <string name="backup_targets_text">One target is enough. With two, a copy survives a fire or a theft.</string>
+    <string name="backup_disk">USB disk</string>
+    <string name="backup_provider">S3 provider</string>
+    <string name="backup_disk_missing">The Pi has no folder on a USB disk for it yet. The guide deploy/README.md shows how to set it up.</string>
+    <string name="backup_state_done">Backup in order</string>
+    <string name="backup_state_none">No Backup yet</string>
+    <string name="backup_state_problem">There is a problem</string>
+    <string name="backup_last_success">Last Backup: %1$s</string>
+    <string name="backup_last_trial">Last trial restore: %1$s</string>
+    <string name="backup_never">none yet</string>
+    <string name="backup_trial_never">none yet</string>
+    <!-- %1$s is a date, %2$s one of the texts backup_error_…. -->
+    <string name="backup_failed_at">Failed on %1$s: %2$s</string>
+    <string name="backup_running">The Backup is running or about to start …</string>
+    <string name="backup_finished_done">The last Backup worked</string>
+    <string name="backup_finished_problem">The Backup has a problem</string>
+    <string name="backup_now">Back up now</string>
+    <string name="backup_switch_on">Turn on the Backup</string>
+    <string name="backup_switch_off">Turn off the Backup</string>
+    <string name="backup_change">Change</string>
+    <string name="backup_schedule_title">Schedule</string>
+    <!-- %1$s is a time. -->
+    <string name="backup_every_6_hours">Every 6 hours, counted from %1$s</string>
+    <string name="backup_every_12_hours">Every 12 hours, counted from %1$s</string>
+    <string name="backup_daily">Every day at %1$s</string>
+    <string name="backup_weekly">Every Sunday at %1$s</string>
+    <string name="backup_time_zone">The time is that of the time zone %1$s.</string>
+    <string name="backup_new_time_zone">So far the time was that of the time zone %1$s. If you save, it is that of this device: %2$s.</string>
+    <string name="backup_interval_6_hours">Every 6 hours</string>
+    <string name="backup_interval_12_hours">Every 12 hours</string>
+    <string name="backup_interval_daily">Every day</string>
+    <string name="backup_interval_weekly">Every Sunday</string>
+    <string name="backup_time">Time</string>
+    <string name="backup_keep_title">Keep old Backups</string>
+    <string name="backup_keep_text">One Backup per day, week and month stays this long. Those of the last 7 days always stay.</string>
+    <!-- %1$s is a list such as "7 days, 4 weeks". -->
+    <string name="backup_kept">Kept: %1$s</string>
+    <string name="backup_days">Days</string>
+    <string name="backup_weeks">Weeks</string>
+    <string name="backup_months">Months</string>
+    <string name="backup_range">%1$d to %2$d</string>
+    <string name="backup_provider_missing">A copy outside your home. The provider gets only encrypted data.</string>
+    <string name="backup_provider_enter">Enter access</string>
+    <string name="backup_provider_change">Change access</string>
+    <!-- Address, bucket and folder. -->
+    <string name="backup_outflow">Encrypted data goes to %1$s, bucket “%2$s”, folder “%3$s”.</string>
+    <string name="backup_last_sent">Last Backup sent: %1$s</string>
+    <string name="backup_secret_set">Secret key: set</string>
+    <string name="backup_check">Check connection</string>
+    <string name="backup_check_pending">Checking the connection …</string>
+    <string name="backup_check_passed">The connection works</string>
+    <string name="backup_warning_versions">The bucket does not keep deleted files. Whoever deletes a Backup there deletes it for good. Turn on versioning at the provider, with 30 days.</string>
+    <string name="backup_warning_key">The key may delete Backups for good. An attacker on the Pi could do that too. Create a key without this right at the provider.</string>
+    <string name="backup_endpoint">Address</string>
+    <string name="backup_endpoint_help">For example https://s3.example.com, always with https</string>
+    <string name="backup_region">Region</string>
+    <string name="backup_region_help">As the provider writes it, for example eu-central-1</string>
+    <string name="backup_bucket">Bucket</string>
+    <string name="backup_bucket_help">3 to 63 letters, digits, dots and hyphens</string>
+    <string name="backup_folder">Folder</string>
+    <string name="backup_folder_help">Only for this Backup, without a slash at the start</string>
+    <string name="backup_key_id">Key ID</string>
+    <string name="backup_key_id_help">The public part of the key</string>
+    <string name="backup_secret_key">Secret key</string>
+    <string name="backup_secret_key_help">Nobody can read it later</string>
+    <string name="backup_secret_key_again">One is set. Every change needs it again</string>
+    <string name="backup_error_dump_failed">The Pi could not read the database completely. Is its system disk full?</string>
+    <string name="backup_error_disk_missing">The USB disk or its folder is not there. Is the disk connected?</string>
+    <string name="backup_error_target_failed">The target does not answer, is full or refuses to write. Older Backups stay.</string>
+    <string name="backup_error_provider_not_checked">The connection to the provider does not work, so nothing went there. Check it.</string>
+    <string name="backup_error_wrong_password">The target already has Backups with another password. Choose an empty folder.</string>
+    <string name="backup_error_cleanup_failed">The new Backup is there, but old ones could not be removed. The next run tries again.</string>
+    <string name="backup_error_not_restorable">The newest Backup cannot be restored completely. Back up again. If that does not help, check the disk or the provider.</string>
+    <string name="backup_error_interrupted">The Pi stopped during the run. It repeats the run by itself.</string>
+    <string name="backup_provider_unreachable">The provider does not answer. Check the address and the region.</string>
+    <string name="backup_provider_unknown_bucket">The provider has no bucket with this name.</string>
+    <string name="backup_provider_wrong_key">The provider refuses the key. Enter the key ID and the secret key again.</string>
+    <string name="backup_provider_missing_rights">The key lacks rights. It must list, read, write and delete files in the folder.</string>
+    <plurals name="backup_keep_days">
+        <item quantity="one">%1$d day</item>
+        <item quantity="other">%1$d days</item>
+    </plurals>
+    <plurals name="backup_keep_weeks">
+        <item quantity="one">%1$d week</item>
+        <item quantity="other">%1$d weeks</item>
+    </plurals>
+    <plurals name="backup_keep_months">
+        <item quantity="one">%1$d month</item>
+        <item quantity="other">%1$d months</item>
+    </plurals>
+
     <string name="address_title">Address of the Core</string>
     <string name="address_label">Host, e.g. core.example.org</string>
     <string name="address_save">Save</string>
@@ -158,7 +278,7 @@
     <string name="error_unknown_session">This device is already signed out.</string>
     <string name="error_unknown_operation">The Core does not know this request. Usually the App and the Core have different versions, or the address is wrong.</string>
     <string name="error_setup_completed">This Core is already set up. The Setup works only once.</string>
-    <string name="error_backup_not_ready">The Backup is not ready for this. It needs a confirmed password and a target that works.</string>
+    <string name="error_backup_not_ready">The Backup is not ready for this. Another device may have changed something: it needs a confirmed password and a target that works.</string>
     <string name="error_internal">The Core has an internal error. Please try again later.</string>
     <string name="error_unavailable">The Core is not ready: its database does not answer, or it does not know the fingerprint of this App.</string>
 
@@ -182,6 +302,10 @@
     <string name="failure_session_not_stored_setup">The Core created the first User, but this device could not store the Session. The Setup cannot be repeated; please sign in with the passkey you just created.</string>
     <string name="failure_session_not_stored_sign_in">This device could not store the Session. Please sign in again.</string>
     <string name="failure_session_not_stored_recovery">The new passkey is registered, but this device could not store the Session; please sign in with the new passkey.</string>
+    <string name="failure_backup_changed">Another device has changed the settings meanwhile. The page now shows the new ones. Your change is not saved.</string>
+    <string name="failure_backup_target_missing">The Backup needs at least one target. To stop it, turn off the Backup as a whole.</string>
+    <string name="failure_backup_password_expired">It is unclear whether this password counts: it is older than 15 minutes, another one replaced it, or an answer of the Core was lost. Create a new one, and store that one instead.</string>
+    <string name="failure_unknown_time_zone">The Core does not know the time zone of this device (%1$s). Please choose a city in the date and time settings of the device.</string>
     <string name="failure_session_ended">The Session of this device is no longer valid: signed out, ended on another device, or not used for 90 days. Please sign in again with the passkey.</string>
     <string name="failure_change_rejected">The Core did not accept a change. It stays on this device, and the App sends it again with the next sync.</string>
     <string name="failure_storage_failed">This device could not store the data. Is its storage full?</string>

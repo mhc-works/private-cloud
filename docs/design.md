@@ -15,6 +15,7 @@ How the Android App and the Web App look and behave. ADR 0006 decides the techno
 - **Change the area:** A tap opens the area where the User left it. A tap on the current area goes to its start.
 - **Go up:** Every page below the start of an area shows its path, e.g. "Files › House › Insurance". Each level is a link.
 - **Back** undoes exactly one step, also across areas. It never replaces the path.
+- **Account:** User, devices, sign-out and settings are on the account page, never in the content of Today. A small account icon leads there: in the heading of Today in the Android App, in the header of every page in the Web App.
 - **Links** to other Items open them directly, whatever area they are in.
 
 ## Screen sizes

@@ -51,7 +51,7 @@ data class HomeView(
     val setup: SetupForm = SetupForm(),
     val signIn: SignInForm = SignInForm(),
     val account: AccountView = AccountView(),
-    /** How many Items another address would delete although the Core does not have them; `null` without such a warning. */
+    /** How many Items another address would delete although the Core may lack them; `null` without such a warning. */
     val addressWarning: Int? = null,
 ) {
     val section: HomeSection
@@ -106,22 +106,22 @@ class HomeFlow(
 
     /**
      * Takes over the input if it is a valid address; otherwise only the problem appears. Another address deletes the Items
-     * on this device ([LocalItems.deleteUnlessFrom]). If [waitingCount] of them wait for the Sync, the first call only
+     * on this device ([LocalItems.deleteUnlessFrom]). If there are [itemCount] of them, their Session has ended and the Core may lack them: the first call only
      * warns; the second one follows after the User agreed.
      */
-    fun saveAddress(view: HomeView, waitingCount: Int): HomeView = when (val check = CoreAddress.check(view.addressInput)) {
-        is AddressCheck.Valid -> useAddress(view, check.address, waitingCount)
+    fun saveAddress(view: HomeView, itemCount: Int): HomeView = when (val check = CoreAddress.check(view.addressInput)) {
+        is AddressCheck.Valid -> useAddress(view, check.address, itemCount)
         is AddressCheck.Invalid -> view.copy(addressProblem = check.problem)
     }
 
-    fun useDefaultAddress(view: HomeView, waitingCount: Int): HomeView =
-        if (defaultAddress == null) view else useAddress(view, defaultAddress, waitingCount)
+    fun useDefaultAddress(view: HomeView, itemCount: Int): HomeView =
+        if (defaultAddress == null) view else useAddress(view, defaultAddress, itemCount)
 
-    private fun useAddress(view: HomeView, address: CoreAddress, waitingCount: Int): HomeView {
+    private fun useAddress(view: HomeView, address: CoreAddress, itemCount: Int): HomeView {
         if (!view.canChangeAddress) return view
         val isOtherCore = address != view.address
-        if (isOtherCore && waitingCount > 0 && view.addressWarning == null) {
-            return view.copy(addressInput = address.text, addressProblem = null, addressWarning = waitingCount)
+        if (isOtherCore && itemCount > 0 && view.addressWarning == null) {
+            return view.copy(addressInput = address.text, addressProblem = null, addressWarning = itemCount)
         }
         if (isOtherCore) sessions.clear()
         addresses.write(address)

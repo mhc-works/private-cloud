@@ -66,6 +66,9 @@ private fun ColorScheme.with(
     // Navigation bar, dialogs and menus.
     surfaceContainer = Color(background),
     surfaceContainerHigh = Color(background),
+    // The chosen part of a time.
+    primaryContainer = Color(primary),
+    onPrimaryContainer = Color(onPrimary),
     secondaryContainer = Color(primary),
     onSecondaryContainer = Color(onPrimary),
     error = Color(error),

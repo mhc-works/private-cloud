@@ -143,7 +143,7 @@ private fun choices(app: AppActions, checklist: Checklist, conflict: ChecklistCo
 }
 
 @Composable
-private fun ChoiceRow(text: String, isSelected: Boolean, onSelect: () -> Unit) {
+fun ChoiceRow(text: String, isSelected: Boolean, onSelect: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
