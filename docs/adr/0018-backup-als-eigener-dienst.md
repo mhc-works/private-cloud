@@ -1,10 +1,19 @@
 # The Backup is a service of its own
 
-The Private Cloud backs itself up: every night, encrypted, to a USB disk and to an S3 provider (#27). It covers only the Private Cloud and does not depend on other backups on the same Pi. The Admin sets everything in the Superapp. `.env` names only the folder on the disk, because only the Pi can mount it.
+The Private Cloud backs itself up: every night, encrypted, to a USB disk and to an S3 provider (#27). It covers only the Private Cloud and does not depend on other backups on the same Pi. The Admin sets everything in the Superapp. The disk is chosen from a list, for now in `deploy.sh`.
 
 ## Decision
 
 - **A service of its own.** The Core is reachable from the internet. It must not know the disk, the access to the provider or the password of the Backup. The service has its own container without an open port. The Core leaves settings and requests in the database, and the service looks there every five seconds.
+- **The disk belongs to others too.** Another Backup may use the same disk. These conditions come before every other decision, and the operating system enforces the first three, not only our code:
+  1. Nothing of the Private Cloud formats a disk or has access to the device file of one. systemd mounts it.
+  2. Nothing reads, changes or deletes the files of others. The service sees only the folder `private-cloud`, never the disk.
+  3. Another service can mount and unmount the disk at any time, also during our Backup.
+  4. At least 10 % of the disk stay free.
+  5. No test touches a real disk. The test disks are files that the test creates and checks before it writes.
+- **A disk helper that can only note a choice.** `deploy/disk/disk-helper` runs on the Pi outside of the containers. It lists the USB disks from what the kernel and udev say, and accepts only an ID that it just listed. Its whole result is a symbolic link to the disk. It has no device files, no network, no capability and no way to talk to systemd: a program that may ask systemd for anything can do anything.
+- **Fixed units do the rest.** An automatic mount shows only the folder (`X-mount.subdir`) and ends after 10 minutes without use. `nosymfollow` makes the kernel refuse a link in place of the folder; without it such a link would show the container any directory of the Pi. `systemd-tmpfiles` creates the folder with a fixed configuration, and may neither delete nor rename. Only for that moment is the whole disk mounted, where no container sees it. No unit checks or repairs a file system, and every option belongs to our mount point alone.
+- **ext4 only.** It knows owners, and the kernel can mount it at two places at once without one disturbing the other.
 - **restic as a Building Block.** It encrypts, stores only what changed, removes old Backups by their age and speaks S3. The image pins its version by digest. Without the Private Cloud, restic alone can still read a Backup with the password.
 - **A dump, never the data directory.** The service writes a complete dump with `pg_dump`, reads it once and counts the rows of each table at the same moment. A copy of the files of a running Postgres can be damaged without a sign.
 - **Its own role in Postgres.** `core_backup` reads everything, because a Backup is everything. It writes only the state and the results of the Backup.
@@ -21,12 +30,17 @@ The Private Cloud backs itself up: every night, encrypted, to a USB disk and to 
 - **Backup in the process of the Core:** Rejected. The password and the key would be in the process that answers the internet, and its image would need a shell and the tools of Postgres.
 - **pgBackRest or WAL archiving:** Loses minutes instead of a day, but needs access to the data directory and more memory. One day is enough here.
 - **Scripts and cron on the Pi:** Rejected. The Admin could neither set them in the Superapp nor see their result there.
+- **More rights for the container of the Backup**, so that it mounts the disk itself: Rejected. It could then format it.
+- **Mounting by the Core:** Rejected. It is reachable from the internet.
+- **A line in `/etc/fstab`:** Rejected. The Admin had to find the UUID, the container saw the whole disk, and a program that changes this file can stop the Pi from starting.
 - **Object Lock at the provider:** Rejected for now. restic could then not remove old Backups in time, and not every provider offers it.
 
 ## Consequences
 
 - Whoever controls the service on the Pi can read the database and the Backups, and can prepare a Backup that runs commands in the database container when the Admin restores it. The protection against deletion at the provider still holds.
 - Whoever controls the Core can switch the Backup off, choose another provider, shorten the periods after the first seven days, and falsify the results it shows. Another provider gets only encrypted data.
+- Whoever controls the disk helper can point the link to another disk. The fixed options still allow only an ext4 file system, and show only a folder `private-cloud` in it. An empty folder of that name could appear there.
+- The disk needs util-linux 2.39 or newer. An older `mount` ignores `X-mount.subdir` and would show the whole disk, so `deploy.sh` refuses it.
 - In the Android App the device checks who is there, not the Core. For the Core the Session of the Admin is enough to change the Backup. The lock protects against an unlocked phone in other hands, not against somebody who has the token of the Session. Before the first Backup, such a person could set a password and a provider of their own, and read what the service sends there. After it the password is fixed. If a client sends a confirmation with the passkey, the Core still checks it.
 - A device without a screen lock cannot open the page.
 - If the password is lost, nobody can read the Backups.

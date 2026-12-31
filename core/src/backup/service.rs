@@ -36,7 +36,7 @@ const IS_TRIAL_DUE: &str = "SELECT coalesce(last_trial_at, '-infinity') <= now()
 
 pub struct Service {
     pub database: PostgresServer,
-    /// `None` if the Pi has no folder on a USB disk.
+    /// `None` without a place for a USB disk.
     pub disk: Option<DiskFolder>,
 }
 
@@ -66,6 +66,7 @@ impl Service {
         self.begin(pool).await?;
         tracing::info!("the Backup service is running");
         loop {
+            self.report_disk(pool).await?;
             self.check_provider(pool).await?;
             // Also shows that the connection with the lock still exists.
             let is_due: bool = sqlx::query_scalar(IS_RUN_DUE).fetch_one(&mut *lock).await?;
@@ -76,15 +77,23 @@ impl Service {
         }
     }
 
-    /// Reports the disk and repeats a run that broke off, but only once: a run that always breaks off must not go on all day.
+    /// The Admin can choose the disk while the service runs.
+    async fn report_disk(&self, pool: &PgPool) -> Result<(), DatabaseError> {
+        let is_set_up = self.disk.as_ref().is_some_and(DiskFolder::is_set_up);
+        sqlx::query(
+            "UPDATE core.backup_state SET disk_configured = $1 WHERE disk_configured <> $1",
+        )
+        .bind(is_set_up)
+        .execute(pool)
+        .await?;
+        Ok(())
+    }
+
+    /// Repeats a run that broke off, but only once: a run that always breaks off must not go on all day.
     async fn begin(&self, pool: &PgPool) -> Result<(), DatabaseError> {
         for directory in [dump::DIRECTORY, trial::DIRECTORY] {
             let _ = dump::remove_directory(Path::new(directory));
         }
-        sqlx::query("UPDATE core.backup_state SET disk_configured = $1")
-            .bind(self.disk.is_some())
-            .execute(pool)
-            .await?;
         sqlx::query(
             "WITH interrupted AS (
                UPDATE core.backup_state

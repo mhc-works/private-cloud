@@ -1,0 +1,34 @@
+# Creates the empty folder of the Private Cloud on the chosen disk. Only here is the whole disk mounted, for a moment and
+# outside of every container. The only program is systemd-tmpfiles with a fixed file: it leaves an existing folder as it
+# is, and the kernel refuses it everything that removes or shortens a file.
+[Unit]
+Description=Folder for the Backup of the Private Cloud on the chosen disk
+StartLimitIntervalSec=0
+Requires=run-private_cloud-whole_disk.mount
+# After a change of the disk the old one must go first. If a Backup still uses it, this service fails.
+Conflicts=mnt-private_cloud-backup.mount
+After=run-private_cloud-whole_disk.mount mnt-private_cloud-backup.mount
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/systemd-tmpfiles --create /usr/local/lib/private-cloud/disk-folder.conf
+# systemd-tmpfiles only warns if something else has the name of the folder. A link fails here too (nosymfollow).
+ExecStart=/usr/bin/test -d /run/private_cloud/whole_disk/private-cloud
+
+PrivateDevices=yes
+DevicePolicy=closed
+CapabilityBoundingSet=CAP_CHOWN CAP_DAC_OVERRIDE CAP_FOWNER
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/run/private_cloud/whole_disk
+ProtectHome=yes
+PrivateTmp=yes
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+RestrictNamespaces=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~unlink unlinkat rmdir rename renameat renameat2 truncate ftruncate
+SystemCallErrorNumber=EPERM

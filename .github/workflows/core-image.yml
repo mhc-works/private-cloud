@@ -64,6 +64,8 @@ jobs:
           load: true
           tags: core-smoke-backup:test
       - run: deploy/smoke-test.sh core-smoke:test core-smoke-backup:test
+      # Its disks are files. It installs systemd units on the runner, which is thrown away afterwards.
+      - run: sudo --preserve-env=CI deploy/disk-test.sh core-smoke:test core-smoke-backup:test
       # The runner has Node 24, the version of core/Dockerfile, in its tool cache.
       - run: ls -d "$RUNNER_TOOL_CACHE"/node/24.*/x64/bin | sort -V | tail -1 >> "$GITHUB_PATH"
       - run: npm ci --no-audit --no-fund && npx playwright install --with-deps chromium
