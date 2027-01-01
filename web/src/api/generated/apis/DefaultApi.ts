@@ -19,6 +19,7 @@ import type {
   Backup,
   BeginRecoveryRequest,
   BeginSetupRequest,
+  ChangeBackupHealthchecksRequest,
   ChangeBackupProviderRequest,
   ChangeBackupSettingsRequest,
   Changes,
@@ -45,6 +46,10 @@ export interface BeginRecoveryOperationRequest {
 
 export interface BeginSetupOperationRequest {
     beginSetupRequest: BeginSetupRequest;
+}
+
+export interface ChangeBackupHealthchecksOperationRequest {
+    changeBackupHealthchecksRequest: ChangeBackupHealthchecksRequest;
 }
 
 export interface ChangeBackupProviderOperationRequest {
@@ -256,6 +261,51 @@ export class DefaultApi extends runtime.BaseAPI {
     async beginSignIn(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<PasskeySignIn> {
         const response = await this.beginSignInRaw(initOverrides);
         return await response.value();
+    }
+
+    /**
+     * With an address the service reports there that a run starts, and then that it succeeded or failed. It sends nothing else.
+     * Set or remove the address at Healthchecks
+     */
+    async changeBackupHealthchecksRaw(requestParameters: ChangeBackupHealthchecksOperationRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<void>> {
+        if (requestParameters['changeBackupHealthchecksRequest'] == null) {
+            throw new runtime.RequiredError(
+                'changeBackupHealthchecksRequest',
+                'Required parameter "changeBackupHealthchecksRequest" was null or undefined when calling changeBackupHealthchecks().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("session", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+        const response = await this.request({
+            path: `/backup/healthchecks`,
+            method: 'PUT',
+            headers: headerParameters,
+            query: queryParameters,
+            body: requestParameters['changeBackupHealthchecksRequest'],
+        }, initOverrides);
+
+        return new runtime.VoidApiResponse(response);
+    }
+
+    /**
+     * With an address the service reports there that a run starts, and then that it succeeded or failed. It sends nothing else.
+     * Set or remove the address at Healthchecks
+     */
+    async changeBackupHealthchecks(requestParameters: ChangeBackupHealthchecksOperationRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<void> {
+        await this.changeBackupHealthchecksRaw(requestParameters, initOverrides);
     }
 
     /**

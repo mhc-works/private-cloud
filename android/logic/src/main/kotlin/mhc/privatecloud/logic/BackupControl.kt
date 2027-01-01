@@ -18,6 +18,7 @@ import mhc.privatecloud.api.models.BackupInterval
 import mhc.privatecloud.api.models.BackupPasswordState
 import mhc.privatecloud.api.models.BackupSettings
 import mhc.privatecloud.api.models.BackupTargetStatus
+import mhc.privatecloud.api.models.ChangeBackupHealthchecksRequest
 import mhc.privatecloud.api.models.ChangeBackupProviderRequest
 import mhc.privatecloud.api.models.ChangeBackupSettingsRequest
 import mhc.privatecloud.api.models.ChooseBackupDiskRequest
@@ -94,6 +95,8 @@ private val Backup.canChangeByItself
 class BackupControl(
     private val core: CoreConnection,
     private val sessions: SessionStore,
+    /** For the messages about the Backup ([BackupAlerts.remember]). */
+    private val onLoaded: suspend (Backup) -> Unit = {},
     /** The Backup starts at a time of the Admin, not of the Pi. */
     private val timeZone: () -> ZoneId = ZoneId::systemDefault,
 ) {
@@ -123,6 +126,7 @@ class BackupControl(
 
     private suspend fun reload() {
         val result = request { it.getBackup() }
+        if (result is AccountResult.Ok) onLoaded(result.value)
         mutableView.update {
             when (result) {
                 is AccountResult.Ok -> it.copy(backup = result.value, loadFailure = null)
@@ -220,6 +224,13 @@ class BackupControl(
     }
 
     suspend fun reloadDisks(): Boolean = act { request { it.reloadBackupDisks() } }
+
+    // --- Healthchecks ---
+
+    /** `null` removes the address. The Core never returns it. */
+    suspend fun changeHealthchecks(address: String?): Boolean = act {
+        request { it.changeBackupHealthchecks(ChangeBackupHealthchecksRequest(url = address?.trim())) }
+    }
 
     // --- Provider and runs ---
 

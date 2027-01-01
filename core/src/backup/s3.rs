@@ -11,8 +11,7 @@ use crate::secret;
 
 const CONNECT_TIMEOUT_SECONDS: u32 = 10;
 const REQUEST_TIMEOUT_SECONDS: u32 = 30;
-/// Only if curl does not keep its own timeout.
-const PROGRAM_TIMEOUT: Duration = Duration::from_secs(REQUEST_TIMEOUT_SECONDS as u64 + 5);
+const PROGRAM_TIMEOUT: Duration = program::timeout_beyond(REQUEST_TIMEOUT_SECONDS);
 const VERSION_HEADER: &str = "x-amz-version-id";
 /// The version of a file in a bucket that has stopped to keep versions.
 const NO_VERSION: &str = "null";

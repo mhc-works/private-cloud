@@ -1,5 +1,11 @@
 package mhc.privatecloud
 
+import android.Manifest
+import android.content.Context
+import android.content.Intent
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -34,6 +40,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -43,6 +50,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.CoroutineScope
@@ -66,7 +74,13 @@ import mhc.privatecloud.logic.suggestsProvider
 import java.time.OffsetDateTime
 
 /** What the sections of the page need to change the Backup. */
-class BackupActions(private val control: BackupControl, private val scope: CoroutineScope, val canChange: Boolean) {
+class BackupActions(
+    private val control: BackupControl,
+    private val scope: CoroutineScope,
+    val canChange: Boolean,
+    /** Asks for the permission to show messages, if the App does not have it. */
+    val askForMessages: () -> Unit,
+) {
     /** [onDone] runs only if the action worked. */
     fun run(onDone: () -> Unit = {}, action: suspend BackupControl.() -> Boolean) {
         scope.launch { if (control.action()) onDone() }
@@ -86,6 +100,8 @@ fun BackupScreen(app: AppActions, address: CoreAddress, hasNetwork: Boolean, isO
     val view by control.view.collectAsState()
     val scope = rememberCoroutineScope()
     val lifecycle = LocalLifecycleOwner.current.lifecycle
+    // Here, because the steps of the setup are gone as soon as the Backup is on.
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
 
     // Also when the network is back.
     LaunchedEffect(control, hasNetwork) { lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { control.watch() } }
@@ -93,7 +109,8 @@ fun BackupScreen(app: AppActions, address: CoreAddress, hasNetwork: Boolean, isO
     LaunchedEffect(view.isSessionEnded) { if (view.isSessionEnded) app.sync.request() }
 
     val canChange = hasNetwork && view.loadFailure == null && !view.isBusy
-    BackupContent(view, hasNetwork, address, BackupActions(control, scope, canChange))
+    val actions = BackupActions(control, scope, canChange) { permission.launch(Manifest.permission.POST_NOTIFICATIONS) }
+    BackupContent(view, hasNetwork, address, actions)
     if (isOpen) view.failure?.let { FailureDialog(it, onDismiss = control::forgetFailure) }
 }
 
@@ -159,7 +176,7 @@ private fun SetupSteps(backup: Backup, actions: BackupActions) {
         if (hasPassword) {
             ScheduleContent(backup.settings, actions)
             Button(onClick = {
-                actions.run { switchOn(usesDisk, usesProvider) }
+                actions.run(onDone = actions.askForMessages) { switchOn(usesDisk, usesProvider) }
             }, enabled = actions.canChange && (usesDisk || usesProvider)) {
                 Text(stringResource(R.string.backup_switch_on))
             }
@@ -173,6 +190,7 @@ private fun step(number: Int, title: Int) = stringResource(R.string.backup_step,
 @Composable
 private fun BackupSections(backup: Backup, actions: BackupActions) {
     val settings = backup.settings
+    MessagesWarning()
     RunSection(backup, actions)
     Section(stringResource(R.string.backup_targets_title)) {
         DiskTarget(backup, settings.diskEnabled, actions) {
@@ -184,8 +202,34 @@ private fun BackupSections(backup: Backup, actions: BackupActions) {
     }
     Section(stringResource(R.string.backup_schedule_title)) { ScheduleContent(settings, actions) }
     Section(stringResource(R.string.backup_password_title)) { PasswordContent(backup.password, actions) }
+    // An older Core knows nothing about Healthchecks.
+    backup.healthchecksSet?.let { isSet ->
+        Section(stringResource(R.string.backup_healthchecks)) { HealthchecksContent(isSet, actions) }
+    }
     TextButton(onClick = { actions.run { switchOff() } }, enabled = actions.canChange) { Text(stringResource(R.string.backup_switch_off)) }
 }
+
+/** Says if Android does not let the messages about the Backup show, and leads to its settings. */
+@Composable
+private fun MessagesWarning() {
+    val context = LocalContext.current
+    var areAllowed by remember { mutableStateOf(true) }
+    // The User comes back from the settings or from the question of Android.
+    LifecycleResumeEffect(context) {
+        areAllowed = (context.applicationContext as PrivateCloudApplication).notifications.areAllowed
+        onPauseOrDispose {}
+    }
+    if (areAllowed) return
+    Column {
+        Warning(stringResource(R.string.backup_messages_off))
+        TextButton(onClick = { context.startActivity(notificationSettings(context)) }) {
+            Text(stringResource(R.string.backup_messages_allow))
+        }
+    }
+}
+
+private fun notificationSettings(context: Context) =
+    Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
 
 @Composable
 private fun Section(title: String, content: @Composable ColumnScope.() -> Unit) {

@@ -61,6 +61,15 @@ pub struct ChangeBackupProviderRequest {
     secret_access_key: String,
 }
 
+#[derive(Deserialize, ToSchema)]
+pub struct ChangeBackupHealthchecksRequest {
+    /// Without it the Core checks only the Admin.
+    confirmation: Option<PasskeyConfirmation>,
+    /// `https://` with a host and, if needed, a port and a path, up to 500 characters. No user, query or fragment.
+    /// `null` removes the address. No operation ever returns it.
+    url: Option<String>,
+}
+
 /// Settings and state of the Backup
 ///
 /// Never contains a secret.
@@ -253,6 +262,31 @@ pub async fn check_backup_provider(
 ) -> Result<StatusCode, ErrorCode> {
     let transaction = backup::begin_as_admin(&state.database, session).await?;
     backup::check_provider(transaction).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Set or remove the address at Healthchecks
+///
+/// With an address the service reports there that a run starts, and then that it succeeded or failed. It sends nothing else.
+#[utoipa::path(
+    put,
+    path = "/backup/healthchecks",
+    request_body = ChangeBackupHealthchecksRequest,
+    responses(
+        (status = 204, description = "The address is set or removed"),
+        (status = 400, description = "`invalid_input`, also without `https`, or `unknown_ceremony`", body = ErrorResponse),
+        (status = 401, description = "`not_signed_in`", body = ErrorResponse),
+        (status = 403, description = "`admin_only` or `confirmation_rejected`", body = ErrorResponse),
+        (status = 503, description = "`unavailable`: no database or no certificate of the Android App", body = ErrorResponse),
+    )
+)]
+pub async fn change_backup_healthchecks(
+    State(state): State<AppState>,
+    session: VerifiedSession,
+    JsonBody(request): JsonBody<ChangeBackupHealthchecksRequest>,
+) -> Result<StatusCode, ErrorCode> {
+    let transaction = begin_change(&state, session, request.confirmation.as_ref()).await?;
+    backup::change_healthchecks(transaction, request.url.as_deref()).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

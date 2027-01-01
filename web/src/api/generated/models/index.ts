@@ -69,6 +69,12 @@ export interface Backup {
      */
     disk_configured: boolean;
     /**
+     * Whether an address at Healthchecks is set. The address itself is never returned. Missing in an older Core.
+     * @type {boolean}
+     * @memberof Backup
+     */
+    healthchecks_set?: boolean | null;
+    /**
      * A run is going on or about to start.
      * @type {boolean}
      * @memberof Backup
@@ -417,6 +423,26 @@ export interface BeginSetupRequest {
      * @memberof BeginSetupRequest
      */
     name: string;
+}
+/**
+ * 
+ * @export
+ * @interface ChangeBackupHealthchecksRequest
+ */
+export interface ChangeBackupHealthchecksRequest {
+    /**
+     * Without it the Core checks only the Admin.
+     * @type {PasskeyConfirmation}
+     * @memberof ChangeBackupHealthchecksRequest
+     */
+    confirmation?: PasskeyConfirmation | null;
+    /**
+     * `https://` with a host and, if needed, a port and a path, up to 500 characters. No user, query or fragment.
+     * `null` removes the address. No operation ever returns it.
+     * @type {string}
+     * @memberof ChangeBackupHealthchecksRequest
+     */
+    url?: string | null;
 }
 /**
  * 

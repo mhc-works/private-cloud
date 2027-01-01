@@ -52,6 +52,7 @@ import mhc.privatecloud.logic.KEEP_WEEKS
 import mhc.privatecloud.logic.NewPassword
 import mhc.privatecloud.logic.ProviderField
 import mhc.privatecloud.logic.ProviderForm
+import mhc.privatecloud.logic.isHealthchecksAddress
 import mhc.privatecloud.logic.toNumberIn
 import java.time.LocalTime
 import java.time.ZoneId
@@ -193,6 +194,55 @@ private fun NumberField(@StringRes label: Int, text: String, range: IntRange, on
         supportingText = { Text(stringResource(R.string.backup_range, range.first, range.last)) },
         label = { Text(stringResource(label)) },
     )
+}
+
+// --- Healthchecks ---
+
+/** The address is a secret: the Core never returns it, and it is never in a saved state. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun HealthchecksContent(isSet: Boolean, actions: BackupActions) {
+    var isEditing by rememberSaveable { mutableStateOf(false) }
+    var address by remember { mutableStateOf("") }
+    var showsProblem by remember { mutableStateOf(false) }
+    val close = {
+        isEditing = false
+        address = ""
+        showsProblem = false
+    }
+    Text(stringResource(R.string.backup_healthchecks_text), style = MaterialTheme.typography.bodyMedium)
+    if (isEditing) {
+        OutlinedTextField(
+            value = address,
+            onValueChange = { address = it },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            isError = showsProblem && !address.isHealthchecksAddress(),
+            visualTransformation = PasswordVisualTransformation(),
+            keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Password),
+            supportingText = { Text(stringResource(R.string.backup_healthchecks_help)) },
+            label = { Text(stringResource(R.string.backup_healthchecks_address)) },
+        )
+        SaveButtons(canSave = actions.canChange, close) {
+            showsProblem = true
+            if (address.isHealthchecksAddress()) actions.run(onDone = close) { changeHealthchecks(address) }
+        }
+        return
+    }
+    Text(
+        stringResource(if (isSet) R.string.backup_healthchecks_set else R.string.backup_healthchecks_off),
+        style = MaterialTheme.typography.bodyLarge,
+    )
+    FlowRow {
+        TextButton(onClick = { isEditing = true }, enabled = actions.canChange) {
+            Text(stringResource(if (isSet) R.string.backup_healthchecks_replace else R.string.backup_healthchecks_enter))
+        }
+        if (isSet) {
+            TextButton(onClick = { actions.run { changeHealthchecks(null) } }, enabled = actions.canChange) {
+                Text(stringResource(R.string.backup_healthchecks_remove))
+            }
+        }
+    }
 }
 
 // --- Provider ---

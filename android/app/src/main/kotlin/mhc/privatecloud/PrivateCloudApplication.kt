@@ -7,9 +7,12 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import mhc.privatecloud.logic.AlertSessionStore
+import mhc.privatecloud.logic.BackupAlerts
 import mhc.privatecloud.logic.Checklists
 import mhc.privatecloud.logic.ItemDatabase
 import mhc.privatecloud.logic.LocalItems
+import mhc.privatecloud.logic.SessionStore
 import mhc.privatecloud.logic.Sync
 
 /** Holds what exists once per process: the local database and the Sync go on when Android creates the Activity again. */
@@ -17,7 +20,10 @@ class PrivateCloudApplication : Application() {
     /** For work that a rotation or leaving a page must not interrupt. */
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     val addresses by lazy { DeviceAddressStore(this) }
-    val sessions by lazy { DeviceSessionStore(this) }
+    private val alertStore by lazy { DeviceAlertStore(this) }
+    val sessions: SessionStore by lazy { AlertSessionStore(DeviceSessionStore(this), alertStore, notifications) }
+    val notifications by lazy { BackupNotifications(this) }
+    val alerts by lazy { BackupAlerts(sessions, alertStore, notifications) }
     val items by lazy {
         // Never with a destructive migration: the database holds changes that the Core does not have yet.
         LocalItems(
@@ -32,6 +38,8 @@ class PrivateCloudApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        notifications.createChannel() // so that the settings of Android show it before the first message
+        BackupCheckJob.schedule(this)
         scope.launch(Dispatchers.Default) { sync.runRequests() }
     }
 }

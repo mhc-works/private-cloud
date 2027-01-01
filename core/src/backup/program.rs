@@ -9,6 +9,13 @@ use tokio::process::Command;
 /// Longer than the first upload of a large Backup, but a program that hangs does not stop the Backup for ever.
 pub const LONG_TIMEOUT: Duration = Duration::from_secs(12 * 60 * 60);
 
+const MARGIN_SECONDS: u32 = 5;
+
+/// For a program with a timeout of its own, in case it does not keep it.
+pub const fn timeout_beyond(own_timeout_seconds: u32) -> Duration {
+    Duration::from_secs((own_timeout_seconds + MARGIN_SECONDS) as u64)
+}
+
 pub struct Output {
     /// `None` if a signal or the timeout ended the program, or if it could not start.
     pub exit_code: Option<i32>,

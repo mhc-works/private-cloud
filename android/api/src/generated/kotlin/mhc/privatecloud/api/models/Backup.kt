@@ -38,6 +38,7 @@ import kotlinx.serialization.Contextual
  * @param s3 
  * @param settings 
  * @param diskChoice Missing in an older Core, where `deploy.sh` alone chooses the disk.
+ * @param healthchecksSet Whether an address at Healthchecks is set. The address itself is never returned. Missing in an older Core.
  */
 @Serializable
 
@@ -73,7 +74,11 @@ data class Backup (
 
     /* Missing in an older Core, where `deploy.sh` alone chooses the disk. */
     @SerialName(value = "disk_choice")
-    val diskChoice: BackupDiskChoice? = null
+    val diskChoice: BackupDiskChoice? = null,
+
+    /* Whether an address at Healthchecks is set. The address itself is never returned. Missing in an older Core. */
+    @SerialName(value = "healthchecks_set")
+    val healthchecksSet: kotlin.Boolean? = null
 
 ) {
 

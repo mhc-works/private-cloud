@@ -10,6 +10,7 @@ use sqlx::types::Json;
 use sqlx::{AssertSqlSafe, PgPool};
 
 use super::dump::PostgresServer;
+use super::healthchecks::{self, Signal};
 use super::repository::{DiskFolder, Repository};
 use super::s3::S3Access;
 use super::{BackupDiskError, BackupError, BackupSettings, SELECT_SETTINGS, disk, dump, trial};
@@ -34,6 +35,11 @@ const IS_TRIAL_DUE: &str = "SELECT coalesce(last_trial_at, '-infinity') <= now()
     WHEN target = 'disk' OR trial_error IS NOT NULL THEN interval '6 days 12 hours'
     ELSE interval '29 days 12 hours' END
   FROM core.backup_targets WHERE target = $1";
+
+/// An enabled target failed, or a trial restore of this run.
+const HAS_RUN_FAILED: &str = "SELECT EXISTS (SELECT FROM core.backup_targets, core.backup_state
+  WHERE CASE target WHEN 'disk' THEN $1 ELSE $2 END
+    AND (error IS NOT NULL OR (trial_error IS NOT NULL AND last_trial_at >= run_started_at)))";
 
 pub struct Service {
     pub database: PostgresServer,
@@ -168,7 +174,7 @@ impl Service {
             let _ = dump::remove_directory(Path::new(directory));
         }
         disk::forget_requests();
-        sqlx::query(
+        let was_interrupted: bool = sqlx::query_scalar(
             "WITH interrupted AS (
                UPDATE core.backup_state
                   SET run_finished_at = now(),
@@ -177,15 +183,20 @@ impl Service {
                         ELSE now() END
                 WHERE run_started_at > coalesce(run_finished_at, '-infinity')
                RETURNING run_started_at
+             ), failed AS (
+               UPDATE core.backup_targets SET error = $1, last_run_at = run_started_at
+                 FROM interrupted, core.backup_settings
+                WHERE CASE target WHEN 'disk' THEN disk_enabled ELSE s3_enabled END
+                  AND coalesce(last_run_at, '-infinity') < run_started_at
              )
-             UPDATE core.backup_targets SET error = $1, last_run_at = run_started_at
-               FROM interrupted, core.backup_settings
-              WHERE CASE target WHEN 'disk' THEN disk_enabled ELSE s3_enabled END
-                AND coalesce(last_run_at, '-infinity') < run_started_at",
+             SELECT EXISTS (SELECT FROM interrupted)",
         )
         .bind(BackupError::Interrupted)
-        .execute(pool)
+        .fetch_one(pool)
         .await?;
+        if was_interrupted {
+            healthchecks::ping(healthchecks::address(pool).await?, Signal::Failure).await;
+        }
         Ok(())
     }
 
@@ -240,6 +251,9 @@ impl Service {
             .execute(pool)
             .await?;
         tracing::info!("a Backup starts");
+        let healthchecks = healthchecks::address(pool).await?;
+        // Beside the run, so that a Healthchecks that hangs does not delay the Backup.
+        let started = tokio::spawn(healthchecks::ping(healthchecks.clone(), Signal::Start));
         let settings: BackupSettings = sqlx::query_as(SELECT_SETTINGS).fetch_one(pool).await?;
         let dumped = dump::write(pool, &self.database).await;
         let disk = match &self.disk {
@@ -306,6 +320,19 @@ impl Service {
             .execute(pool)
             .await?;
         tracing::info!("the Backup ended");
+        let has_failed: bool = sqlx::query_scalar(HAS_RUN_FAILED)
+            .bind(settings.disk_enabled)
+            .bind(settings.s3_enabled)
+            .fetch_one(pool)
+            .await?;
+        // The end never overtakes the start. The result is stored already.
+        let _ = started.await;
+        let signal = if has_failed {
+            Signal::Failure
+        } else {
+            Signal::Success
+        };
+        healthchecks::ping(healthchecks, signal).await;
         Ok(())
     }
 }

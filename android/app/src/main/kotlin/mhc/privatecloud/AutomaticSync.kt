@@ -55,6 +55,12 @@ class NetworkWatch(private val onReturn: () -> Unit, private val onNoNetwork: ()
     }
 }
 
+/** Unlike NETWORK_TYPE_ANY, this also takes a home network without internet. */
+fun anyNetwork(): NetworkRequest = NetworkRequest.Builder()
+    .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+    .removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+    .build()
+
 /**
  * For the closed App: Android starts it when there is a network, and it sends the changes that still wait.
  * shortcut: a restart of the device forgets it until the App opens; `setPersisted` with its permission if that matters.
@@ -85,13 +91,8 @@ class WaitingChangesJob : JobService() {
         private val RETRY_DELAY = 15.minutes
 
         fun schedule(context: Context, delay: Duration = Duration.ZERO) {
-            // Unlike NETWORK_TYPE_ANY, this also takes a home network without internet.
-            val anyNetwork = NetworkRequest.Builder()
-                .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-                .removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
-                .build()
             val job = JobInfo.Builder(JOB_ID, ComponentName(context, WaitingChangesJob::class.java))
-                .setRequiredNetwork(anyNetwork)
+                .setRequiredNetwork(anyNetwork())
                 .setMinimumLatency(delay.inWholeMilliseconds)
                 .build()
             context.getSystemService(JobScheduler::class.java).schedule(job)

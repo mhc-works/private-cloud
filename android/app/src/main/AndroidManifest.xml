@@ -6,6 +6,10 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- To ask for biometrics or the screen lock before a page with critical settings. Android grants it without asking. -->
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <!-- For the messages to the Admin about the Backup. The App asks when the Backup is turned on. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- So that the check of the Backup goes on after a restart of the device. Android grants it without asking. -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <!-- Only https to the Core (ADR 0014): no cleartext traffic. No backup and no transfer to a new device: content
          goes only to the Core. -->
@@ -35,6 +39,10 @@
         </activity>
         <service
             android:name=".WaitingChangesJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+        <service
+            android:name=".BackupCheckJob"
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
     </application>

@@ -444,6 +444,36 @@ class BackupTest {
         assertEquals(1, requests.count { it.line == PUT_SETTINGS })
     }
 
+    @Test
+    fun `the address at Healthchecks is set and removed`() = runBlocking {
+        val control = loadedControl()
+
+        assertTrue(control.changeHealthchecks(" https://hc.example.org/ping/abc "))
+        assertEquals("\"https://hc.example.org/ping/abc\"", sent(PUT_HEALTHCHECKS)?.get("url").toString())
+
+        assertTrue(control.changeHealthchecks(null))
+        assertEquals("null", sent(PUT_HEALTHCHECKS)?.get("url").toString())
+    }
+
+    @Test
+    fun `an address at Healthchecks is a plain https address`() {
+        assertTrue("https://hc.example.org/ping/abc_1-2".isHealthchecksAddress())
+        assertTrue(" https://hc.example.org:8443 ".isHealthchecksAddress())
+        for (address in listOf(
+            "",
+            "http://hc.example.org",
+            "hc.example.org/ping",
+            "https://user@hc.example.org",
+            "https://hc.example.org/ping?a=1",
+            "https://hc.example.org/ping#a",
+            "https://hc.example.org/pi ng",
+            "https://hc.example.org/ping\nx",
+            "https://hc.example.org/" + "a".repeat(500),
+        )) {
+            assertFalse(address.isHealthchecksAddress(), address)
+        }
+    }
+
     private val completeForm = listOf(
         ProviderField.ENDPOINT to " s3.example.com/ ",
         ProviderField.REGION to "eu-central-1",
@@ -456,6 +486,7 @@ class BackupTest {
         const val GET = "GET /backup"
         const val PUT_SETTINGS = "PUT /backup/settings"
         const val PUT_PROVIDER = "PUT /backup/provider"
+        const val PUT_HEALTHCHECKS = "PUT /backup/healthchecks"
         const val PUT_DISK = "PUT /backup/disk"
         const val RELOAD_DISKS = "POST /backup/disks/reload"
         const val CREATE = "POST /backup/password"

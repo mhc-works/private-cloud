@@ -327,6 +327,12 @@ At Backblaze B2:
 
 "Check connection" writes, reads and deletes a small file. It warns if the bucket keeps no versions or if the key can delete them for good. It cannot see whether the rule for 30 days is set. At a provider that is not Backblaze, the rule is a lifecycle rule for noncurrent versions with 30 days.
 
+### Messages and Healthchecks
+
+The Android App of the Admin looks at the Backup every 6 hours, also in the background and after a restart of the device. It shows a message if a Backup or a trial restore failed, or if the newest Backup is older than two intervals and at least two days. If it cannot reach the Core, it decides from what it saw last, so a Pi that is off is noticed too. Android must allow the messages: the App asks when you turn the Backup on, and the page "Backup" says if they are not allowed. After an update of the App, open it once.
+
+Healthchecks, hosted or your own, is a second way that does not depend on the phone. It is off until you enter an address on the page "Backup": the address of a check, such as `https://hc.example.org/ping/<uuid>`. The Pi then calls `<address>/start` before each run, and `<address>` after a success or `<address>/fail` after a failure. It sends no text. A run counts as failed if a target that is on failed, or a trial restore of this run. Set the period of the check to the interval of the Backup. The Core can set or remove the address but never read it. If Healthchecks does not answer, the Backup goes on as usual.
+
 ### Restore
 
 The command needs the clone of this repository, the access to the Backup and its password. Everything it asks for goes through the keyboard. Never put a password into the command.
@@ -409,6 +415,7 @@ nginx writes `/opt/private-cloud/data/nginx-log/access.log` without the query, a
 | `provider_unknown_bucket` | Check of the provider: no such bucket | Correct the name of the bucket |
 | `provider_wrong_key` | Check of the provider: it does not know the key, or the secret key is wrong | Enter both parts of the key again |
 | `provider_missing_rights` | Check of the provider: the key may not write, read, list or delete in the folder | Give it [the rights](#s3-provider) |
+| `healthchecks_unreachable` | Backup: Healthchecks did not take a signal within 10 seconds, or answered without success, such as with a redirect. The Backup itself is not affected | Check the address at Healthchecks and enter it again on the page "Backup" |
 | `restore_input` | `restore`: an answer is missing or not one of the choices | Run it again |
 | `no_backup` | `restore`: the target holds no Backup | Check the folder or the bucket |
 | `users_exist` | `restore`: the Core has Users, and nobody typed `REPLACE` | Run it again if you want to replace them |

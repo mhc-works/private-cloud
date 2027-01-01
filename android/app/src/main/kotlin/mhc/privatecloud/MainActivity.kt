@@ -1,5 +1,6 @@
 package mhc.privatecloud
 
+import android.content.Intent
 import android.net.ConnectivityManager
 import android.os.Build
 import android.os.Bundle
@@ -10,6 +11,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import mhc.privatecloud.logic.Account
@@ -31,8 +33,13 @@ class MainActivity : ComponentActivity() {
         onNoNetwork = { sync.networkChanged(isAvailable = false) },
     )
 
+    /** A tap on a message about the Backup; it waits for the sign-in if there is no Session. */
+    private val isBackupRequested = MutableStateFlow(false)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Not after Android created the Activity again: the User can be elsewhere by now.
+        if (savedInstanceState == null) handle(intent)
         val application = application as PrivateCloudApplication
         val sessions = application.sessions
         val items = application.items
@@ -49,7 +56,8 @@ class MainActivity : ComponentActivity() {
             scope = application.scope,
             passkeyAccess = { address -> PasskeyAccess(CoreConnection(address), passkeys, sessions, deviceName) },
             account = { address -> Account(CoreConnection(address), sessions, items) },
-            backup = { address -> BackupControl(CoreConnection(address), sessions) },
+            backup = { address -> BackupControl(CoreConnection(address), sessions, application.alerts::remember) },
+            isBackupRequested = isBackupRequested,
         )
         lifecycleScope.launch {
             // Also the Core can be back while the network stays the same, for example after a restart.
@@ -67,6 +75,15 @@ class MainActivity : ComponentActivity() {
                 App(actions)
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handle(intent)
+    }
+
+    private fun handle(intent: Intent) {
+        if (intent.getBooleanExtra(BackupNotifications.EXTRA_OPEN_BACKUP, false)) isBackupRequested.value = true
     }
 
     /** Every time the User opens the App. */

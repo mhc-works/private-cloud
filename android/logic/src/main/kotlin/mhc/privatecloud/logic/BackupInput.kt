@@ -11,10 +11,20 @@ val KEEP_MONTHS = 0..120
 /** The typed number, or `null` if it is none of [range]. */
 fun String.toNumberIn(range: IntRange): Int? = trim().toIntOrNull()?.takeIf { it in range }
 
+/** Always https, with a host and perhaps a port. */
+private const val HTTPS_ORIGIN = """https://[A-Za-z0-9.-]{1,253}(:[0-9]{1,5})?"""
+
+private val HEALTHCHECKS_ADDRESS = Regex("""$HTTPS_ORIGIN(/[A-Za-z0-9._~/-]*)?""")
+private const val HEALTHCHECKS_ADDRESS_LENGTH = 500
+
+/** As the Core takes it (core/migrations/0006_healthchecks.sql). */
+fun String.isHealthchecksAddress(): Boolean =
+    trim().let { it.length <= HEALTHCHECKS_ADDRESS_LENGTH && HEALTHCHECKS_ADDRESS.matches(it) }
+
 /** What the Admin enters for the access to the S3 provider. */
 enum class ProviderField(internal val pattern: Regex) {
     /** Always https. A host is enough. */
-    ENDPOINT(Regex("""https://[A-Za-z0-9.-]{1,253}(:[0-9]{1,5})?""")),
+    ENDPOINT(Regex(HTTPS_ORIGIN)),
     REGION(Regex("""[A-Za-z0-9-]{1,64}""")),
     BUCKET(Regex("""[A-Za-z0-9][A-Za-z0-9.-]{2,62}""")),
     FOLDER(Regex("""[A-Za-z0-9_-][A-Za-z0-9._-]{0,63}(/[A-Za-z0-9_-][A-Za-z0-9._-]{0,63}){0,3}""")),

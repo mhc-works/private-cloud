@@ -317,4 +317,21 @@
     <string name="passkey_problem_app_not_linked">Das Gerät hat den Passkey verweigert. Meist erkennt die Domain des Core diese App nicht: Der Core muss den Fingerabdruck der Signatur dieser App kennen.</string>
     <string name="passkey_problem_interrupted">Der Dialog für den Passkey wurde unterbrochen. Bitte erneut versuchen.</string>
     <string name="passkey_problem_other">Das Gerät konnte keinen Passkey nutzen. Bitte erneut versuchen.</string>
+
+    <string name="backup_messages_off">Meldungen zum Backup sind nicht erlaubt. Dieses Gerät sagt dir nicht, wenn es scheitert.</string>
+    <string name="backup_messages_allow">Benachrichtigungen einstellen</string>
+    <string name="backup_healthchecks">Healthchecks</string>
+    <string name="backup_healthchecks_text">Ein zweiter Weg, der vor Problemen warnt: Der Pi meldet diesem Dienst, wann ein Backup beginnt und wie es ausgeht. Mehr sendet er nicht.</string>
+    <string name="backup_healthchecks_off">Aus</string>
+    <string name="backup_healthchecks_set">Eine Adresse ist eingetragen.</string>
+    <string name="backup_healthchecks_enter">Adresse eintragen</string>
+    <string name="backup_healthchecks_replace">Adresse ersetzen</string>
+    <string name="backup_healthchecks_remove">Adresse entfernen</string>
+    <string name="backup_healthchecks_address">Adresse des Checks</string>
+    <string name="backup_healthchecks_help">Beginnt mit https://. Die App zeigt sie nie wieder an.</string>
+    <string name="alert_too_old">Kein aktuelles Backup</string>
+    <string name="alert_too_old_text">Das letzte Backup, das dieses Gerät kennt, ist zu alt. Prüfe den Pi.</string>
+    <string name="alert_backup_failed">Problem beim Backup</string>
+    <string name="alert_trial_failed">Der Probelauf ist gescheitert</string>
+    <string name="alert_target_text">Ziel: %1$s</string>
 </resources>

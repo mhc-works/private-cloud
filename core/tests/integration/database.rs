@@ -148,6 +148,7 @@ async fn core_can_change_only_the_needed_columns() {
             "backup_secrets.pending_password_id",
             "backup_secrets.pending_since",
             "backup_secrets.s3_secret_access_key",
+            "backup_secrets.healthchecks_url",
             "backup_settings.enabled",
             "backup_settings.run_interval",
             "backup_settings.start_time",
