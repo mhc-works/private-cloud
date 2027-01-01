@@ -318,7 +318,7 @@
     <string name="passkey_problem_interrupted">Der Dialog für den Passkey wurde unterbrochen. Bitte erneut versuchen.</string>
     <string name="passkey_problem_other">Das Gerät konnte keinen Passkey nutzen. Bitte erneut versuchen.</string>
 
-    <string name="backup_messages_off">Meldungen zum Backup sind nicht erlaubt. Niemand sagt dir, wenn es scheitert.</string>
+    <string name="backup_messages_off">Meldungen zum Backup sind nicht erlaubt. Dieses Gerät sagt dir nicht, wenn es scheitert.</string>
     <string name="backup_messages_allow">Benachrichtigungen einstellen</string>
     <string name="backup_healthchecks">Healthchecks</string>
     <string name="backup_healthchecks_text">Ein zweiter Weg, der vor Problemen warnt: Der Pi meldet diesem Dienst, wann ein Backup beginnt und wie es ausgeht. Mehr sendet er nicht.</string>

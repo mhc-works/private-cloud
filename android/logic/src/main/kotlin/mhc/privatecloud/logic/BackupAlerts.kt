@@ -3,7 +3,6 @@ package mhc.privatecloud.logic
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import mhc.privatecloud.api.models.Backup
 import mhc.privatecloud.api.models.BackupError
@@ -29,23 +28,34 @@ enum class BackupTarget { DISK, PROVIDER }
 data class BackupAlert(val kind: AlertKind, val target: BackupTarget? = null)
 
 /** Port to the messages of the device. */
-fun interface AlertNotifier {
+interface AlertNotifier {
     /** `false` if the device does not let it show. */
     fun show(alert: BackupAlert): Boolean
+
+    fun withdrawAll()
 }
 
-/** Whatever belongs to a Session goes with it: the messages forget what they know. */
-class AlertSessionStore(private val sessions: SessionStore, private val alerts: AlertStore) : SessionStore {
+/** Whatever belongs to a Session goes with it: the messages, and what they know. */
+class AlertSessionStore(
+    private val sessions: SessionStore,
+    private val alerts: AlertStore,
+    private val notifier: AlertNotifier,
+) : SessionStore {
     override fun read() = sessions.read()
 
     override fun write(token: String) {
-        alerts.write(null)
+        forget()
         sessions.write(token)
     }
 
     override fun clear() {
-        alerts.write(null)
+        forget()
         sessions.clear()
+    }
+
+    private fun forget() {
+        alerts.write(null)
+        notifier.withdrawAll()
     }
 }
 
@@ -94,17 +104,17 @@ class BackupAlerts(
         val ageFrom = targets.mapNotNull { it.lastSuccessAt }.maxOrNull()
             ?: earlier?.takeIf { it.isEnabled }?.ageFrom
             ?: clock().epochSecond
-        write(
-            token,
-            Memory(
-                session = session,
-                isEnabled = true,
-                interval = backup.settings.interval,
-                targets = targets,
-                ageFrom = ageFrom,
-                reported = earlier?.reported.orEmpty(),
-            ),
+        val memory = Memory(
+            session = session,
+            isEnabled = true,
+            interval = backup.settings.interval,
+            targets = targets,
+            ageFrom = ageFrom,
         )
+        // What is solved can be reported again.
+        val unsolved = memory.disturbances().map { (alert) -> alert.key }
+        val reported = earlier?.reported.orEmpty().filter { key -> unsolved.any(key::startsWith) }.toSet()
+        write(token, memory.copy(reported = reported))
     }
 
     private fun BackupTargetStatus.memory(target: BackupTarget, isRunning: Boolean, earlier: TargetMemory?) = TargetMemory(
@@ -118,10 +128,8 @@ class BackupAlerts(
     private suspend fun report(token: String) = oneAtATime.withLock {
         val memory = remembered(token)
         if (sessions.read() != token || memory == null || !memory.isEnabled) return@withLock
-        val disturbances = memory.disturbances()
-        // What is solved can be reported again.
-        var reported = memory.reported.filter { key -> disturbances.any { key.startsWith(it.first.key) } }.toSet()
-        for ((alert, cause) in disturbances) {
+        var reported = memory.reported
+        for ((alert, cause) in memory.disturbances()) {
             val key = alert.key + cause
             if (key !in reported && notifier.show(alert)) reported = reported + key
         }
@@ -131,7 +139,7 @@ class BackupAlerts(
     /** Each disturbance with the way in which it fails. */
     private fun Memory.disturbances(): List<Pair<BackupAlert, String>> = buildList {
         val age = Duration.between(Instant.ofEpochSecond(ageFrom), clock())
-        if (interval != null && age > maxOf(interval.duration.multipliedBy(2), MINIMUM_AGE)) {
+        if (interval != null && age > maxOf(interval.duration.multipliedBy(INTERVALS_UNTIL_TOO_OLD), MINIMUM_AGE)) {
             add(BackupAlert(AlertKind.BACKUP_TOO_OLD) to "")
         }
         for (target in targets) {
@@ -153,9 +161,7 @@ class BackupAlerts(
     /** `null` if there is nothing about this Session. */
     private fun remembered(token: String): Memory? = try {
         store.read()?.let { Json.decodeFromString<Memory>(it) }?.takeIf { it.session == fingerprint(token) }
-    } catch (e: SerializationException) { // written by another version of the App
-        null
-    } catch (e: IllegalArgumentException) {
+    } catch (e: IllegalArgumentException) { // written by another version of the App
         null
     }
 
@@ -187,6 +193,7 @@ class BackupAlerts(
     )
 
     private companion object {
+        const val INTERVALS_UNTIL_TOO_OLD = 2L
         val MINIMUM_AGE: Duration = Duration.ofDays(2)
     }
 }

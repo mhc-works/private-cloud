@@ -27,10 +27,14 @@ class BackupAlertsTest {
         }
     }
     private val device = MemorySessionStore("my-token")
-    private val sessions = AlertSessionStore(device, memory)
     private var areAllowed = true
     private val shown = mutableListOf<BackupAlert>()
-    private val alerts = BackupAlerts(sessions, memory, { alert -> areAllowed.also { if (it) shown += alert } }, { now })
+    private val notifier = object : AlertNotifier {
+        override fun show(alert: BackupAlert) = areAllowed.also { if (it) shown += alert }
+        override fun withdrawAll() = shown.clear()
+    }
+    private val sessions = AlertSessionStore(device, memory, notifier)
+    private val alerts = BackupAlerts(sessions, memory, notifier, { now })
 
     private val tooOld = BackupAlert(AlertKind.BACKUP_TOO_OLD)
     private val diskFailed = BackupAlert(AlertKind.BACKUP_FAILED, BackupTarget.DISK)
@@ -197,10 +201,11 @@ class BackupAlertsTest {
     }
 
     @Test
-    fun `the memory holds no token and goes with the sign-out`() {
-        check(backup())
+    fun `the memory holds no token and goes with the sign-out, and so do the messages`() {
+        assertEquals(listOf(diskFailed), check(backup(disk = target(error = "disk_missing"))))
         assertFalse("my-token" in checkNotNull(stored))
         sessions.clear()
+        assertEquals(emptyList(), shown)
         assertNull(stored)
         runBlocking { alerts.check(server.connection()) }
         assertEquals(1, server.requestCount)
@@ -234,6 +239,15 @@ class BackupAlertsTest {
         assertNotNull(stored)
         assertEquals(emptyList(), shown)
         assertEquals(listOf(diskFailed), check(unreachable))
+    }
+
+    @Test
+    fun `a disturbance that the page saw solved is reported when it returns`() {
+        val failed = backup(disk = target(error = "disk_missing"))
+        assertEquals(listOf(diskFailed), check(failed))
+        server.enqueue(backup())
+        runBlocking { BackupControl(server.connection(), sessions, alerts::remember).load() }
+        assertEquals(listOf(diskFailed), check(failed))
     }
 
     @Test

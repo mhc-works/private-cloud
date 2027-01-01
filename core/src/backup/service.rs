@@ -175,11 +175,6 @@ impl Service {
         }
         disk::forget_requests();
         let was_interrupted: bool = sqlx::query_scalar(
-            "SELECT coalesce(run_started_at > coalesce(run_finished_at, '-infinity'), false) FROM core.backup_state",
-        )
-        .fetch_one(pool)
-        .await?;
-        sqlx::query(
             "WITH interrupted AS (
                UPDATE core.backup_state
                   SET run_finished_at = now(),
@@ -188,14 +183,16 @@ impl Service {
                         ELSE now() END
                 WHERE run_started_at > coalesce(run_finished_at, '-infinity')
                RETURNING run_started_at
+             ), failed AS (
+               UPDATE core.backup_targets SET error = $1, last_run_at = run_started_at
+                 FROM interrupted, core.backup_settings
+                WHERE CASE target WHEN 'disk' THEN disk_enabled ELSE s3_enabled END
+                  AND coalesce(last_run_at, '-infinity') < run_started_at
              )
-             UPDATE core.backup_targets SET error = $1, last_run_at = run_started_at
-               FROM interrupted, core.backup_settings
-              WHERE CASE target WHEN 'disk' THEN disk_enabled ELSE s3_enabled END
-                AND coalesce(last_run_at, '-infinity') < run_started_at",
+             SELECT EXISTS (SELECT FROM interrupted)",
         )
         .bind(BackupError::Interrupted)
-        .execute(pool)
+        .fetch_one(pool)
         .await?;
         if was_interrupted {
             healthchecks::ping(healthchecks::address(pool).await?, Signal::Failure).await;

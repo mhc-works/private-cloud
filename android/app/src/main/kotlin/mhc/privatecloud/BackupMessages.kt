@@ -19,6 +19,7 @@ import mhc.privatecloud.logic.AlertNotifier
 import mhc.privatecloud.logic.BackupAlert
 import mhc.privatecloud.logic.BackupTarget
 import mhc.privatecloud.logic.CoreConnection
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.time.Duration.Companion.hours
 
 /** The messages about the Backup that the device shows itself. They name no address and no disk. */
@@ -64,6 +65,8 @@ class BackupNotifications(private val context: Context) : AlertNotifier {
         return true
     }
 
+    override fun withdrawAll() = manager.cancelAll()
+
     companion object {
         const val EXTRA_OPEN_BACKUP = "mhc.privatecloud.OPEN_BACKUP"
         private const val CHANNEL = "backup"
@@ -75,14 +78,15 @@ class BackupNotifications(private val context: Context) : AlertNotifier {
 
 /**
  * Looks at the Backup from time to time, also with the App closed, after a restart of the device and without a network:
- * a Pi or a network that is off must not look like success.
+ * a Pi or a network that is off must not look like success. A second job waits for a network: Android can block the network
+ * of an App that is rarely open, except for such a job, and then the last known state would get old without a reason.
  */
 class BackupCheckJob : JobService() {
-    private var work: Job? = null
+    private val works = ConcurrentHashMap<Int, Job>()
 
     override fun onStartJob(params: JobParameters): Boolean {
         val application = application as PrivateCloudApplication
-        work = application.scope.launch(Dispatchers.Default) {
+        works[params.jobId] = application.scope.launch(Dispatchers.Default) {
             application.addresses.read()?.let { application.alerts.check(CoreConnection(it)) }
             jobFinished(params, false)
         }
@@ -90,24 +94,27 @@ class BackupCheckJob : JobService() {
     }
 
     override fun onStopJob(params: JobParameters): Boolean {
-        work?.cancel()
+        works.remove(params.jobId)?.cancel()
         return false // the next period comes anyway
     }
 
     companion object {
-        /** Another than that of [WaitingChangesJob]. */
+        /** Others than that of [WaitingChangesJob]. */
         private const val JOB_ID = 2
+        private const val JOB_ID_WITH_NETWORK = 3
         private val CHECK_PERIOD = 6.hours
 
         /** A job that is planned already keeps its period: to plan it again would start the period anew. */
         fun schedule(context: Context) {
             val scheduler = context.getSystemService(JobScheduler::class.java)
-            if (scheduler.getPendingJob(JOB_ID) != null) return
-            val job = JobInfo.Builder(JOB_ID, ComponentName(context, BackupCheckJob::class.java))
-                .setPeriodic(CHECK_PERIOD.inWholeMilliseconds)
-                .setPersisted(true)
-                .build()
-            scheduler.schedule(job)
+            for (jobId in listOf(JOB_ID, JOB_ID_WITH_NETWORK)) {
+                if (scheduler.getPendingJob(jobId) != null) continue
+                val job = JobInfo.Builder(jobId, ComponentName(context, BackupCheckJob::class.java))
+                    .setPeriodic(CHECK_PERIOD.inWholeMilliseconds)
+                    .setPersisted(true)
+                if (jobId == JOB_ID_WITH_NETWORK) job.setRequiredNetwork(anyNetwork())
+                scheduler.schedule(job.build())
+            }
         }
     }
 }

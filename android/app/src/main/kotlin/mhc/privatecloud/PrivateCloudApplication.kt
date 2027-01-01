@@ -21,7 +21,7 @@ class PrivateCloudApplication : Application() {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     val addresses by lazy { DeviceAddressStore(this) }
     private val alertStore by lazy { DeviceAlertStore(this) }
-    val sessions: SessionStore by lazy { AlertSessionStore(DeviceSessionStore(this), alertStore) }
+    val sessions: SessionStore by lazy { AlertSessionStore(DeviceSessionStore(this), alertStore, notifications) }
     val notifications by lazy { BackupNotifications(this) }
     val alerts by lazy { BackupAlerts(sessions, alertStore, notifications) }
     val items by lazy {

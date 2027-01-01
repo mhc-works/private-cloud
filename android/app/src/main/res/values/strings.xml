@@ -342,7 +342,7 @@
     <string name="passkey_problem_interrupted">The dialog for the passkey was interrupted. Please try again.</string>
     <string name="passkey_problem_other">The device could not use a passkey. Please try again.</string>
 
-    <string name="backup_messages_off">Messages about the Backup are not allowed. Nobody tells you if it fails.</string>
+    <string name="backup_messages_off">Messages about the Backup are not allowed. This device does not tell you if it fails.</string>
     <string name="backup_messages_allow">Open notification settings</string>
     <string name="backup_healthchecks">Healthchecks</string>
     <string name="backup_healthchecks_text">A second way to hear of problems: the Pi tells this service when a Backup starts and how it ends. It sends nothing else.</string>

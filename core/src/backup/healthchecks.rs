@@ -10,8 +10,7 @@ use crate::database::DatabaseError;
 
 const CONNECT_TIMEOUT_SECONDS: u32 = 5;
 const REQUEST_TIMEOUT_SECONDS: u32 = 10;
-/// Only if curl does not keep its own timeout.
-const PROGRAM_TIMEOUT: Duration = Duration::from_secs(REQUEST_TIMEOUT_SECONDS as u64 + 5);
+const PROGRAM_TIMEOUT: Duration = program::timeout_beyond(REQUEST_TIMEOUT_SECONDS);
 /// The one word of the log: never the address.
 const UNREACHABLE: &str = "healthchecks_unreachable";
 
