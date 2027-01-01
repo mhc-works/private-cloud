@@ -11,6 +11,13 @@ val KEEP_MONTHS = 0..120
 /** The typed number, or `null` if it is none of [range]. */
 fun String.toNumberIn(range: IntRange): Int? = trim().toIntOrNull()?.takeIf { it in range }
 
+private val HEALTHCHECKS_ADDRESS = Regex("""https://[A-Za-z0-9.-]{1,253}(:[0-9]{1,5})?(/[A-Za-z0-9._~/-]*)?""")
+private const val HEALTHCHECKS_ADDRESS_LENGTH = 500
+
+/** As the Core takes it (core/migrations/0006_healthchecks.sql). */
+fun String.isHealthchecksAddress(): Boolean =
+    trim().let { it.length <= HEALTHCHECKS_ADDRESS_LENGTH && HEALTHCHECKS_ADDRESS.matches(it) }
+
 /** What the Admin enters for the access to the S3 provider. */
 enum class ProviderField(internal val pattern: Regex) {
     /** Always https. A host is enough. */

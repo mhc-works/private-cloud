@@ -27,6 +27,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import mhc.privatecloud.logic.Account
 import mhc.privatecloud.logic.BackupControl
@@ -54,6 +55,8 @@ class AppActions(
     val passkeyAccess: (CoreAddress) -> PasskeyAccess,
     val account: (CoreAddress) -> Account,
     val backup: (CoreAddress) -> BackupControl,
+    /** The page "Backup" is to be opened; whoever opens it sets this back. */
+    val isBackupRequested: MutableStateFlow<Boolean>,
 ) {
     fun signOut(viewState: MutableState<HomeView>, address: CoreAddress) {
         scope.launch {

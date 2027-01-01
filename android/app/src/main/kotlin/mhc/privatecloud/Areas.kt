@@ -21,6 +21,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -58,6 +59,13 @@ fun Areas(
     val syncIcon = @Composable { SyncStatusIcon(status, waitingCount, onSync = app.sync::request) }
     val open = { page: Page -> navigation = navigation.open(page) }
     val openArea = { area: Area -> navigation = navigation.openArea(area) }
+    val isBackupRequested by app.isBackupRequested.collectAsState()
+    LaunchedEffect(isBackupRequested) {
+        if (isBackupRequested) {
+            open(Page.Backup)
+            app.isBackupRequested.value = false
+        }
+    }
 
     BackHandler(enabled = navigation.canGoBack) { navigation = navigation.back() }
     Scaffold(
