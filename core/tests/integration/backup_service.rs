@@ -5,7 +5,7 @@ use std::fs::Permissions;
 use std::io::Write;
 use std::net::TcpListener;
 use std::os::unix::fs::PermissionsExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
 use serde_json::{Value, json};
@@ -154,6 +154,141 @@ const KEY_RIGHTS: &str = r#"{"Version": "2012-10-17", "Statement": [
   {"Effect": "Deny", "Action": ["s3:DeleteObjectVersion"], "Resource": "arn:aws:s3:::*"}]}"#;
 const S3_IMAGE: &str = "bitnamilegacy/minio:2025.7.23-debian-12-r5@sha256:6dabb4a2088c9a79908de3bc05f4586c23ad2182c8908e7e3acbf61c1467fb20";
 
+/// A directory with a new certificate for `localhost` and its key.
+fn certificates() -> PathBuf {
+    let certificates = std::env::temp_dir().join(format!(
+        "private-cloud-backup-test-{}-{}",
+        std::process::id(),
+        next_number()
+    ));
+    std::fs::create_dir(&certificates).unwrap();
+    let created = Command::new("openssl")
+        .args([
+            "req",
+            "-x509",
+            "-newkey",
+            "ec",
+            "-pkeyopt",
+            "ec_paramgen_curve:prime256v1",
+            "-nodes",
+            "-days",
+            "1",
+        ])
+        .args([
+            "-subj",
+            "/CN=localhost",
+            "-addext",
+            "subjectAltName=DNS:localhost",
+        ])
+        .args(["-keyout", "private.key", "-out", "public.crt"])
+        .current_dir(&certificates)
+        .output()
+        .unwrap();
+    assert!(created.status.success());
+    for name in ["private.key", "public.crt"] {
+        std::fs::set_permissions(certificates.join(name), Permissions::from_mode(0o644)).unwrap();
+    }
+    certificates
+}
+
+/// The service trusts the certificate.
+fn trust(certificates: &Path) -> Vec<String> {
+    vec![
+        "--volume".to_owned(),
+        format!(
+            "{}:/server.crt:ro",
+            certificates.join("public.crt").display()
+        ),
+        "--env".to_owned(),
+        "SSL_CERT_FILE=/server.crt".to_owned(),
+    ]
+}
+
+fn free_port() -> u16 {
+    TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port()
+}
+
+/// As in `deploy/docker-compose.yml`.
+const NGINX_IMAGE: &str = "nginx:1.27-alpine";
+
+/// Plays Healthchecks: an `https` server that writes down each request with the length of its body.
+struct Healthchecks {
+    container: Container,
+    port: u16,
+    certificates: PathBuf,
+}
+
+impl Healthchecks {
+    async fn start() -> Self {
+        let certificates = certificates();
+        let port = free_port();
+        let configuration = format!(
+            "log_format signal 'signal $request_method $request_uri $content_length';
+             server {{
+               listen 127.0.0.1:{port} ssl;
+               ssl_certificate /certificates/public.crt;
+               ssl_certificate_key /certificates/private.key;
+               access_log /dev/stdout signal;
+               location /moved {{ return 302 https://localhost:{port}/followed; }}
+               location / {{ return 200; }}
+             }}"
+        );
+        std::fs::write(certificates.join("default.conf"), configuration).unwrap();
+        let container = Container::start(&[
+            "--network",
+            "host",
+            "--volume",
+            &format!("{}:/certificates:ro", certificates.display()),
+            "--volume",
+            &format!(
+                "{}:/etc/nginx/conf.d/default.conf:ro",
+                certificates.join("default.conf").display()
+            ),
+            NGINX_IMAGE,
+        ]);
+        let healthchecks = Self {
+            container,
+            port,
+            certificates,
+        };
+        retry("the server of the signals answers", async || {
+            std::net::TcpStream::connect(("127.0.0.1", port)).ok()
+        })
+        .await;
+        healthchecks
+    }
+
+    fn address(&self, path: &str) -> String {
+        format!("https://localhost:{}/{path}", self.port)
+    }
+
+    /// Method, path and length of the body of each request, in their order.
+    fn signals(&self) -> Vec<String> {
+        self.container
+            .log()
+            .lines()
+            .filter_map(|line| line.strip_prefix("signal ").map(str::to_owned))
+            .collect()
+    }
+
+    async fn wait_for(&self, signals: &[&str]) {
+        retry(&format!("{signals:?}"), async || {
+            (self.signals() == signals).then_some(())
+        })
+        .await;
+    }
+}
+
+impl Drop for Healthchecks {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.certificates);
+    }
+}
+
 /// An S3 server with a certificate of its own.
 struct Provider {
     container: Container,
@@ -163,42 +298,8 @@ struct Provider {
 
 impl Provider {
     async fn start() -> Self {
-        let certificates = std::env::temp_dir().join(format!(
-            "private-cloud-backup-test-{}-{}",
-            std::process::id(),
-            next_number()
-        ));
-        std::fs::create_dir(&certificates).unwrap();
-        let created = Command::new("openssl")
-            .args([
-                "req",
-                "-x509",
-                "-newkey",
-                "ec",
-                "-pkeyopt",
-                "ec_paramgen_curve:prime256v1",
-                "-nodes",
-                "-days",
-                "1",
-            ])
-            .args([
-                "-subj",
-                "/CN=localhost",
-                "-addext",
-                "subjectAltName=DNS:localhost",
-            ])
-            .args(["-keyout", "private.key", "-out", "public.crt"])
-            .current_dir(&certificates)
-            .output()
-            .unwrap();
-        assert!(created.status.success());
-        for name in ["private.key", "public.crt"] {
-            std::fs::set_permissions(certificates.join(name), Permissions::from_mode(0o644))
-                .unwrap();
-        }
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = listener.local_addr().unwrap().port();
-        drop(listener);
+        let certificates = certificates();
+        let port = free_port();
         let container = Container::start(&[
             "--network",
             "host",
@@ -258,17 +359,8 @@ impl Provider {
         settings
     }
 
-    /// The service trusts the certificate.
     fn trust(&self) -> Vec<String> {
-        vec![
-            "--volume".to_owned(),
-            format!(
-                "{}:/provider.crt:ro",
-                self.certificates.join("public.crt").display()
-            ),
-            "--env".to_owned(),
-            "SSL_CERT_FILE=/provider.crt".to_owned(),
-        ]
+        trust(&self.certificates)
     }
 
     /// Runs restic as the owner of the password would, with the key of the Backup.
@@ -1002,6 +1094,119 @@ async fn one_target_goes_on_without_the_other() {
     for secret in [SECRET_ACCESS_KEY, "localhost", "backup-key", &password] {
         assert!(!log.contains(secret), "{log}");
     }
+}
+
+/// Only the start, the success and the failure of a run reach Healthchecks, without a body.
+#[tokio::test]
+#[ignore = "needs the image of the Backup: deploy/backup-test.sh"]
+async fn healthchecks_hears_of_start_success_and_failure() {
+    let ada = SignedInAda::new(Value::Null).await;
+    ada.set_backup_password().await;
+    let healthchecks = Healthchecks::start().await;
+    // With a slash at the end, as somebody can paste it.
+    let address = healthchecks.address("ping/");
+    assert_eq!(ada.set_healthchecks(json!(address)).await, done());
+    // A run that broke off, for example without power.
+    ada.test_database
+        .execute_as_admin(
+            "UPDATE core.backup_settings SET enabled = true, disk_enabled = true;
+             UPDATE core.backup_state SET run_started_at = now(), run_finished_at = NULL",
+        )
+        .await;
+    let disk = Disk::new();
+    let service = start_service(
+        &ada.test_database,
+        &[&disk.mount()[..], &trust(&healthchecks.certificates)].concat(),
+    );
+    let mut expected = vec!["GET /ping/fail -", "GET /ping/start -", "GET /ping -"];
+    healthchecks.wait_for(&expected).await;
+    assert_success(&ada.backup().await["disk"]);
+
+    // A failed target
+    disk.container.sh(&format!("mv {FOLDER} {FOLDER}-away"));
+    assert_eq!(ada.back_up_now().await["disk"]["error"], "disk_missing");
+    expected.extend(["GET /ping/start -", "GET /ping/fail -"]);
+    healthchecks.wait_for(&expected).await;
+    disk.container.sh(&format!("mv {FOLDER}-away {FOLDER}"));
+
+    // A failed trial restore of this run, although the Backup itself is there
+    ada.test_database
+        .execute_as_admin(
+            "UPDATE core.backup_targets SET last_trial_at = last_trial_at - interval '7 days'",
+        )
+        .await;
+    disk.container.sh(&format!(
+        "for file in $(find {FOLDER}/data -type f); do
+           chmod 600 $file; dd if=/dev/urandom of=$file bs=1 seek=100 count=64 conv=notrunc 2>/dev/null
+         done"
+    ));
+    let backup = ada.back_up_now().await;
+    assert_eq!(backup["disk"]["trial_error"], "not_restorable");
+    expected.extend(["GET /ping/start -", "GET /ping/fail -"]);
+    healthchecks.wait_for(&expected).await;
+
+    // No redirect is followed.
+    let moved = healthchecks.address("moved");
+    assert_eq!(ada.set_healthchecks(json!(moved)).await, done());
+    ada.back_up_now().await;
+    retry("the service warns", async || {
+        service
+            .log()
+            .contains("healthchecks_unreachable")
+            .then_some(())
+    })
+    .await;
+    assert!(
+        !healthchecks
+            .signals()
+            .iter()
+            .any(|signal| signal.contains("followed"))
+    );
+    let log = service.log();
+    for secret in ["localhost", "/ping", "/moved"] {
+        assert!(!log.contains(secret), "{log}");
+    }
+}
+
+/// A Healthchecks that takes the connection and never answers, and one that is not there.
+#[tokio::test]
+#[ignore = "needs the image of the Backup: deploy/backup-test.sh"]
+async fn dead_healthchecks_leaves_the_backup_alone() {
+    let ada = SignedInAda::new(Value::Null).await;
+    ada.set_backup_password().await;
+    // Connections wait in its queue: nobody accepts them.
+    let hanging = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = hanging.local_addr().unwrap().port();
+    let address = format!("https://localhost:{port}/ping");
+    assert_eq!(ada.set_healthchecks(json!(address)).await, done());
+    let disk = Disk::new();
+    let service = start_service(&ada.test_database, &disk.mount());
+    ada.wait_for_disk().await;
+    let earlier = ada.backup().await;
+    let on = json!({"enabled": true, "disk_enabled": true});
+    assert_eq!(ada.change_settings(on).await, done());
+    assert_success(&ada.finished_run(&earlier).await["disk"]);
+    let given_up = async |count| {
+        retry("the signals are given up", async || {
+            let log = service.log();
+            (log.matches("healthchecks_unreachable").count() == count).then_some(log)
+        })
+        .await
+    };
+    given_up(2).await;
+    // A run without a trial restore is shorter than the wait for an answer.
+    assert_success(&ada.back_up_now().await["disk"]);
+    let log = given_up(4).await;
+    let last_run = &log[log.rfind("a Backup starts").unwrap()..];
+    // The run did not wait for the signal of its start.
+    assert!(
+        last_run.find("the Backup ended") < last_run.find("healthchecks_unreachable"),
+        "{log}"
+    );
+
+    drop(hanging);
+    assert_success(&ada.back_up_now().await["disk"]);
+    assert!(!service.log().contains("localhost"), "{}", service.log());
 }
 
 /// Without power at every trial, the Pi must not start one run after the other.

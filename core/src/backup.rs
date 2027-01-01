@@ -4,6 +4,7 @@
 
 mod disk;
 pub mod dump;
+mod healthchecks;
 mod program;
 pub mod repository;
 pub mod restore;
@@ -312,6 +313,8 @@ pub struct Backup {
     disk_configured: bool,
     /// Missing in an older Core, where `deploy.sh` alone chooses the disk.
     disk_choice: Option<BackupDiskChoice>,
+    /// Whether an address at Healthchecks is set. The address itself is never returned. Missing in an older Core.
+    healthchecks_set: Option<bool>,
     /// A run is going on or about to start.
     is_running: bool,
     disk: BackupTargetStatus,
@@ -352,9 +355,10 @@ pub async fn show(
     let settings = sqlx::query_as(SELECT_SETTINGS)
         .fetch_one(&mut *transaction)
         .await?;
-    let password = sqlx::query_scalar("SELECT password_state FROM core.backup_secrets")
-        .fetch_one(&mut *transaction)
-        .await?;
+    let (password, healthchecks_set) =
+        sqlx::query_as("SELECT password_state, healthchecks_set FROM core.backup_secrets")
+            .fetch_one(&mut *transaction)
+            .await?;
     let (disk_configured, is_running) = sqlx::query_as(
         "SELECT disk_configured,
                 coalesce(run_requested_at > coalesce(run_started_at, '-infinity')
@@ -390,6 +394,7 @@ pub async fn show(
         password,
         disk_configured,
         disk_choice: Some(disk_choice(&mut transaction).await?),
+        healthchecks_set: Some(healthchecks_set),
         is_running,
         disk: target_status(&mut transaction, "disk").await?,
     })
@@ -558,6 +563,18 @@ pub async fn change_provider(
         .execute(&mut *transaction)
         .await?;
     request_provider_check(transaction).await
+}
+
+/// `None` removes the address. `Invalid` unless it is a plain `https` address.
+pub async fn change_healthchecks(
+    mut transaction: Transaction<'static, Postgres>,
+    url: Option<&str>,
+) -> Result<(), BackupSettingsError> {
+    sqlx::query("UPDATE core.backup_secrets SET healthchecks_url = $1")
+        .bind(url)
+        .execute(&mut *transaction)
+        .await?;
+    Ok(transaction.commit().await?)
 }
 
 /// `NotReady` without a provider.

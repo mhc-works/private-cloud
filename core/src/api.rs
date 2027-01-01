@@ -120,6 +120,7 @@ fn operations() -> OpenApiRouter<AppState> {
         .routes(routes!(backup::reload_backup_disks))
         .routes(routes!(backup::change_backup_provider))
         .routes(routes!(backup::check_backup_provider))
+        .routes(routes!(backup::change_backup_healthchecks))
         .routes(routes!(backup::run_backup))
 }
 

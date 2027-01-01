@@ -121,6 +121,44 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+  /backup/healthchecks:
+    put:
+      summary: Set or remove the address at Healthchecks
+      description: With an address the service reports there that a run starts, and then that it succeeded or failed. It sends nothing else.
+      operationId: change_backup_healthchecks
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChangeBackupHealthchecksRequest'
+        required: true
+      responses:
+        '204':
+          description: The address is set or removed
+        '400':
+          description: '`invalid_input`, also without `https`, or `unknown_ceremony`'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: '`not_signed_in`'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: '`admin_only` or `confirmation_rejected`'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: '`unavailable`: no database or no certificate of the Android App'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   /backup/password:
     post:
       summary: Create the password of the Backup
@@ -847,6 +885,11 @@ components:
         disk_configured:
           type: boolean
           description: Whether a USB disk is chosen and the Pi has prepared the folder on it. Without it that target cannot be switched on.
+        healthchecks_set:
+          type:
+          - boolean
+          - 'null'
+          description: Whether an address at Healthchecks is set. The address itself is never returned. Missing in an older Core.
         is_running:
           type: boolean
           description: A run is going on or about to start.
@@ -1095,6 +1138,21 @@ components:
         name:
           type: string
           description: Name of the first User, 1 to 64 characters without control characters. Outer spaces are removed.
+    ChangeBackupHealthchecksRequest:
+      type: object
+      properties:
+        confirmation:
+          oneOf:
+          - $ref: '#/components/schemas/PasskeyConfirmation'
+            description: Without it the Core checks only the Admin.
+          - type: 'null'
+        url:
+          type:
+          - string
+          - 'null'
+          description: |-
+            `https://` with a host and, if needed, a port and a path, up to 500 characters. No user, query or fragment.
+            `null` removes the address. No operation ever returns it.
     ChangeBackupProviderRequest:
       type: object
       required:

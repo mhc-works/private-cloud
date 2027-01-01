@@ -25,6 +25,8 @@ pub fn settings(changes: Value) -> Value {
 
 const DISK_ID: &str = "01234567-89ab-cdef-0123-456789abcdef";
 
+const HEALTHCHECKS_URL: &str = "https://hc.example.com/ping/only-for-tests";
+
 pub const SECRET_ACCESS_KEY: &str = "only-for-tests-of-the-backup";
 
 pub fn provider(changes: Value) -> Value {
@@ -100,6 +102,11 @@ impl SignedInAda {
         send_with_token(&self.core, "POST", "/backup/provider/check", &self.token).await
     }
 
+    pub async fn set_healthchecks(&self, url: Value) -> (StatusCode, Value) {
+        self.change("PUT", "/backup/healthchecks", json!({"url": url}))
+            .await
+    }
+
     async fn run(&self) -> (StatusCode, Value) {
         send_with_token(&self.core, "POST", "/backup/run", &self.token).await
     }
@@ -131,7 +138,7 @@ async fn backup_is_off_with_the_defaults() {
         json!({
             "settings": settings(json!({})), "password": "missing", "disk_configured": false,
             "disk_choice": {"disks": [], "chosen": null, "is_pending": false, "error": null}, "is_running": false,
-            "disk": never, "provider": null, "provider_check": null, "s3": never,
+            "healthchecks_set": false, "disk": never, "provider": null, "provider_check": null, "s3": never,
         })
     );
 }
@@ -169,6 +176,11 @@ async fn backup_is_only_for_the_admin() {
         ("PUT", "/backup/disk", json!({"id": DISK_ID})),
         ("POST", "/backup/disks/reload", json!({})),
         ("POST", "/backup/run", json!({})),
+        (
+            "PUT",
+            "/backup/healthchecks",
+            json!({"url": HEALTHCHECKS_URL}),
+        ),
     ] {
         let mut confirmed = body.clone();
         confirmed["confirmation"] = confirmation.clone();
@@ -222,6 +234,7 @@ async fn confirmation_must_be_fresh_and_of_the_same_session() {
             "/backup/provider",
             json!({"provider": provider(json!({})), "secret_access_key": "x"}),
         ),
+        ("PUT", "/backup/healthchecks", json!({"url": null})),
     ] {
         body["confirmation"] = unknown.clone();
         assert_eq!(
@@ -536,6 +549,54 @@ async fn provider_starts_only_after_its_check() {
 }
 
 #[tokio::test]
+async fn healthchecks_address_is_set_and_removed_but_never_shown() {
+    let ada = SignedInAda::new(Value::Null).await;
+    assert_eq!(ada.set_healthchecks(json!(HEALTHCHECKS_URL)).await, done());
+    let backup = ada.backup().await;
+    assert_eq!(backup["healthchecks_set"], true);
+    assert!(!backup.to_string().contains("hc.example.com"), "{backup}");
+
+    assert_eq!(ada.set_healthchecks(Value::Null).await, done());
+    assert_eq!(ada.backup().await["healthchecks_set"], false);
+}
+
+#[tokio::test]
+async fn healthchecks_address_has_limits() {
+    let ada = SignedInAda::new(Value::Null).await;
+    let too_long = format!("https://hc.example.com/{}", "a".repeat(500));
+    for address in [
+        "",
+        "http://hc.example.com/ping",
+        "hc.example.com/ping",
+        "https://",
+        "https:///ping",
+        "https://user@hc.example.com/ping",
+        "https://user:secret@hc.example.com/ping",
+        "https://hc.example.com/ping?token=1",
+        "https://hc.example.com/ping#part",
+        "https://hc.example.com/ping\n",
+        "https://hc.example.com/ping\nurl = x",
+        "https://hc.example.com/pi ng",
+        "https://hc.example.com/\"",
+        &too_long,
+    ] {
+        let answer = ada.set_healthchecks(json!(address)).await;
+        assert_eq!(answer, error(400, "invalid_input"), "{address}");
+    }
+    assert_eq!(ada.backup().await["healthchecks_set"], false);
+    for address in [
+        "https://hc-ping.example.com/01234567-89ab-cdef-0123-456789abcdef",
+        "https://example.com:8443/hc/ping/ping-key/private-cloud_1/",
+    ] {
+        assert_eq!(
+            ada.set_healthchecks(json!(address)).await,
+            done(),
+            "{address}"
+        );
+    }
+}
+
+#[tokio::test]
 async fn unconfirmed_password_expires() {
     let ada = SignedInAda::new(Value::Null).await;
     let (_, id) = ada.create_password().await;
@@ -576,6 +637,8 @@ async fn database_refuses_that_the_core_reads_a_secret() {
         "SELECT password FROM core.backup_secrets",
         "SELECT pending_password FROM core.backup_secrets",
         "SELECT s3_secret_access_key FROM core.backup_secrets",
+        "SELECT healthchecks_url FROM core.backup_secrets",
+        "UPDATE core.backup_secrets SET healthchecks_url = healthchecks_url",
         "SELECT backup_secrets::text FROM core.backup_secrets",
         "UPDATE core.backup_secrets SET pending_password = 'x' RETURNING pending_password",
         "UPDATE core.backup_secrets SET pending_password = password",

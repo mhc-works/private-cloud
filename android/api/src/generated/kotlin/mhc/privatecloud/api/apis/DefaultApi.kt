@@ -23,6 +23,7 @@ import mhc.privatecloud.api.models.AssetLink
 import mhc.privatecloud.api.models.Backup
 import mhc.privatecloud.api.models.BeginRecoveryRequest
 import mhc.privatecloud.api.models.BeginSetupRequest
+import mhc.privatecloud.api.models.ChangeBackupHealthchecksRequest
 import mhc.privatecloud.api.models.ChangeBackupProviderRequest
 import mhc.privatecloud.api.models.ChangeBackupSettingsRequest
 import mhc.privatecloud.api.models.Changes
@@ -348,6 +349,78 @@ class DefaultApi(basePath: kotlin.String = defaultBasePath, client: Call.Factory
         return RequestConfig(
             method = RequestMethod.POST,
             path = "/sign-in/begin",
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = true,
+            body = localVariableBody
+        )
+    }
+
+    /**
+     * PUT /backup/healthchecks
+     * Set or remove the address at Healthchecks
+     * With an address the service reports there that a run starts, and then that it succeeded or failed. It sends nothing else.
+     * @param changeBackupHealthchecksRequest 
+     * @return void
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     * @throws UnsupportedOperationException If the API returns an informational or redirection response
+     * @throws ClientException If the API returns a client error response
+     * @throws ServerException If the API returns a server error response
+     */
+    @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
+    fun changeBackupHealthchecks(changeBackupHealthchecksRequest: ChangeBackupHealthchecksRequest) : Unit {
+        val localVarResponse = changeBackupHealthchecksWithHttpInfo(changeBackupHealthchecksRequest = changeBackupHealthchecksRequest)
+
+        return when (localVarResponse.responseType) {
+            ResponseType.Success -> Unit
+            ResponseType.Informational -> throw UnsupportedOperationException("Client does not support Informational responses.")
+            ResponseType.Redirection -> throw UnsupportedOperationException("Client does not support Redirection responses.")
+            ResponseType.ClientError -> {
+                val localVarError = localVarResponse as ClientError<*>
+                throw ClientException("Client error : ${localVarError.statusCode} ${localVarError.message.orEmpty()}", localVarError.statusCode, localVarResponse)
+            }
+            ResponseType.ServerError -> {
+                val localVarError = localVarResponse as ServerError<*>
+                throw ServerException("Server error : ${localVarError.statusCode} ${localVarError.message.orEmpty()} ${localVarError.body}", localVarError.statusCode, localVarResponse)
+            }
+        }
+    }
+
+    /**
+     * PUT /backup/healthchecks
+     * Set or remove the address at Healthchecks
+     * With an address the service reports there that a run starts, and then that it succeeded or failed. It sends nothing else.
+     * @param changeBackupHealthchecksRequest 
+     * @return ApiResponse<Unit?>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     */
+    @Throws(IllegalStateException::class, IOException::class)
+    fun changeBackupHealthchecksWithHttpInfo(changeBackupHealthchecksRequest: ChangeBackupHealthchecksRequest) : ApiResponse<Unit?> {
+        val localVariableConfig = changeBackupHealthchecksRequestConfig(changeBackupHealthchecksRequest = changeBackupHealthchecksRequest)
+
+        return request<ChangeBackupHealthchecksRequest, Unit>(
+            localVariableConfig
+        )
+    }
+
+    /**
+     * To obtain the request config of the operation changeBackupHealthchecks
+     *
+     * @param changeBackupHealthchecksRequest 
+     * @return RequestConfig
+     */
+    fun changeBackupHealthchecksRequestConfig(changeBackupHealthchecksRequest: ChangeBackupHealthchecksRequest) : RequestConfig<ChangeBackupHealthchecksRequest> {
+        val localVariableBody = changeBackupHealthchecksRequest
+        val localVariableQuery: MultiValueMap = mutableMapOf()
+        val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        localVariableHeaders["Content-Type"] = "application/json"
+        localVariableHeaders["Accept"] = "application/json"
+
+        return RequestConfig(
+            method = RequestMethod.PUT,
+            path = "/backup/healthchecks",
             query = localVariableQuery,
             headers = localVariableHeaders,
             requiresAuthentication = true,
